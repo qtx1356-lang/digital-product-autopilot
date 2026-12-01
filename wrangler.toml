@@ -10,5 +10,5 @@ ALLOWED_ORIGIN = "https://digital-product-autopilot.pages.dev"
 [[d1_databases]]
 binding = "DB"
 database_name = "freelancepilot-db"
-database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
+database_id = "29fa9eed-63ad-4079-bcb6-38c2543ae17d"
 migrations_dir = "worker/migrations"
