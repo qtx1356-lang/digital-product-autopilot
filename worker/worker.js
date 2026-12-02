@@ -2,8 +2,8 @@ const SESSION_TTL_SECONDS = 30 * 60;
 const DEFAULT_ALLOWED_ORIGINS = ["https://digital-product-autopilot.pages.dev"];
 
 function allowedOrigins(env) {
-  return new Set((env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS.join(","))
-    .split(",").map((value) => value.trim()).filter(Boolean));
+  const configured = env.ALLOWED_ORIGIN || env.ALLOWED_ORIGINS || DEFAULT_ALLOWED_ORIGINS.join(",");
+  return new Set(configured.split(",").map((value) => value.trim()).filter(Boolean));
 }
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
@@ -40,6 +40,13 @@ async function safeEqual(a, b) {
   }
   return difference === 0;
 }
+async function sessionDigest(token, secret) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(signature), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 async function ensureSessionTable(db) {
   await db.prepare(
     "CREATE TABLE IF NOT EXISTS freelancepilot_sessions (token_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)"
@@ -47,11 +54,11 @@ async function ensureSessionTable(db) {
 }
 async function getSession(request, env) {
   const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+([A-Za-z0-9_-]{32,})$/);
-  if (!match) return null;
+  if (!match || !env.SESSION_SIGNING_KEY) return null;
   const now = Math.floor(Date.now() / 1000);
   return await env.DB.prepare(
     "SELECT token_hash, expires_at FROM freelancepilot_sessions WHERE token_hash = ? AND expires_at > ?"
-  ).bind(await digest(match[1]), now).first();
+  ).bind(await sessionDigest(match[1], env.SESSION_SIGNING_KEY), now).first();
 }
 async function handle(request, env) {
   const url = new URL(request.url);
@@ -71,12 +78,14 @@ async function handle(request, env) {
     }
   }
   if (path === "/auth/login" && request.method === "POST") {
-    if (!env.APP_PASSWORD) return json({ error: "Authentication is not configured. Set the APP_PASSWORD Worker secret." }, 503, headers);
+    if (!env.APP_LOGIN_PASSWORD || !env.SESSION_SIGNING_KEY) {
+      return json({ error: "Authentication is not configured. Add APP_LOGIN_PASSWORD and SESSION_SIGNING_KEY as Worker secrets." }, 503, headers);
+    }
     let body;
     try { body = await request.json(); } catch { return json({ error: "Invalid JSON body." }, 400, headers); }
     const password = typeof body.password === "string" ? body.password : "";
     if (!password || password.length > 256) return json({ error: "Enter your workspace password." }, 400, headers);
-    if (!(await safeEqual(password, env.APP_PASSWORD))) return json({ error: "Incorrect workspace password." }, 401, headers);
+    if (!(await safeEqual(password, env.APP_LOGIN_PASSWORD))) return json({ error: "Incorrect workspace password." }, 401, headers);
     try {
       await ensureSessionTable(env.DB);
       const token = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -84,7 +93,7 @@ async function handle(request, env) {
       const expiresAt = now + SESSION_TTL_SECONDS;
       await env.DB.prepare(
         "INSERT INTO freelancepilot_sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)"
-      ).bind(await digest(token), now, expiresAt).run();
+      ).bind(await sessionDigest(token, env.SESSION_SIGNING_KEY), now, expiresAt).run();
       return json({ token, expiresAt, expiresIn: SESSION_TTL_SECONDS }, 200, headers);
     } catch {
       return json({ error: "Could not create a session. Check the DB binding and database permissions." }, 503, headers);
@@ -102,7 +111,10 @@ async function handle(request, env) {
   if (path === "/auth/logout" && request.method === "POST") {
     try {
       const match = (request.headers.get("Authorization") || "").match(/^Bearer\s+([A-Za-z0-9_-]{32,})$/);
-      if (match) await env.DB.prepare("DELETE FROM freelancepilot_sessions WHERE token_hash = ?").bind(await digest(match[1])).run();
+      if (match && env.SESSION_SIGNING_KEY) {
+        await env.DB.prepare("DELETE FROM freelancepilot_sessions WHERE token_hash = ?")
+          .bind(await sessionDigest(match[1], env.SESSION_SIGNING_KEY)).run();
+      }
       return json({ success: true }, 200, headers);
     } catch {
       return json({ error: "Could not end the session." }, 503, headers);
