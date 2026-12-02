@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="freelancing.css">
 </head>
 <body>
+<div class="auth-gate" id="auth-gate"><section class="auth-card"><div class="brand-mark auth-mark">F</div><div class="eyebrow">FREELANCEPILOT SECURITY</div><h1>Welcome back.</h1><p>Sign in to the private workspace, or continue in browser-only demo mode.</p><form id="login-form"><label for="login-password">Workspace password</label><input id="login-password" type="password" autocomplete="current-password" minlength="1" maxlength="256" required placeholder="Enter your workspace password"><button class="primary-btn" type="submit" id="login-submit">Sign in securely</button></form><button class="secondary-btn local-mode-btn" id="local-mode">Continue in local demo mode</button><p class="auth-help" id="auth-help" role="status">Secure sign-in becomes available after the Worker is configured and deployed. Local mode keeps data only in this browser.</p></section></div>
 <div class="shell">
   <aside class="sidebar">
     <a class="brand" href="index.html"><span class="brand-mark">F</span><span>freelance<span class="brand-light">pilot</span><small>CLIENT WORKSPACE</small></span></a>
@@ -27,7 +28,7 @@
     <div class="sidebar-bottom"><i></i><div><strong>Local workspace</strong><small>Data saved in this browser</small></div></div>
   </aside>
   <main class="main">
-    <header class="topbar"><div class="breadcrumb">Freelance workspace <span>/</span> <strong id="crumb">Overview</strong></div><div class="top-actions"><a class="back-link" href="index.html">ProductPilot</a><span class="mode-pill"><i></i> Foundation · Local mode</span></div></header>
+    <header class="topbar"><div class="breadcrumb">Freelance workspace <span>/</span> <strong id="crumb">Overview</strong></div><div class="top-actions"><a class="back-link" href="index.html">ProductPilot</a><span class="mode-pill" id="mode-pill"><i></i> Local demo mode</span></div></header>
     <section class="view active" id="view-overview">
       <div class="welcome"><div><div class="eyebrow">AI FREELANCING AUTOPILOT</div><h1>Turn opportunities into <em>client work.</em></h1><p>Organize leads, prepare proposals and track delivery and payments in one workspace.</p></div><button class="primary-btn" data-add="opportunity">＋ Add opportunity</button></div>
       <div class="stats-grid">
