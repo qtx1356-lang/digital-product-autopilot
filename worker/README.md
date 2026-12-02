@@ -1,46 +1,50 @@
 # FreelancePilot API (Cloudflare Worker + D1)
 
-This backend foundation adds health checks and a short-lived, revocable login session. It is on the feature branch and is not deployed automatically.
+The Cloudflare Worker entrypoint is \`worker/index.js\`. Its deployment configuration is the repository-root \`wrangler.toml\`. This work remains on the feature branch until reviewed and merged.
 
-## Safety and scope
+## Existing D1 data
 
-- Uses the existing D1 database through the \`DB\` binding.
-- Creates only one additional table: \`freelancepilot_sessions\`.
-- Does not alter or delete the existing \`clients\`, \`opportunities\`, \`payments\`, \`projects\`, or \`proposals\` tables.
-- Stores an HMAC-SHA256 digest of each random session token in D1.
-- Session lifetime is 30 minutes.
-- No client-data CRUD endpoints are exposed yet. Inspect the existing five table schemas before connecting application records.
+The schema in \`worker/schema.sql\` defines the five application tables: \`opportunities\`, \`proposals\`, \`clients\`, \`projects\`, and \`payments\`. The Worker uses the existing D1 binding named \`DB\`. Do not run the initial migration again against a populated database unless you have first verified the current schema and backed up the data; the migration uses \`CREATE TABLE IF NOT EXISTS\` but also creates indexes.
 
 ## Endpoints
 
-- \`GET /health\` — checks Worker and D1 connectivity.
-- \`POST /auth/login\` — accepts JSON \`{"password":"..."}\` and returns a short-lived bearer token.
-- \`GET /auth/session\` — validates a bearer session token.
-- \`POST /auth/logout\` — revokes the bearer token.
+- \`GET /health\` — Worker health response.
+- \`POST /auth/login\` — accepts a JSON body with a password and returns a 30-minute HMAC-SHA256 bearer session.
+- \`GET /auth/session\` — validates the bearer session.
+- \`POST /auth/logout\` — client-side logout acknowledgement; discard the token in the browser.
+- \`GET /api/{opportunities|proposals|clients|projects|payments}\` — list up to 200 records.
+- \`GET /api/{resource}/{id}\` — retrieve one record.
+- \`POST /api/{resource}\` — create a record.
+- \`PATCH /api/{resource}/{id}\` — update allowed fields.
+- \`DELETE /api/{resource}/{id}\` — delete a record.
+
+All API data routes require a valid bearer token in \`Authorization: Bearer <session>\`.
 
 ## Cloudflare configuration
 
-In Worker **Settings → Variables and Secrets**, add these as **Secrets**:
+Set these as **Worker secrets** in Cloudflare **Settings → Variables and Secrets**:
 
-- \`APP_LOGIN_PASSWORD\` — a unique, high-entropy workspace password. Do not reuse an email, GitHub, or Cloudflare password.
+- \`APP_LOGIN_PASSWORD\` — a unique, high-entropy login password. Do not reuse an email, GitHub, or Cloudflare password.
 - \`SESSION_SIGNING_KEY\` — a separate random secret of at least 32 characters. Never commit or share it.
 
-The D1 binding must be named exactly \`DB\` and point to the intended \`freelancepilot-db\` database. Keep \`ALLOWED_ORIGIN\` or \`ALLOWED_ORIGINS\` restricted to the exact Pages origin hosting FreelancePilot.
+The D1 binding must be named exactly \`DB\` and point to the intended \`freelancepilot-db\` database. Keep \`ALLOWED_ORIGIN\` set to the exact frontend origin.
 
 ## Deploy
 
-From the repository root:
+The repository root contains \`wrangler.toml\` and already specifies the Worker entrypoint, D1 binding and database ID. From the repository root, deploy with:
 
 \`\`\`bash
-npx wrangler deploy --config worker/wrangler.toml
+npx wrangler deploy
 \`\`\`
 
-Before deployment, verify the Worker name, D1 database ID, binding name, secrets and allowed frontend origin in Cloudflare.
+Before deployment, verify the Worker name, D1 binding, secrets and allowed frontend origin in Cloudflare.
 
 ## Important limitations
 
-This is a single-owner prototype login, not a complete multi-user identity system. Sessions expire after 30 minutes. Add distributed login rate limiting, account recovery, audit logs and a security review before exposing it to real client information. The frontend must validate the session and send the bearer token with protected API calls before real data is connected.
+This is a single-owner prototype login, not a complete multi-user identity system. Sessions expire after 30 minutes. Logout in the current Worker is stateless: the frontend must discard the token, and it remains valid until expiry. Add distributed login rate limiting, account recovery, audit logs and a security review before exposing it to real client information.
 
-Payment records remain manual. Razorpay is not integrated; never infer payment from a browser redirect. Verify signed Razorpay webhooks server-side before marking a payment paid.
+The current FreelancePilot browser UI still stores its records in local browser storage. A successful API login does not yet migrate those records to D1 or automatically sync the UI with the API. Keep the data-local notice visible until the frontend CRUD integration is implemented and tested.
+
+Payment records are manual only. Razorpay is not integrated; never infer payment from a browser redirect. Verify signed Razorpay webhooks server-side before marking a payment paid.
 
 Gmail, AI providers, automated job discovery, project execution, invoices and payment collection are not connected. No emails or payments are sent by this Worker.
