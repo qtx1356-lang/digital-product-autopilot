@@ -11,13 +11,13 @@ function isLikelyJobDetail(urlValue, title, content) {
   try {
     const url = new URL(urlValue);
     if (!["http:", "https:"].includes(url.protocol)) return false;
-    const path = url.pathname.toLowerCase().replace(/\\/+$/, "");
+    const path = url.pathname.toLowerCase().replace(/\/+$/, "");
     const parts = path.split("/").filter(Boolean);
-    const collectionTerms = /\\b(jobs?|projects?|opportunities|careers|categories|search|browse|listing|freelance-jobs)\\b/i;
-    const titleLooksGeneric = /\\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|jobs (?:for|in|by))\\b/i.test(title || "");
+    const collectionTerms = /\b(jobs?|projects?|opportunities|careers|categories|search|browse|listing|freelance-jobs)\b/i;
+    const titleLooksGeneric = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|jobs (?:for|in|by))\b/i.test(title || "");
     const isCollectionPath = parts.length === 0 || (parts.length === 1 && collectionTerms.test(parts[0])) ||
       (parts.length === 2 && collectionTerms.test(parts[0]) && /^(?:category|search|browse|page|tag|remote|freelance|jobs?)$/i.test(parts[1]));
-    const hasIndividualBrief = /\\b(requirements?|responsibilities|apply now|payment|budget|posted by|looking for|deliverables|description)\\b/i.test(content || "");
+    const hasIndividualBrief = /\b(requirements?|responsibilities|apply now|payment|budget|posted by|looking for|deliverables|description)\b/i.test(content || "");
     return !isCollectionPath && !(titleLooksGeneric && !hasIndividualBrief);
   } catch {
     return false;
@@ -52,7 +52,7 @@ async function discoverProjects(env, skills) {
     found += results.length;
 
     // Use search snippets first; extract full pages for likely individual listings.
-    const candidates = results.filter(item => item && item.url && /^https?:\\/\\//i.test(item.url));
+    const candidates = results.filter(item => item && item.url && /^https?:\/\//i.test(item.url));
     const extraction = new Map();
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
     if (needsExtraction.length) {
