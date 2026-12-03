@@ -36,7 +36,7 @@ function withCors(response, origin, allowedOrigins) {
 function base64urlEncode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 function base64urlDecode(value) {
@@ -135,7 +135,7 @@ export default {
     }
 
     if (url.pathname === "/auth/session" && request.method === "GET") {
-      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       const authenticated = !!env.SESSION_SIGNING_KEY && await verifySession(token, env.SESSION_SIGNING_KEY);
       return withCors(json({ authenticated }), origin, allowedOrigins);
     }
@@ -147,12 +147,12 @@ export default {
     if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
     if (!env.SESSION_SIGNING_KEY) return withCors(json({ error: "Authentication is not configured." }, 503), origin, allowedOrigins);
 
-    const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
 
-    const match = url.pathname.match(/^\\/api\\/(opportunities|proposals|clients|projects|payments)(?:\\/([A-Za-z0-9_-]+))?$/);
+    const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
     if (!match) return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
     const [, resource, id] = match;
     const config = RESOURCE_CONFIG[resource];
