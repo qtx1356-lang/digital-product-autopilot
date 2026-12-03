@@ -59,20 +59,23 @@ function renderDiscovery(){
  }).join("");
 }
 async function scanWebForProjects(){
-  if(!cloudMode || !sessionToken){toast("Sign in to the cloud workspace before running automatic discovery.");return;}
+  const status=$("discovery-status");
+  const setStatus=(message)=>{if(status)status.textContent="Discovery status: "+message;};
+  if(!cloudMode || !sessionToken){setStatus("Please sign in to the cloud workspace before scanning.");toast("Sign in to the cloud workspace before running automatic discovery.");return;}
   const skills=[...new Set(($("discovery-keywords")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,5);
-  if(!skills.length){toast("Enter at least one skill keyword.");return;}
+  if(!skills.length){setStatus("Enter at least one skill keyword.");toast("Enter at least one skill keyword.");return;}
   const button=$("scan-discovery");
-  button.disabled=true;button.textContent="Scanning the web…";
+  button.disabled=true;button.textContent="Scanning the web…";setStatus("Scanning the public web. Please wait…");
   try{
     const result=await api("/api/discovery/run",{method:"POST",body:JSON.stringify({skills})});
     const records=await api("/api/opportunities");
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
     const message="Found "+result.resultsFound+" search results; saved "+result.saved+" new opportunities; skipped "+result.duplicates+" duplicates.";
+    setStatus(message);
     toast(message);
-    if(result.errors?.length)console.warn("FreelancePilot discovery warnings:",result.errors);
-  }catch(error){toast(error.message);}
+    if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
+  }catch(error){setStatus("Scan failed: "+error.message);toast(error.message);}
   finally{button.disabled=false;button.textContent="Scan web & save projects";}
 }
 $("scan-discovery")?.addEventListener("click",scanWebForProjects);
