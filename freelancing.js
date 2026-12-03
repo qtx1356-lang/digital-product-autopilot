@@ -97,14 +97,32 @@ function closeModal(){$("modal").classList.remove("open");$("modal").setAttribut
 $("modal-close").onclick=closeModal;$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeModal()});document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
 function card(title,sub,meta,actions="",tag=""){return `<article class="item-card"><div class="item-top"><span class="tag">${esc(tag||"Record")}</span><small>${esc(meta||"")}</small></div><h3>${esc(title||"Untitled")}</h3><p>${esc(sub||"")}</p><div class="item-actions">${actions}</div></article>`}
 function action(label,act,key,cls=""){return `<button class="small-btn ${cls}" data-action="${act}" data-id="${key}">${label}</button>`}
+function opportunityFitScore(opp){
+ const text=[opp.title,opp.client,opp.description,opp.notes].join(" ").toLowerCase();
+ const groups=[
+  {terms:["wordpress","website development","web developer","elementor","woocommerce"],weight:24},
+  {terms:["seo","keyword research","backlink","search engine optimization"],weight:22},
+  {terms:["canva","graphic design","graphic designer","thumbnail","photoshop","image editing"],weight:20},
+  {terms:["video editing","video editor","youtube video","reels","short-form video"],weight:20},
+  {terms:["social media","instagram","facebook","content creator","community manager"],weight:18},
+  {terms:["article writing","content writing","blog writing","copywriting"],weight:18},
+  {terms:["excel","data entry","spreadsheet","virtual assistant"],weight:16},
+  {terms:["freelance","freelancer","contract","remote","paid project","hiring","apply now"],weight:8}
+ ];
+ let score=0;
+ for(const group of groups) if(group.terms.some(term=>text.includes(term))) score+=group.weight;
+ if(/\\b(unpaid|volunteer|internship|commission only|buy now|add to cart|product details)\\b/i.test(text)) score-=25;
+ return Math.max(0,Math.min(100,score));
+}
+function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"Possible match":"Low match"}
 function render(){
  $("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=db.proposals.length;
  $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=db.proposals.length;$("stat-projects").textContent=db.projects.filter(p=>!["Completed","Delivered"].includes(p.status)).length;
  $("stat-due").textContent=money(db.payments.filter(p=>p.status!=="Paid").reduce((s,p)=>s+Number(p.amount||0),0));
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
- const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q));
- $("opportunities-list").innerHTML=ops.map(o=>card(o.title,o.description||o.client,date(o.createdAt),(o.url?action("Open original project","source",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),o.status)).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
+ const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
+ $("opportunities-list").innerHTML=ops.map(o=>card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status)).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
  $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+action("Mark approved","approve",p.id),p.status)).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
  $("projects-list").innerHTML=db.projects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=db.projects.length?"none":"block";
