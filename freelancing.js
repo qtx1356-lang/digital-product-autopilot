@@ -58,6 +58,24 @@ function renderDiscovery(){
    return '<article class="discovery-card"><div class="tag">Individual skill searches · Last week</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><div class="discovery-skill-links">'+links+'</div></article>';
  }).join("");
 }
+async function scanWebForProjects(){
+  if(!cloudMode || !sessionToken){toast("Sign in to the cloud workspace before running automatic discovery.");return;}
+  const skills=[...new Set(($("discovery-keywords")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,5);
+  if(!skills.length){toast("Enter at least one skill keyword.");return;}
+  const button=$("scan-discovery");
+  button.disabled=true;button.textContent="Scanning the web…";
+  try{
+    const result=await api("/api/discovery/run",{method:"POST",body:JSON.stringify({skills})});
+    const records=await api("/api/opportunities");
+    db.opportunities=records.map(record=>fromCloud("opportunities",record));
+    render();
+    const message="Found "+result.resultsFound+" search results; saved "+result.saved+" new opportunities; skipped "+result.duplicates+" duplicates.";
+    toast(message);
+    if(result.errors?.length)console.warn("FreelancePilot discovery warnings:",result.errors);
+  }catch(error){toast(error.message);}
+  finally{button.disabled=false;button.textContent="Scan web & save projects";}
+}
+$("scan-discovery")?.addEventListener("click",scanWebForProjects);
 $("run-discovery")?.addEventListener("click",renderDiscovery);
 $("discovery-keywords")?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();renderDiscovery();}});
 $("discovery-keywords")?.addEventListener("input",()=>{if($("discovery-results")?.children.length)renderDiscovery();});
