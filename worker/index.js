@@ -42,6 +42,7 @@ async function discoverProjects(env, skills) {
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
+  let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
     const query = '"' + skill.replace(/"/g, "") + '" ("looking for" OR hiring OR "need a") (freelance OR remote OR contract)';
@@ -64,7 +65,12 @@ async function discoverProjects(env, skills) {
     extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
 
     // Use search snippets first; extract full pages for likely individual listings.
-    const candidates = results.filter(item => item && item.url && /^https?:\/\//i.test(item.url));
+    const candidates = results.filter(item => {
+      const valid = item && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
+      if (!valid) invalidUrl++;
+      return valid;
+    });
+    candidateCount += candidates.length;
     const extraction = new Map();
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
     if (needsExtraction.length) {
@@ -92,7 +98,9 @@ async function discoverProjects(env, skills) {
       const title = String(item.title || "").trim().slice(0, 240);
       const sourceUrl = String(item.url || "").trim();
       const description = String(extraction.get(sourceUrl) || item.raw_content || item.content || "").trim().slice(0, 12000);
-      if (!title || !sourceUrl || !description) continue;
+      if (!title) { missingTitle++; continue; }
+      if (!sourceUrl) { invalidUrl++; continue; }
+      if (!description || description.length < 80) { missingDescription++; continue; }
       if (!isLikelyJobDetail(sourceUrl, title, description)) { skippedCollections++; continue; }
 
       const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
@@ -100,12 +108,18 @@ async function discoverProjects(env, skills) {
       const notes = "Automatically discovered via Tavily. Skill: " + skill +
         (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
         " · Review source and confirm client requirements before applying.";
-      const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
-        .bind(title, sourceUrl, description, notes).first();
-      if (inserted) saved++;
+      try {
+        const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
+          .bind(title, sourceUrl, description, notes).first();
+        if (inserted) saved++;
+        else insertErrors++;
+      } catch (error) {
+        insertErrors++;
+        errors.push("Could not save a result for " + skill + ": " + String(error?.message || error).slice(0, 160));
+      }
     }
   }
-  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, saved, duplicates, skippedCollections, errors };
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, missingTitle, missingDescription, invalidUrl, insertErrors, errors };
 }
 
 const encoder = new TextEncoder();
