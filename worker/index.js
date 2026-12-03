@@ -7,44 +7,93 @@ const RESOURCE_CONFIG = {
 };
 
 const SESSION_TTL_SECONDS = 30 * 60;
+function isLikelyJobDetail(urlValue, title, content) {
+  try {
+    const url = new URL(urlValue);
+    if (!["http:", "https:"].includes(url.protocol)) return false;
+    const path = url.pathname.toLowerCase().replace(/\\/+$/, "");
+    const parts = path.split("/").filter(Boolean);
+    const collectionTerms = /\\b(jobs?|projects?|opportunities|careers|categories|search|browse|listing|freelance-jobs)\\b/i;
+    const titleLooksGeneric = /\\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|jobs (?:for|in|by))\\b/i.test(title || "");
+    const isCollectionPath = parts.length === 0 || (parts.length === 1 && collectionTerms.test(parts[0])) ||
+      (parts.length === 2 && collectionTerms.test(parts[0]) && /^(?:category|search|browse|page|tag|remote|freelance|jobs?)$/i.test(parts[1]));
+    const hasIndividualBrief = /\\b(requirements?|responsibilities|apply now|payment|budget|posted by|looking for|deliverables|description)\\b/i.test(content || "");
+    return !isCollectionPath && !(titleLooksGeneric && !hasIndividualBrief);
+  } catch {
+    return false;
+  }
+}
+
 async function discoverProjects(env, skills) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
-  let found = 0, saved = 0, duplicates = 0;
+
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
-    const query = '"' + skill.replace(/"/g, "") + '" (freelance OR contract OR remote) (project OR hiring OR job)';
+    const query = '"' + skill.replace(/"/g, "") + '" (freelance OR contract OR remote) (project OR hiring OR job) -jobs directory -job board';
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
-      headers: { "content-type": "application/json", "accept": "application/json" },
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
       body: JSON.stringify({
-        api_key: env.TAVILY_API_KEY,
         query,
         topic: "general",
         search_depth: "basic",
         max_results: 10,
         time_range: "week",
-        country: "india"
+        country: "india",
+        include_raw_content: true
       })
     });
-    if (!response.ok) { errors.push("Search provider returned " + response.status + " for " + skill); continue; }
+    if (!response.ok) { errors.push("Tavily search returned " + response.status + " for " + skill); continue; }
     const payload = await response.json();
     const results = Array.isArray(payload.results) ? payload.results : [];
     found += results.length;
-    for (const item of results) {
+
+    // Use search snippets first; extract full pages for likely individual listings.
+    const candidates = results.filter(item => item && item.url && /^https?:\\/\\//i.test(item.url));
+    const extraction = new Map();
+    const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
+    if (needsExtraction.length) {
+      try {
+        const extractResponse = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: needsExtraction.map(item => item.url), extract_depth: "basic", format: "markdown" })
+        });
+        if (extractResponse.ok) {
+          const extractPayload = await extractResponse.json();
+          for (const item of (extractPayload.results || [])) {
+            if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
+          }
+          extracted += extraction.size;
+        } else {
+          errors.push("Tavily page extraction returned " + extractResponse.status + " for " + skill);
+        }
+      } catch {
+        errors.push("Could not extract full listing pages for " + skill);
+      }
+    }
+
+    for (const item of candidates) {
       const title = String(item.title || "").trim().slice(0, 240);
       const sourceUrl = String(item.url || "").trim();
-      const description = String(item.content || "").trim().slice(0, 4000);
-      if (!title || !sourceUrl || !/^https?:\/\//i.test(sourceUrl)) continue;
+      const description = String(extraction.get(sourceUrl) || item.raw_content || item.content || "").trim().slice(0, 12000);
+      if (!title || !sourceUrl || !description) continue;
+      if (!isLikelyJobDetail(sourceUrl, title, description)) { skippedCollections++; continue; }
+
       const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) { duplicates++; continue; }
-      const notes = "Automatically discovered via Tavily. Skill: " + skill + (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "");
-      const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id").bind(title, sourceUrl, description, notes).first();
+      const notes = "Automatically discovered via Tavily. Skill: " + skill +
+        (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
+        " · Review source and confirm client requirements before applying.";
+      const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
+        .bind(title, sourceUrl, description, notes).first();
       if (inserted) saved++;
     }
   }
-  return { skillsSearched: uniqueSkills, resultsFound: found, saved, duplicates, errors };
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, saved, duplicates, skippedCollections, errors };
 }
 
 const encoder = new TextEncoder();
