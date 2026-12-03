@@ -20,6 +20,7 @@
     <nav id="navigation">
       <button class="nav-link active" data-view="overview"><span>◫</span> Overview</button>
       <button class="nav-link" data-view="opportunities"><span>⌕</span> Opportunities <b id="count-opportunities">0</b></button>
+      <button class="nav-link" data-view="discovery"><span>⌖</span> Job Discovery</button>
       <button class="nav-link" data-view="proposals"><span>✉</span> Proposals <b id="count-proposals">0</b></button>
       <button class="nav-link" data-view="clients"><span>♙</span> Clients</button>
       <button class="nav-link" data-view="projects"><span>▣</span> Projects</button>
@@ -39,9 +40,20 @@
       </div>
       <div class="section-heading"><div><h2>Pipeline snapshot</h2><p>Your latest opportunities and next actions.</p></div><button class="text-btn" data-go="opportunities">View opportunities →</button></div>
       <div id="overview-list" class="stack"></div>
-      <div class="notice"><strong>Integration status:</strong> This first release stores data locally. Live job discovery, AI proposal generation, Gmail sending, cloud sync and Razorpay payments are not connected yet. Never enter passwords, API keys or sensitive client information here.</div>
+      <div class="notice"><strong>Integration status:</strong> This first release stores data locally. Job Discovery currently provides public marketplace search links. Direct API integrations, Gmail sending and Razorpay collection are not connected yet. Never enter passwords, API keys or sensitive client information here.</div>
     </section>
     <section class="view" id="view-opportunities"><div class="page-heading"><div><div class="eyebrow">LEAD PIPELINE</div><h1>Opportunities</h1><p>Record potential projects and decide which ones deserve a proposal.</p></div><button class="primary-btn" data-add="opportunity">＋ Add opportunity</button></div><div class="toolbar"><input id="opportunity-search" placeholder="Search opportunities…"><select id="opportunity-filter"><option value="">All statuses</option><option>New</option><option>Shortlisted</option><option>Proposal drafted</option><option>Won</option><option>Closed</option></select></div><div id="opportunities-list" class="cards"></div><div id="opportunities-empty" class="empty">No opportunities yet. Add a lead to start your pipeline.</div></section>
+    <section class="view" id="view-discovery">
+      <div class="page-heading"><div><div class="eyebrow">FIND YOUR NEXT CLIENT</div><h1>Job Discovery</h1><p>Search public freelance listings across marketplaces using your service keywords.</p></div></div>
+      <div class="discovery-panel">
+        <label for="discovery-keywords">What kind of work are you looking for?</label>
+        <div class="discovery-controls"><input id="discovery-keywords" value="WordPress website, SEO, Canva design, YouTube thumbnails, video editing, social media marketing, article writing, Excel data entry" placeholder="Enter skills or project keywords"><button class="primary-btn" id="run-discovery" type="button">Find opportunities</button></div>
+        <p class="helper">Use a few specific keywords for better results. Searches open public search-engine results in a new tab; you choose which jobs to save.</p>
+      </div>
+      <div class="section-heading"><div><h2>Marketplace searches</h2><p>Open a platform-specific search, review the listing, then save suitable jobs to Opportunities.</p></div></div>
+      <div id="discovery-results" class="discovery-grid"></div>
+      <div class="notice"><strong>Phase 1:</strong> This module uses public search links and does not scrape websites, access your marketplace accounts, or submit applications. Direct platform API integrations can be added later where the platform permits them and the required credentials are available.</div>
+    </section>
     <section class="view" id="view-proposals"><div class="page-heading"><div><div class="eyebrow">CLIENT OUTREACH</div><h1>Proposals</h1><p>Draft, review and track your project proposals.</p></div></div><div id="proposals-list" class="cards"></div><div id="proposals-empty" class="empty">No proposals yet. Create one from an opportunity.</div></section>
     <section class="view" id="view-clients"><div class="page-heading"><div><div class="eyebrow">RELATIONSHIPS</div><h1>Clients</h1><p>Keep a simple record of people and businesses you work with.</p></div><button class="primary-btn" data-add="client">＋ Add client</button></div><div id="clients-list" class="cards"></div><div id="clients-empty" class="empty">No clients added yet.</div></section>
     <section class="view" id="view-projects"><div class="page-heading"><div><div class="eyebrow">DELIVERY TRACKER</div><h1>Projects</h1><p>Track agreed work, deadlines and delivery progress.</p></div><button class="primary-btn" data-add="project">＋ Add project</button></div><div id="projects-list" class="cards"></div><div id="projects-empty" class="empty">No projects yet. Add a project after agreeing scope with a client.</div></section>
