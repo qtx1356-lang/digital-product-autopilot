@@ -8,6 +8,11 @@ const RESOURCE_CONFIG = {
 
 const SESSION_TTL_SECONDS = 30 * 60;
 const encoder = new TextEncoder();
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://digital-product-autopilot.pages.dev",
+  "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
+  "https://cc5d1e5f.digital-product-autopilot.pages.dev"
+];
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
@@ -17,9 +22,9 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   }
 });
 
-function withCors(response, origin, allowedOrigin) {
+function withCors(response, origin, allowedOrigins) {
   const headers = new Headers(response.headers);
-  if (origin && origin === allowedOrigin) {
+  if (origin && allowedOrigins.has(origin)) {
     headers.set("access-control-allow-origin", origin);
     headers.set("access-control-allow-methods", "GET,POST,PATCH,DELETE,OPTIONS");
     headers.set("access-control-allow-headers", "Authorization,Content-Type");
@@ -31,7 +36,7 @@ function withCors(response, origin, allowedOrigin) {
 function base64urlEncode(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
 }
 
 function base64urlDecode(value) {
@@ -100,56 +105,55 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
-    const allowedOrigin = env.ALLOWED_ORIGIN || "https://digital-product-autopilot.pages.dev";
-    const corsOrigin = origin === allowedOrigin ? origin : "";
+    const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, env.ALLOWED_ORIGIN].filter(Boolean));
 
     if (request.method === "OPTIONS") {
-      if (origin !== allowedOrigin) return json({ error: "Origin not allowed" }, 403);
-      return withCors(new Response(null, { status: 204 }), corsOrigin, allowedOrigin);
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      return withCors(new Response(null, { status: 204 }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return withCors(json({ ok: true, service: "freelancepilot-api" }), corsOrigin, allowedOrigin);
+      return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/auth/login" && request.method === "POST") {
-      if (origin !== allowedOrigin) return json({ error: "Origin not allowed" }, 403);
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
       if (!env.APP_LOGIN_PASSWORD || !env.SESSION_SIGNING_KEY) {
-        return withCors(json({ error: "Authentication secrets are not configured." }, 503), corsOrigin, allowedOrigin);
+        return withCors(json({ error: "Authentication secrets are not configured." }, 503), origin, allowedOrigins);
       }
       try {
         const body = await request.json();
         const password = typeof body?.password === "string" ? body.password : "";
         if (password.length < 1 || password.length > 256 || !(await sameSecret(password, env.APP_LOGIN_PASSWORD))) {
-          return withCors(json({ error: "Invalid login details." }, 401), corsOrigin, allowedOrigin);
+          return withCors(json({ error: "Invalid login details." }, 401), origin, allowedOrigins);
         }
         const token = await createSession(env.SESSION_SIGNING_KEY);
-        return withCors(json({ token, expiresIn: SESSION_TTL_SECONDS }), corsOrigin, allowedOrigin);
+        return withCors(json({ token, expiresIn: SESSION_TTL_SECONDS }), origin, allowedOrigins);
       } catch {
-        return withCors(json({ error: "Invalid request." }, 400), corsOrigin, allowedOrigin);
+        return withCors(json({ error: "Invalid request." }, 400), origin, allowedOrigins);
       }
     }
 
     if (url.pathname === "/auth/session" && request.method === "GET") {
-    const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
       const authenticated = !!env.SESSION_SIGNING_KEY && await verifySession(token, env.SESSION_SIGNING_KEY);
-      return withCors(json({ authenticated }), corsOrigin, allowedOrigin);
+      return withCors(json({ authenticated }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/auth/logout" && request.method === "POST") {
-      return withCors(json({ loggedOut: true }), corsOrigin, allowedOrigin);
+      return withCors(json({ loggedOut: true }), origin, allowedOrigins);
     }
 
-    if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), corsOrigin, allowedOrigin);
-    if (!env.SESSION_SIGNING_KEY) return withCors(json({ error: "Authentication is not configured." }, 503), corsOrigin, allowedOrigin);
+    if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
+    if (!env.SESSION_SIGNING_KEY) return withCors(json({ error: "Authentication is not configured." }, 503), origin, allowedOrigins);
 
-    const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
     if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
-      return withCors(json({ error: "Unauthorized" }, 401), corsOrigin, allowedOrigin);
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
 
-    const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
-    if (!match) return withCors(json({ error: "Not found" }, 404), corsOrigin, allowedOrigin);
+    const match = url.pathname.match(/^\\/api\\/(opportunities|proposals|clients|projects|payments)(?:\\/([A-Za-z0-9_-]+))?$/);
+    if (!match) return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
     const [, resource, id] = match;
     const config = RESOURCE_CONFIG[resource];
 
@@ -158,43 +162,43 @@ export default {
         const result = id
           ? await env.DB.prepare(`SELECT * FROM ${config.table} WHERE id = ?`).bind(id).first()
           : await env.DB.prepare(`SELECT * FROM ${config.table} ORDER BY created_at DESC LIMIT 200`).all();
-        if (id && !result) return withCors(json({ error: "Record not found" }, 404), corsOrigin, allowedOrigin);
-        return withCors(json(id ? result : result.results), corsOrigin, allowedOrigin);
+        if (id && !result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json(id ? result : result.results), origin, allowedOrigins);
       }
 
       if (request.method === "POST") {
-        if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), corsOrigin, allowedOrigin);
+        if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
         const record = cleanRecord(await request.json(), config.fields);
-        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), corsOrigin, allowedOrigin);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
         const keys = Object.keys(record);
         const placeholders = keys.map(() => "?").join(", ");
         const result = await env.DB.prepare(
           `INSERT INTO ${config.table} (${keys.join(", ")}) VALUES (${placeholders}) RETURNING *`
         ).bind(...keys.map(key => record[key])).first();
-        return withCors(json(result, 201), corsOrigin, allowedOrigin);
+        return withCors(json(result, 201), origin, allowedOrigins);
       }
 
       if (request.method === "PATCH" && id) {
         const record = cleanRecord(await request.json(), config.fields);
-        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide fields to update" }, 400), corsOrigin, allowedOrigin);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide fields to update" }, 400), origin, allowedOrigins);
         const keys = Object.keys(record);
         const assignments = keys.map(key => `${key} = ?`).join(", ");
         const result = await env.DB.prepare(
           `UPDATE ${config.table} SET ${assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *`
         ).bind(...keys.map(key => record[key]), id).first();
-        if (!result) return withCors(json({ error: "Record not found" }, 404), corsOrigin, allowedOrigin);
-        return withCors(json(result), corsOrigin, allowedOrigin);
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json(result), origin, allowedOrigins);
       }
 
       if (request.method === "DELETE" && id) {
         const result = await env.DB.prepare(`DELETE FROM ${config.table} WHERE id = ? RETURNING id`).bind(id).first();
-        if (!result) return withCors(json({ error: "Record not found" }, 404), corsOrigin, allowedOrigin);
-        return withCors(json({ deleted: true, id: result.id }), corsOrigin, allowedOrigin);
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json({ deleted: true, id: result.id }), origin, allowedOrigins);
       }
 
-      return withCors(json({ error: "Method not allowed" }, 405), corsOrigin, allowedOrigin);
+      return withCors(json({ error: "Method not allowed" }, 405), origin, allowedOrigins);
     } catch {
-      return withCors(json({ error: "Request failed" }, 500), corsOrigin, allowedOrigin);
+      return withCors(json({ error: "Request failed" }, 500), origin, allowedOrigins);
     }
   }
 };
