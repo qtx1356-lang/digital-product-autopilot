@@ -8,32 +8,38 @@ const RESOURCE_CONFIG = {
 
 const SESSION_TTL_SECONDS = 30 * 60;
 async function discoverProjects(env, skills) {
-  if (!env.BRAVE_SEARCH_API_KEY) return { error: "Web search is not configured. Add BRAVE_SEARCH_API_KEY as a Worker secret.", status: 503 };
+  if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
   let found = 0, saved = 0, duplicates = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
     const query = '"' + skill.replace(/"/g, "") + '" (freelance OR contract OR remote) (project OR hiring OR job)';
-    const endpoint = new URL("https://api.search.brave.com/res/v1/web/search");
-    endpoint.searchParams.set("q", query);
-    endpoint.searchParams.set("freshness", "pw");
-    endpoint.searchParams.set("country", "IN");
-    endpoint.searchParams.set("search_lang", "en");
-    endpoint.searchParams.set("count", "10");
-    const response = await fetch(endpoint, { headers: { "Accept": "application/json", "X-Subscription-Token": env.BRAVE_SEARCH_API_KEY } });
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json" },
+      body: JSON.stringify({
+        api_key: env.TAVILY_API_KEY,
+        query,
+        topic: "general",
+        search_depth: "basic",
+        max_results: 10,
+        time_range: "week",
+        country: "india"
+      })
+    });
     if (!response.ok) { errors.push("Search provider returned " + response.status + " for " + skill); continue; }
     const payload = await response.json();
-    const results = Array.isArray(payload.web?.results) ? payload.web.results : [];
+    const results = Array.isArray(payload.results) ? payload.results : [];
     found += results.length;
     for (const item of results) {
       const title = String(item.title || "").trim().slice(0, 240);
       const sourceUrl = String(item.url || "").trim();
-      const description = String(item.description || "").trim().slice(0, 4000);
+      const description = String(item.content || "").trim().slice(0, 4000);
       if (!title || !sourceUrl || !/^https?:\/\//i.test(sourceUrl)) continue;
       const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) { duplicates++; continue; }
-      const notes = "Automatically discovered via Brave Search. Skill: " + skill + (item.page_age ? " · Search index age: " + String(item.page_age).slice(0, 80) : "");
+      const notes = "Automatically discovered via Tavily. Skill: " + skill + (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "");
       const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id").bind(title, sourceUrl, description, notes).first();
       if (inserted) saved++;
     }
