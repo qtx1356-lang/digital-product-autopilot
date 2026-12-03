@@ -32,11 +32,32 @@ async function loadCloudWorkspace(){const names=Object.keys(apiNames);const resu
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
 $("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
-const titles={overview:"Overview",opportunities:"Opportunities",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.view)));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
 document.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>openForm(b.dataset.add)));
+const discoverySources=[
+ {name:"Upwork",domain:"upwork.com/jobs",detail:"Website, SEO, design, writing and virtual-assistant projects"},
+ {name:"Freelancer",domain:"freelancer.com/projects",detail:"Fixed-price and hourly projects across many categories"},
+ {name:"PeoplePerHour",domain:"peopleperhour.com/freelance-jobs",detail:"Client projects for creative, marketing and development work"},
+ {name:"Guru",domain:"guru.com/d/jobs",detail:"Freelance jobs across business and technical services"},
+ {name:"Workana",domain:"workana.com/jobs",detail:"Remote projects in development, design and marketing"}
+];
+function renderDiscovery(){
+ const field=$("discovery-keywords");
+ if(!field||!$("discovery-results"))return;
+ const keywords=field.value.trim();
+ $("discovery-results").innerHTML=discoverySources.map(source=>{
+   const query="site:"+source.domain+" "+(keywords||"freelance projects");
+   const url="https://www.google.com/search?q="+encodeURIComponent(query)+"&tbs=qdr:w";
+   return '<article class="discovery-card"><div class="tag">Marketplace search</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><a class="primary-btn discovery-link" href="'+url+'" target="_blank" rel="noopener noreferrer">Search '+esc(source.name)+' ↗</a></article>';
+ }).join("");
+}
+$("run-discovery")?.addEventListener("click",renderDiscovery);
+$("discovery-keywords")?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();renderDiscovery();}});
+$("discovery-keywords")?.addEventListener("input",()=>{if($("discovery-results")?.children.length)renderDiscovery();});
+renderDiscovery();
 function formFields(type){
  const common=(label,name,placeholder="",kind="text",required=false)=>`<label>${label}${required?" *":""}<input name="${name}" type="${kind}" placeholder="${placeholder}" ${required?"required":""}></label>`;
  const area=(label,name,placeholder="")=>`<label>${label}<textarea name="${name}" rows="3" placeholder="${placeholder}"></textarea></label>`;
