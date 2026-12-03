@@ -7,6 +7,40 @@ const RESOURCE_CONFIG = {
 };
 
 const SESSION_TTL_SECONDS = 30 * 60;
+async function discoverProjects(env, skills) {
+  if (!env.BRAVE_SEARCH_API_KEY) return { error: "Web search is not configured. Add BRAVE_SEARCH_API_KEY as a Worker secret.", status: 503 };
+  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
+  if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
+  let found = 0, saved = 0, duplicates = 0;
+  const errors = [];
+  for (const skill of uniqueSkills) {
+    const query = '"' + skill.replace(/"/g, "") + '" (freelance OR contract OR remote) (project OR hiring OR job)';
+    const endpoint = new URL("https://api.search.brave.com/res/v1/web/search");
+    endpoint.searchParams.set("q", query);
+    endpoint.searchParams.set("freshness", "pw");
+    endpoint.searchParams.set("country", "IN");
+    endpoint.searchParams.set("search_lang", "en");
+    endpoint.searchParams.set("count", "10");
+    const response = await fetch(endpoint, { headers: { "Accept": "application/json", "X-Subscription-Token": env.BRAVE_SEARCH_API_KEY } });
+    if (!response.ok) { errors.push("Search provider returned " + response.status + " for " + skill); continue; }
+    const payload = await response.json();
+    const results = Array.isArray(payload.web?.results) ? payload.web.results : [];
+    found += results.length;
+    for (const item of results) {
+      const title = String(item.title || "").trim().slice(0, 240);
+      const sourceUrl = String(item.url || "").trim();
+      const description = String(item.description || "").trim().slice(0, 4000);
+      if (!title || !sourceUrl || !/^https?:\/\//i.test(sourceUrl)) continue;
+      const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
+      if (existing) { duplicates++; continue; }
+      const notes = "Automatically discovered via Brave Search. Skill: " + skill + (item.page_age ? " · Search index age: " + String(item.page_age).slice(0, 80) : "");
+      const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id").bind(title, sourceUrl, description, notes).first();
+      if (inserted) saved++;
+    }
+  }
+  return { skillsSearched: uniqueSkills, resultsFound: found, saved, duplicates, errors };
+}
+
 const encoder = new TextEncoder();
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://digital-product-autopilot.pages.dev",
@@ -150,6 +184,17 @@ export default {
       const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/discovery/run" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const result = await discoverProjects(env, Array.isArray(body?.skills) ? body.skills : []);
+        if (result.status) return withCors(json({ error: result.error }, result.status), origin, allowedOrigins);
+        return withCors(json(result), origin, allowedOrigins);
+      } catch {
+        return withCors(json({ error: "Discovery request failed." }, 502), origin, allowedOrigins);
+      }
     }
 
     const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
