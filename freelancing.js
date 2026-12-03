@@ -111,7 +111,7 @@ function opportunityFitScore(opp){
  ];
  let score=0;
  for(const group of groups) if(group.terms.some(term=>text.includes(term))) score+=group.weight;
- if(/\\b(unpaid|volunteer|internship|commission only|buy now|add to cart|product details)\\b/i.test(text)) score-=25;
+ if(/\b(unpaid|volunteer|internship|commission only|buy now|add to cart|product details)\b/i.test(text)) score-=25;
  return Math.max(0,Math.min(100,score));
 }
 function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"Possible match":"Low match"}
