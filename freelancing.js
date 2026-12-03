@@ -71,7 +71,7 @@ async function scanWebForProjects(){
     const records=await api("/api/opportunities");
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
-    const message="Found "+result.resultsFound+" search results; saved "+result.saved+" new opportunities; skipped "+result.duplicates+" duplicates.";
+    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" full pages; saved "+result.saved+" individual opportunities; skipped "+(result.skippedCollections||0)+" directory pages and "+result.duplicates+" duplicates.";
     setStatus(message);
     toast(message);
     if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
