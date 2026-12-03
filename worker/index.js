@@ -44,7 +44,7 @@ async function discoverProjects(env, skills) {
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
-    const query = '"' + skill.replace(/"/g, "") + '" (freelance OR contract OR remote) (project OR hiring OR job) -jobs directory -job board';
+    const query = '"' + skill.replace(/"/g, "") + '" ("looking for" OR hiring OR "need a") (freelance OR remote OR contract)';
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
@@ -54,14 +54,14 @@ async function discoverProjects(env, skills) {
         search_depth: "basic",
         max_results: 10,
         time_range: "week",
-        country: "india",
-        include_raw_content: true
+        include_raw_content: "markdown"
       })
     });
     if (!response.ok) { errors.push("Tavily search returned " + response.status + " for " + skill); continue; }
     const payload = await response.json();
     const results = Array.isArray(payload.results) ? payload.results : [];
     found += results.length;
+    extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
 
     // Use search snippets first; extract full pages for likely individual listings.
     const candidates = results.filter(item => item && item.url && /^https?:\/\//i.test(item.url));
