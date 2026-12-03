@@ -47,11 +47,15 @@ const discoverySources=[
 function renderDiscovery(){
  const field=$("discovery-keywords");
  if(!field||!$("discovery-results"))return;
- const keywords=field.value.trim();
+ const skills=(field.value||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const searches=skills.length?skills:["freelance projects"];
  $("discovery-results").innerHTML=discoverySources.map(source=>{
-   const query="site:"+source.domain+" "+(keywords||"freelance projects");
-   const url="https://www.google.com/search?q="+encodeURIComponent(query)+"&tbs=qdr:w";
-   return '<article class="discovery-card"><div class="tag">Marketplace search</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><a class="primary-btn discovery-link" href="'+url+'" target="_blank" rel="noopener noreferrer">Search '+esc(source.name)+' ↗</a></article>';
+   const links=searches.map(skill=>{
+     const query=source.name+" "+skill+" freelance jobs";
+     const url="https://www.google.com/search?q="+encodeURIComponent(query)+"&tbs=qdr:w";
+     return '<a class="secondary-btn discovery-skill-link" href="'+url+'" target="_blank" rel="noopener noreferrer"> '+esc(skill)+' ↗</a>';
+   }).join("");
+   return '<article class="discovery-card"><div class="tag">Individual skill searches · Last week</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><div class="discovery-skill-links">'+links+'</div></article>';
  }).join("");
 }
 $("run-discovery")?.addEventListener("click",renderDiscovery);
