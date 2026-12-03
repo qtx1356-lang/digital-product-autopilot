@@ -11,14 +11,26 @@ function isLikelyJobDetail(urlValue, title, content) {
   try {
     const url = new URL(urlValue);
     if (!["http:", "https:"].includes(url.protocol)) return false;
-    const path = url.pathname.toLowerCase().replace(/\/+$/, "");
+    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
+    const path = url.pathname.toLowerCase().replace(/\\/+$/, "");
     const parts = path.split("/").filter(Boolean);
-    const collectionTerms = /\b(jobs?|projects?|opportunities|careers|categories|search|browse|listing|freelance-jobs)\b/i;
-    const titleLooksGeneric = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|jobs (?:for|in|by))\b/i.test(title || "");
-    const isCollectionPath = parts.length === 0 || (parts.length === 1 && collectionTerms.test(parts[0])) ||
-      (parts.length === 2 && collectionTerms.test(parts[0]) && /^(?:category|search|browse|page|tag|remote|freelance|jobs?)$/i.test(parts[1]));
-    const hasIndividualBrief = /\b(requirements?|responsibilities|apply now|payment|budget|posted by|looking for|deliverables|description)\b/i.test(content || "");
-    return !isCollectionPath && !(titleLooksGeneric && !hasIndividualBrief);
+    const text = String((title || "") + " " + (content || "")).toLowerCase();
+
+    // Reject obvious search pages, product catalogues, stores and shopping results.
+    const badTitle = /^(search|results?\\s+for|shop|products?\\s*[-|:])/i.test(title || "");
+    const badPath = /\\/(search|shop|store|products?|catalog|category|categories|tags?|brands?)(\\/|$)/i.test(path);
+    const shoppingSignals = /\\b(add to cart|buy now|in stock|out of stock|sku|product details|shopping cart|price match|free shipping|chest freezer|refrigerator|washing machine|air conditioner|gladiator)\\b/i.test(text);
+    const shoppingHost = /\\b(amazon|ebay|walmart|bestbuy|homedepot|lowes|wayfair|alibaba|aliexpress)\\./i.test(host);
+    if (badTitle || badPath || shoppingSignals || shoppingHost) return false;
+
+    // A useful lead must clearly describe hiring or paid freelance work.
+    const hiringSignals = /\\b(hiring|hire|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance|freelancer|contract(?:or)?|paid project|client project|apply now|job description|job opportunity|remote position|deliverables)\\b/i.test(text);
+    const roleSignals = /\\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail)\\b/i.test(text);
+    const genericTitle = /\\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\\b/i.test(title || "");
+    const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
+      (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
+    const hasDetailPath = parts.length >= 2 && !directoryPath;
+    return !genericTitle && !directoryPath && hasDetailPath && hiringSignals && roleSignals;
   } catch {
     return false;
   }
