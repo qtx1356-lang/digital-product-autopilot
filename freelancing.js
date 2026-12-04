@@ -1,0 +1,145 @@
+const KEY="freelancepilot.workspace.v1";
+const TOKEN_KEY="freelancepilot.session";
+const API_BASE="https://freelancepilot-api.qtx1356.workers.dev";
+let sessionToken=null, cloudMode=false;
+const $=id=>document.getElementById(id);
+const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
+const authGate=$("auth-gate");
+let db=load(),toastTimer;
+const resourceKeys={opportunity:"opportunities",client:"clients",project:"projects",payment:"payments"};
+const apiNames={opportunities:"opportunities",proposals:"proposals",clients:"clients",projects:"projects",payments:"payments"};
+function load(){try{return {...blank(),...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch{return blank()}}
+function save(){if(!cloudMode)localStorage.setItem(KEY,JSON.stringify(db));render()}
+function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function money(v){return "₹"+Number(v||0).toLocaleString("en-IN")}
+function date(v){return v?new Date(v).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Not set"}
+function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())}
+function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
+async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
+function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
+ if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",title:r.subject||"Proposal",body:r.body,status:r.status||"Draft",createdAt:r.created_at};
+ if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
+ if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",createdAt:r.created_at};
+ return{id:r.id,name:r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",createdAt:r.created_at};
+}
+function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_name:r.client||"",source_url:r.url||"",budget:r.budget===""?null:Number(r.budget)||null,status:r.status||"New",description:r.description||"",notes:r.notes||""};
+ if(kind==="proposals")return{opportunity_id:r.opportunityId||null,subject:r.title,body:r.body,status:r.status||"Draft"};
+ if(kind==="clients")return{name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||""};
+ if(kind==="projects")return{name:r.name,client_name:r.client||"",agreed_amount:r.amount===""?null:Number(r.amount)||null,due_date:r.due||null,status:r.status||"Not started",scope:r.scope||""};
+ return{client_name:r.client||"",amount:Number(r.amount)||0,due_date:r.due||null,status:r.status||"Pending"};
+}
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");}
+$("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
+$("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
+async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
+const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
+document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.view)));
+document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
+document.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>openForm(b.dataset.add)));
+const discoverySources=[
+ {name:"Upwork",domain:"upwork.com/jobs",detail:"Website, SEO, design, writing and virtual-assistant projects"},
+ {name:"Freelancer",domain:"freelancer.com/projects",detail:"Fixed-price and hourly projects across many categories"},
+ {name:"PeoplePerHour",domain:"peopleperhour.com/freelance-jobs",detail:"Client projects for creative, marketing and development work"},
+ {name:"Guru",domain:"guru.com/d/jobs",detail:"Freelance jobs across business and technical services"},
+ {name:"Workana",domain:"workana.com/jobs",detail:"Remote projects in development, design and marketing"}
+];
+function renderDiscovery(){
+ const field=$("discovery-keywords");
+ if(!field||!$("discovery-results"))return;
+ const skills=(field.value||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const searches=skills.length?skills:["freelance projects"];
+ $("discovery-results").innerHTML=discoverySources.map(source=>{
+   const links=searches.map(skill=>{
+     const query=source.name+" "+skill+" freelance jobs";
+     const url="https://www.google.com/search?q="+encodeURIComponent(query)+"&tbs=qdr:w";
+     return '<a class="secondary-btn discovery-skill-link" href="'+url+'" target="_blank" rel="noopener noreferrer"> '+esc(skill)+' ↗</a>';
+   }).join("");
+   return '<article class="discovery-card"><div class="tag">Individual skill searches · Last week</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><div class="discovery-skill-links">'+links+'</div></article>';
+ }).join("");
+}
+async function scanWebForProjects(){
+  const status=$("discovery-status");
+  const setStatus=(message)=>{if(status)status.textContent="Discovery status: "+message;};
+  if(!cloudMode || !sessionToken){setStatus("Please sign in to the cloud workspace before scanning.");toast("Sign in to the cloud workspace before running automatic discovery.");return;}
+  const skills=[...new Set(($("discovery-keywords")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,5);
+  if(!skills.length){setStatus("Enter at least one skill keyword.");toast("Enter at least one skill keyword.");return;}
+  const button=$("scan-discovery");
+  button.disabled=true;button.textContent="Scanning the web…";setStatus("Scanning the public web. Please wait…");
+  try{
+    const result=await api("/api/discovery/run",{method:"POST",body:JSON.stringify({skills})});
+    const records=await api("/api/opportunities");
+    db.opportunities=records.map(record=>fromCloud("opportunities",record));
+    render();
+    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; skipped "+(result.skippedCollections||0)+" irrelevant pages; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+".";
+    setStatus(message);
+    toast(message);
+    if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
+  }catch(error){setStatus("Scan failed: "+error.message);toast(error.message);}
+  finally{button.disabled=false;button.textContent="Scan web & save projects";}
+}
+$("scan-discovery")?.addEventListener("click",scanWebForProjects);
+$("run-discovery")?.addEventListener("click",renderDiscovery);
+$("discovery-keywords")?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();renderDiscovery();}});
+$("discovery-keywords")?.addEventListener("input",()=>{if($("discovery-results")?.children.length)renderDiscovery();});
+renderDiscovery();
+function formFields(type){
+ const common=(label,name,placeholder="",kind="text",required=false)=>`<label>${label}${required?" *":""}<input name="${name}" type="${kind}" placeholder="${placeholder}" ${required?"required":""}></label>`;
+ const area=(label,name,placeholder="")=>`<label>${label}<textarea name="${name}" rows="3" placeholder="${placeholder}"></textarea></label>`;
+ const select=(label,name,opts)=>`<label>${label}<select name="${name}">${opts.map(o=>`<option>${o}</option>`).join("")}</select></label>`;
+ if(type==="opportunity")return common("Project / job title","title","e.g. WordPress website redesign","text",true)+common("Client / company","client","Client name")+common("Source URL","url","https://…","url")+common("Budget (₹)","budget","e.g. 15000","number")+select("Status","status",["New","Shortlisted","Proposal drafted","Won","Closed"])+area("Project description","description","What does the client need?")+area("Notes","notes","Why is this a good fit?");
+ if(type==="client")return common("Client / business name","name","Client name","text",true)+common("Contact email","email","name@example.com","email")+common("Website","website","https://…","url")+area("Notes","notes","Contact details or preferences");
+ if(type==="project")return common("Project name","name","Website redesign","text",true)+common("Client","client","Client / company")+common("Agreed amount (₹)","amount","e.g. 25000","number")+common("Due date","due","","date")+select("Status","status",["Not started","In progress","Review","Delivered","Completed"])+area("Scope / deliverables","scope","Agreed work and milestones");
+ return common("Payment / milestone","name","e.g. Website project advance","text",true)+common("Client","client","Client name")+common("Amount (₹)","amount","e.g. 10000","number")+common("Due date","due","","date")+select("Status","status",["Pending","Paid","Overdue"])+area("Reference / notes","notes","Invoice reference or milestone");
+}
+function openForm(type){const labels={opportunity:"Add opportunity",client:"Add client",project:"Add project",payment:"Add payment"};$("modal-body").innerHTML=`<div class="eyebrow">WORKSPACE ENTRY</div><h2 id="modal-title">${labels[type]}</h2><form id="entry-form" class="entry-form">${formFields(type)}<div class="form-actions"><button type="button" class="secondary-btn" id="cancel-form">Cancel</button><button class="primary-btn" type="submit">Save entry</button></div></form>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("cancel-form").onclick=closeModal;$("entry-form").onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('[type="submit"]');button.disabled=true;try{const d=Object.fromEntries(new FormData(e.currentTarget).entries());const kind=resourceKeys[type],record={id:id(),...d,createdAt:new Date().toISOString()};if(cloudMode){const saved=await api("/api/"+kind,{method:"POST",body:JSON.stringify(toCloud(kind,record))});db[kind].unshift(fromCloud(kind,saved));}else db[kind].unshift(record);save();closeModal();toast(cloudMode?"Saved to cloud database.":"Saved to this browser.");}catch(error){toast(error.message);button.disabled=false;}}}
+function closeModal(){$("modal").classList.remove("open");$("modal").setAttribute("aria-hidden","true")}
+$("modal-close").onclick=closeModal;$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeModal()});document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
+function card(title,sub,meta,actions="",tag=""){return `<article class="item-card"><div class="item-top"><span class="tag">${esc(tag||"Record")}</span><small>${esc(meta||"")}</small></div><h3>${esc(title||"Untitled")}</h3><p>${esc(sub||"")}</p><div class="item-actions">${actions}</div></article>`}
+function action(label,act,key,cls=""){return `<button class="small-btn ${cls}" data-action="${act}" data-id="${key}">${label}</button>`}
+function opportunityFitScore(opp){
+ const text=[opp.title,opp.client,opp.description,opp.notes].join(" ").toLowerCase();
+ const groups=[
+  {terms:["wordpress","website development","web developer","elementor","woocommerce"],weight:24},
+  {terms:["seo","keyword research","backlink","search engine optimization"],weight:22},
+  {terms:["canva","graphic design","graphic designer","thumbnail","photoshop","image editing"],weight:20},
+  {terms:["video editing","video editor","youtube video","reels","short-form video"],weight:20},
+  {terms:["social media","instagram","facebook","content creator","community manager"],weight:18},
+  {terms:["article writing","content writing","blog writing","copywriting"],weight:18},
+  {terms:["excel","data entry","spreadsheet","virtual assistant"],weight:16},
+  {terms:["freelance","freelancer","contract","remote","paid project","hiring","apply now"],weight:8}
+ ];
+ let score=0;
+ for(const group of groups) if(group.terms.some(term=>text.includes(term))) score+=group.weight;
+ if(/\b(unpaid|volunteer|internship|commission only|buy now|add to cart|product details)\b/i.test(text)) score-=25;
+ return Math.max(0,Math.min(100,score));
+}
+function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"Possible match":"Low match"}
+function render(){
+ $("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=db.proposals.length;
+ $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=db.proposals.length;$("stat-projects").textContent=db.projects.filter(p=>!["Completed","Delivered"].includes(p.status)).length;
+ $("stat-due").textContent=money(db.payments.filter(p=>p.status!=="Paid").reduce((s,p)=>s+Number(p.amount||0),0));
+ const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
+ const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
+ const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
+ $("opportunities-list").innerHTML=ops.map(o=>card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status)).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
+ $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+action("Mark approved","approve",p.id),p.status)).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
+ $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
+ $("projects-list").innerHTML=db.projects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=db.projects.length?"none":"block";
+ $("payments-list").innerHTML=db.payments.map(p=>card(p.name,(p.client||"")+" · "+money(p.amount),date(p.due),action("Toggle paid / pending","payment-toggle",p.id),p.status)).join("");$("payments-empty").style.display=db.payments.length?"none":"block";
+}
+async function patchRecord(kind,record,changes){if(cloudMode){const saved=await api("/api/"+kind+"/"+record.id,{method:"PATCH",body:JSON.stringify(toCloud(kind,{...record,...changes}))});Object.assign(record,fromCloud(kind,saved));}else Object.assign(record,changes);save()}
+async function deleteRecord(kind,record){if(cloudMode)await api("/api/"+kind+"/"+record.id,{method:"DELETE"});db[kind]=db[kind].filter(x=>x.id!==record.id);save()}
+async function draftProposal(opp){const brief=String(opp.description||"").replace(/https?:\/\/\S+/g,"").replace(/[#*_]/g,"").replace(/\s+/g," ").trim().slice(0,650);const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";const text=(String(opp.title||"")+" "+brief).toLowerCase();const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";const record={id:id(),opportunityId:opp.id,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},\n\n${sourceLine}\n\n${focus}\n\nMy proposed approach:\n1. Confirm the scope, deliverables, format and acceptance criteria.\n2. Agree on the price, milestones and deadline before work starts.\n3. Complete the work and share a review version for your feedback.\n4. Make the agreed revisions and deliver the final files.\n\nRelevant portfolio/sample: [Add your relevant work link]\nEstimated timeline: [Confirm after scope review]\nPrice: [Confirm with client before accepting]\n\nCould you confirm the expected quantity, deadline and any reference examples?\n\nBest regards\n[Your name]`,status:"Draft — not sent",createdAt:new Date().toISOString()};if(cloudMode){const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});db.proposals.unshift(fromCloud("proposals",saved));await patchRecord("opportunities",opp,{status:"Proposal drafted"});}else{db.proposals.unshift(record);opp.status="Proposal drafted";}save();go("proposals");toast("Proposal draft created. Nothing was sent.");}
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
+ if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
+ if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
+ if(a==="delete-opportunity"||a==="delete-client"){const kind=a==="delete-opportunity"?"opportunities":"clients",x=db[kind].find(v=>v.id===key);if(x&&confirm("Delete this record?"))await deleteRecord(kind,x)}
+ if(a==="status"){const o=db.opportunities.find(x=>x.id===key);if(o){const opts=["New","Shortlisted","Proposal drafted","Won","Closed"];await patchRecord("opportunities",o,{status:opts[(opts.indexOf(o.status)+1)%opts.length]})}}
+ if(a==="approve"){const p=db.proposals.find(x=>x.id===key);if(p){await patchRecord("proposals",p,{status:"Approved by user — not sent"});toast("Marked approved. Email sending is not connected.")}}
+ if(a==="view-proposal"){const p=db.proposals.find(x=>x.id===key);if(p){$("modal-body").innerHTML=`<div class="eyebrow">PROPOSAL DRAFT</div><h2 id="modal-title">${esc(p.title)}</h2><p class="helper">Status: ${esc(p.status)}. This draft has not been emailed.</p><pre class="proposal-text">${esc(p.body)}</pre><div class="form-actions"><button class="secondary-btn" id="copy-proposal">Copy text</button><button class="primary-btn" id="close-proposal">Close</button></div>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("close-proposal").onclick=closeModal;$("copy-proposal").onclick=()=>navigator.clipboard?.writeText(p.body).then(()=>toast("Copied proposal text."),()=>toast("Copy unavailable in this browser."))}}
+ if(a==="project-status"){const p=db.projects.find(x=>x.id===key);if(p){const s=["Not started","In progress","Review","Delivered","Completed"];await patchRecord("projects",p,{status:s[(s.indexOf(p.status)+1)%s.length]})}}
+ if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
+ }catch(error){toast(error.message)}finally{b.disabled=false}});
+$("opportunity-search").addEventListener("input",render);$("opportunity-filter").addEventListener("change",render);
+render();restoreSession();

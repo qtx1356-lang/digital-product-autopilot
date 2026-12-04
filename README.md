@@ -59,3 +59,8 @@ MVP · Front-end prototype · Static deployment ready
 ## License
 
 MIT
+
+
+## FreelancePilot foundation
+
+A separate `freelancing.html` workspace has been added for manual opportunity tracking, proposal drafts, client and project records, and payment tracking. It currently uses browser local storage only. Automated discovery, AI services, Gmail sending, cloud sync, project execution and Razorpay collection are not connected yet. See the in-app integration notice and the implementation roadmap before using this with real client data.

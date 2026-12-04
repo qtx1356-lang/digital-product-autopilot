@@ -1,0 +1,330 @@
+const RESOURCE_CONFIG = {
+  opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
+  proposals: { table: "proposals", fields: ["opportunity_id","client_email","subject","body","status"] },
+  clients: { table: "clients", fields: ["name","email","website","notes"] },
+  projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope"] },
+  payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id"] }
+};
+
+const SESSION_TTL_SECONDS = 30 * 60;
+function isLikelyJobDetail(urlValue, title, content) {
+  try {
+    const url = new URL(urlValue);
+    if (!["http:", "https:"].includes(url.protocol)) return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.toLowerCase().replace(/\/+$/, "");
+    const parts = path.split("/").filter(Boolean);
+    const text = String((title || "") + " " + (content || "")).toLowerCase();
+
+    // Reject obvious search pages, product catalogues, stores and shopping results.
+    const badTitle = /^(search|results?\s+for|shop|products?\s*[-|:])/i.test(title || "");
+    const badPath = /\/(search|shop|store|products?|catalog|category|categories|tags?|brands?)(\/|$)/i.test(path);
+    const shoppingSignals = /\b(add to cart|buy now|in stock|out of stock|sku|product details|shopping cart|price match|free shipping|chest freezer|refrigerator|washing machine|air conditioner|gladiator)\b/i.test(text);
+    const shoppingHost = /\b(amazon|ebay|walmart|bestbuy|homedepot|lowes|wayfair|alibaba|aliexpress)\./i.test(host);
+    if (badTitle || badPath || shoppingSignals || shoppingHost) return false;
+
+    // A useful lead must clearly describe hiring or paid freelance work.
+    const hiringSignals = /\b(hiring|hire|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance|freelancer|contract(?:or)?|paid project|client project|apply now|job description|job opportunity|remote position|deliverables)\b/i.test(text);
+    const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail)\b/i.test(text);
+    const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
+    const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
+      (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
+    const hasDetailPath = parts.length >= 2 && !directoryPath;
+    return !genericTitle && !directoryPath && hasDetailPath && hiringSignals && roleSignals;
+  } catch {
+    return false;
+  }
+}
+
+async function discoverProjects(env, skills) {
+  if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
+  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
+  if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
+
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
+  let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
+  const errors = [];
+  for (const skill of uniqueSkills) {
+    const query = '"' + skill.replace(/"/g, "") + '" ("looking for" OR hiring OR "need a") (freelance OR remote OR contract)';
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({
+        query,
+        topic: "general",
+        search_depth: "basic",
+        max_results: 10,
+        time_range: "week",
+        include_raw_content: "markdown"
+      })
+    });
+    if (!response.ok) { errors.push("Tavily search returned " + response.status + " for " + skill); continue; }
+    const payload = await response.json();
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    found += results.length;
+    extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
+
+    // Use search snippets first; extract full pages for likely individual listings.
+    const candidates = results.filter(item => {
+      const valid = item && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
+      if (!valid) invalidUrl++;
+      return valid;
+    });
+    candidateCount += candidates.length;
+    const extraction = new Map();
+    const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
+    if (needsExtraction.length) {
+      try {
+        const extractResponse = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: needsExtraction.map(item => item.url), extract_depth: "basic", format: "markdown" })
+        });
+        if (extractResponse.ok) {
+          const extractPayload = await extractResponse.json();
+          for (const item of (extractPayload.results || [])) {
+            if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
+          }
+          extracted += extraction.size;
+        } else {
+          errors.push("Tavily page extraction returned " + extractResponse.status + " for " + skill);
+        }
+      } catch {
+        errors.push("Could not extract full listing pages for " + skill);
+      }
+    }
+
+    for (const item of candidates) {
+      const title = String(item.title || "").trim().slice(0, 240);
+      const sourceUrl = String(item.url || "").trim();
+      const description = String(extraction.get(sourceUrl) || item.raw_content || item.content || "").trim().slice(0, 12000);
+      if (!title) { missingTitle++; continue; }
+      if (!sourceUrl) { invalidUrl++; continue; }
+      if (!description || description.length < 80) { missingDescription++; continue; }
+      if (!isLikelyJobDetail(sourceUrl, title, description)) { skippedCollections++; continue; }
+
+      const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
+      if (existing) { duplicates++; continue; }
+      const notes = "Automatically discovered via Tavily. Skill: " + skill +
+        (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
+        " · Review source and confirm client requirements before applying.";
+      try {
+        const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
+          .bind(title, sourceUrl, description, notes).first();
+        if (inserted) saved++;
+        else insertErrors++;
+      } catch (error) {
+        insertErrors++;
+        errors.push("Could not save a result for " + skill + ": " + String(error?.message || error).slice(0, 160));
+      }
+    }
+  }
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, missingTitle, missingDescription, invalidUrl, insertErrors, errors };
+}
+
+const encoder = new TextEncoder();
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://digital-product-autopilot.pages.dev",
+  "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
+  "https://cc5d1e5f.digital-product-autopilot.pages.dev"
+];
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store"
+  }
+});
+
+function withCors(response, origin, allowedOrigins) {
+  const headers = new Headers(response.headers);
+  if (origin && allowedOrigins.has(origin)) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    headers.set("access-control-allow-headers", "Authorization,Content-Type");
+    headers.set("vary", "Origin");
+  }
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function base64urlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64urlDecode(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+async function hmacKey(secret) {
+  return crypto.subtle.importKey(
+    "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
+  );
+}
+
+async function createSession(secret) {
+  const payload = base64urlEncode(encoder.encode(JSON.stringify({
+    sub: "owner",
+    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS
+  })));
+  const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(payload));
+  return payload + "." + base64urlEncode(new Uint8Array(signature));
+}
+
+async function verifySession(token, secret) {
+  if (typeof token !== "string" || token.length > 2048) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  try {
+    const valid = await crypto.subtle.verify(
+      "HMAC", await hmacKey(secret), base64urlDecode(parts[1]), encoder.encode(parts[0])
+    );
+    if (!valid) return false;
+    const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(parts[0])));
+    return payload.sub === "owner" && Number.isInteger(payload.exp) && payload.exp > Math.floor(Date.now() / 1000);
+  } catch {
+    return false;
+  }
+}
+
+async function sameSecret(candidate, expected) {
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected))
+  ]);
+  const left = new Uint8Array(a);
+  const right = new Uint8Array(b);
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left[i] ^ right[i];
+  return difference === 0;
+}
+
+function cleanRecord(input, fields) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const output = {};
+  for (const field of fields) {
+    if (Object.prototype.hasOwnProperty.call(input, field)) {
+      const value = input[field];
+      if (value === null || ["string","number"].includes(typeof value)) output[field] = value;
+    }
+  }
+  return output;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("Origin") || "";
+    const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, env.ALLOWED_ORIGIN].filter(Boolean));
+
+    if (request.method === "OPTIONS") {
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      return withCors(new Response(null, { status: 204 }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/health" && request.method === "GET") {
+      return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/auth/login" && request.method === "POST") {
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      if (!env.APP_LOGIN_PASSWORD || !env.SESSION_SIGNING_KEY) {
+        return withCors(json({ error: "Authentication secrets are not configured." }, 503), origin, allowedOrigins);
+      }
+      try {
+        const body = await request.json();
+        const password = typeof body?.password === "string" ? body.password : "";
+        if (password.length < 1 || password.length > 256 || !(await sameSecret(password, env.APP_LOGIN_PASSWORD))) {
+          return withCors(json({ error: "Invalid login details." }, 401), origin, allowedOrigins);
+        }
+        const token = await createSession(env.SESSION_SIGNING_KEY);
+        return withCors(json({ token, expiresIn: SESSION_TTL_SECONDS }), origin, allowedOrigins);
+      } catch {
+        return withCors(json({ error: "Invalid request." }, 400), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/auth/session" && request.method === "GET") {
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const authenticated = !!env.SESSION_SIGNING_KEY && await verifySession(token, env.SESSION_SIGNING_KEY);
+      return withCors(json({ authenticated }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/auth/logout" && request.method === "POST") {
+      return withCors(json({ loggedOut: true }), origin, allowedOrigins);
+    }
+
+    if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
+    if (!env.SESSION_SIGNING_KEY) return withCors(json({ error: "Authentication is not configured." }, 503), origin, allowedOrigins);
+
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/discovery/run" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const result = await discoverProjects(env, Array.isArray(body?.skills) ? body.skills : []);
+        if (result.status) return withCors(json({ error: result.error }, result.status), origin, allowedOrigins);
+        return withCors(json(result), origin, allowedOrigins);
+      } catch {
+        return withCors(json({ error: "Discovery request failed." }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
+    if (!match) return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
+    const [, resource, id] = match;
+    const config = RESOURCE_CONFIG[resource];
+
+    try {
+      if (request.method === "GET") {
+        const result = id
+          ? await env.DB.prepare(`SELECT * FROM ${config.table} WHERE id = ?`).bind(id).first()
+          : await env.DB.prepare(`SELECT * FROM ${config.table} ORDER BY created_at DESC LIMIT 200`).all();
+        if (id && !result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json(id ? result : result.results), origin, allowedOrigins);
+      }
+
+      if (request.method === "POST") {
+        if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
+        const record = cleanRecord(await request.json(), config.fields);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
+        const keys = Object.keys(record);
+        const placeholders = keys.map(() => "?").join(", ");
+        const result = await env.DB.prepare(
+          `INSERT INTO ${config.table} (${keys.join(", ")}) VALUES (${placeholders}) RETURNING *`
+        ).bind(...keys.map(key => record[key])).first();
+        return withCors(json(result, 201), origin, allowedOrigins);
+      }
+
+      if (request.method === "PATCH" && id) {
+        const record = cleanRecord(await request.json(), config.fields);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide fields to update" }, 400), origin, allowedOrigins);
+        const keys = Object.keys(record);
+        const assignments = keys.map(key => `${key} = ?`).join(", ");
+        const result = await env.DB.prepare(
+          `UPDATE ${config.table} SET ${assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *`
+        ).bind(...keys.map(key => record[key]), id).first();
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json(result), origin, allowedOrigins);
+      }
+
+      if (request.method === "DELETE" && id) {
+        const result = await env.DB.prepare(`DELETE FROM ${config.table} WHERE id = ? RETURNING id`).bind(id).first();
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json({ deleted: true, id: result.id }), origin, allowedOrigins);
+      }
+
+      return withCors(json({ error: "Method not allowed" }, 405), origin, allowedOrigins);
+    } catch {
+      return withCors(json({ error: "Request failed" }, 500), origin, allowedOrigins);
+    }
+  }
+};

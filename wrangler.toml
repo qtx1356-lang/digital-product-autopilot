@@ -1,0 +1,14 @@
+name = "freelancepilot-api"
+main = "worker/index.js"
+compatibility_date = "2026-11-30"
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "production"
+ALLOWED_ORIGIN = "https://digital-product-autopilot.pages.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "freelancepilot-db"
+database_id = "29fa9eed-63ad-4079-bcb6-38c2543ae17d"
+migrations_dir = "worker/migrations"
