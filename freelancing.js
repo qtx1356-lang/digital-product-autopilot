@@ -135,7 +135,12 @@ async function draftProposal(opp){
  const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";
  const text=(String(opp.title||"")+" "+brief).toLowerCase();
  const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
- const contactText=String(opp.description||"");\n const emailMatches=[...contactText.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)].map(m=>m[0]);\n const contactEmail=emailMatches.find(v=>!/(example\\.com|domain\\.com|email\\.com)$/i.test(v))||"";\n const linkMatches=[...contactText.matchAll(/https?:\\/\\/[^\\s)\\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));\n const applicationUrl=linkMatches.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp.url)||"";\n const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
+ const contactText=String(opp.description||"");
+ const emailMatches=[...contactText.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]);
+ const contactEmail=emailMatches.find(v=>!/(example\.com|domain\.com|email\.com)$/i.test(v))||"";
+ const linkMatches=[...contactText.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));
+ const applicationUrl=linkMatches.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp.url)||"";
+ const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
 
