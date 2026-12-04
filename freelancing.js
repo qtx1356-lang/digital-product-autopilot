@@ -130,7 +130,43 @@ function render(){
 }
 async function patchRecord(kind,record,changes){if(cloudMode){const saved=await api("/api/"+kind+"/"+record.id,{method:"PATCH",body:JSON.stringify(toCloud(kind,{...record,...changes}))});Object.assign(record,fromCloud(kind,saved));}else Object.assign(record,changes);save()}
 async function deleteRecord(kind,record){if(cloudMode)await api("/api/"+kind+"/"+record.id,{method:"DELETE"});db[kind]=db[kind].filter(x=>x.id!==record.id);save()}
-async function draftProposal(opp){const brief=String(opp.description||"").replace(/https?:\/\/\S+/g,"").replace(/[#*_]/g,"").replace(/\s+/g," ").trim().slice(0,650);const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";const text=(String(opp.title||"")+" "+brief).toLowerCase();const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";const record={id:id(),opportunityId:opp.id,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},\n\n${sourceLine}\n\n${focus}\n\nMy proposed approach:\n1. Confirm the scope, deliverables, format and acceptance criteria.\n2. Agree on the price, milestones and deadline before work starts.\n3. Complete the work and share a review version for your feedback.\n4. Make the agreed revisions and deliver the final files.\n\nRelevant portfolio/sample: [Add your relevant work link]\nEstimated timeline: [Confirm after scope review]\nPrice: [Confirm with client before accepting]\n\nCould you confirm the expected quantity, deadline and any reference examples?\n\nBest regards\n[Your name]`,status:"Draft — not sent",createdAt:new Date().toISOString()};if(cloudMode){const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});db.proposals.unshift(fromCloud("proposals",saved));await patchRecord("opportunities",opp,{status:"Proposal drafted"});}else{db.proposals.unshift(record);opp.status="Proposal drafted";}save();go("proposals");toast("Proposal draft created. Nothing was sent.");}
+async function draftProposal(opp){
+ const brief=String(opp.description||"").replace(/https?:\\/\\/\\S+/g,"").replace(/[#*_]/g,"").replace(/\\s+/g," ").trim().slice(0,650);
+ const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";
+ const text=(String(opp.title||"")+" "+brief).toLowerCase();
+ const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
+ const record={id:id(),opportunityId:opp.id,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
+
+${sourceLine}
+
+${focus}
+
+My proposed approach:
+1. Confirm the scope, deliverables, format and acceptance criteria.
+2. Agree on the price, milestones and deadline before work starts.
+3. Complete the work and share a review version for your feedback.
+4. Make the agreed revisions and deliver the final files.
+
+Relevant portfolio/sample: [Add your relevant work link]
+Estimated timeline: [Confirm after scope review]
+Price: [Confirm with client before accepting]
+
+Could you confirm the expected quantity, deadline and any reference examples?
+
+Best regards
+[Your name]`,status:"Draft — not sent",createdAt:new Date().toISOString()};
+ if(cloudMode){
+   const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});
+   db.proposals.unshift(fromCloud("proposals",saved));
+   save();
+   go("proposals");
+   toast("Proposal draft saved. Nothing was sent.");
+   try{await patchRecord("opportunities",opp,{status:"Proposal drafted"});}
+   catch(error){console.warn("Proposal saved, but opportunity status could not be updated:",error);toast("Draft saved. Opportunity status update failed; you can still view the proposal.");}
+ }else{
+   db.proposals.unshift(record);opp.status="Proposal drafted";save();go("proposals");toast("Proposal draft created. Nothing was sent.");
+ }
+}
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
  if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
  if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
