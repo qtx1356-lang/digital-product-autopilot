@@ -71,7 +71,7 @@ async function scanWebForProjects(){
     const records=await api("/api/opportunities");
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
-    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; skipped "+(result.skippedCollections||0)+" irrelevant pages; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+".";
+    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+".";\n    if(result.rejectedSamples?.length){const samples=result.rejectedSamples.slice(0,5).map(x=>x.title+" — "+x.url).join(" | ");console.info("Discovery rejected samples:",result.rejectedSamples);setStatus(message+" Rejected examples (also in browser console): "+samples);}
     setStatus(message);
     toast(message);
     if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
