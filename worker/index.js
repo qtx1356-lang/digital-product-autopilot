@@ -104,7 +104,11 @@ async function discoverProjects(env, skills) {
       if (!title) { missingTitle++; continue; }
       if (!sourceUrl) { invalidUrl++; continue; }
       if (!description || description.length < 80) { missingDescription++; continue; }
-      if (!isLikelyJobDetail(sourceUrl, title, description)) {\n        skippedCollections++;\n        if (rejectedSamples.length < 12) rejectedSamples.push({ title, url: sourceUrl, reason: "Did not pass project-detail quality filter" });\n        continue;\n      }
+      if (!isLikelyJobDetail(sourceUrl, title, description)) {
+        skippedCollections++;
+        if (rejectedSamples.length < 12) rejectedSamples.push({ title, url: sourceUrl, reason: "Did not pass project-detail quality filter" });
+        continue;
+      }
 
       const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) { duplicates++; continue; }
