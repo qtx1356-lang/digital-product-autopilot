@@ -58,6 +58,20 @@ function renderDiscovery(){
    return '<article class="discovery-card"><div class="tag">Individual skill searches · Last week</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><div class="discovery-skill-links">'+links+'</div></article>';
  }).join("");
 }
+
+function renderRejectedDiscovery(samples){
+  const panel=$("discovery-rejections");
+  if(!panel)return;
+  const items=Array.isArray(samples)?samples.slice(0,12):[];
+  if(!items.length){panel.hidden=true;panel.innerHTML="";return;}
+  panel.hidden=false;
+  panel.innerHTML='<div class="rejection-heading"><div><strong>Why these results were skipped</strong><p>Review these examples to help us improve project matching.</p></div><span>'+items.length+' examples</span></div><div class="rejection-list">'+items.map(item=>{
+    const title=String(item.title||"Untitled result");
+    let safeUrl="";
+    try{const parsed=new URL(String(item.url||""));if(parsed.protocol==="https:"||parsed.protocol==="http:")safeUrl=parsed.href;}catch{}
+    return '<article class="rejection-item"><div><strong>'+esc(title)+'</strong><small>'+esc(item.reason||"Did not pass project-detail quality filter")+'</small></div>'+(safeUrl?'<a href="'+esc(safeUrl)+'" target="_blank" rel="noopener noreferrer">Review source ↗</a>':'<span class="helper">No valid source link</span>')+'</article>';
+  }).join("")+'</div>';
+}
 async function scanWebForProjects(){
   const status=$("discovery-status");
   const setStatus=(message)=>{if(status)status.textContent="Discovery status: "+message;};
@@ -72,9 +86,8 @@ async function scanWebForProjects(){
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
     const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+".";
-    let statusMessage=message;
-    if(result.rejectedSamples?.length){const samples=result.rejectedSamples.slice(0,5).map(x=>x.title+" — "+x.url).join(" | ");console.info("Discovery rejected samples:",result.rejectedSamples);statusMessage+=" Rejected examples: "+samples;}
-    setStatus(statusMessage);
+    setStatus(message);
+    renderRejectedDiscovery(result.rejectedSamples||[]);
     toast(message);
     if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
   }catch(error){setStatus("Scan failed: "+error.message);toast(error.message);}
