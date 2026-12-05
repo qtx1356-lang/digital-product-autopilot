@@ -41,7 +41,7 @@ async function discoverProjects(env, skills) {
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
-  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;\n  const rejectedSamples = [];
   let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
@@ -101,7 +101,7 @@ async function discoverProjects(env, skills) {
       if (!title) { missingTitle++; continue; }
       if (!sourceUrl) { invalidUrl++; continue; }
       if (!description || description.length < 80) { missingDescription++; continue; }
-      if (!isLikelyJobDetail(sourceUrl, title, description)) { skippedCollections++; continue; }
+      if (!isLikelyJobDetail(sourceUrl, title, description)) {\n        skippedCollections++;\n        if (rejectedSamples.length < 12) rejectedSamples.push({ title, url: sourceUrl, reason: "Did not pass project-detail quality filter" });\n        continue;\n      }
 
       const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) { duplicates++; continue; }
@@ -119,7 +119,7 @@ async function discoverProjects(env, skills) {
       }
     }
   }
-  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, missingTitle, missingDescription, invalidUrl, insertErrors, errors };
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, rejectedSamples, missingTitle, missingDescription, invalidUrl, insertErrors, errors };
 }
 
 const encoder = new TextEncoder();
