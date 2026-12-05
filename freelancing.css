@@ -16,3 +16,19 @@
 .discovery-skill-links{display:flex;flex-wrap:wrap;gap:7px;align-items:flex-start;min-width:0}
 .discovery-skill-link{display:inline-flex;align-items:center;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-decoration:none;font-size:10px;padding:8px 10px}
 .discovery-card{min-width:0;overflow:hidden}
+
+
+.discovery-rejections{margin-top:16px;border:1px solid #e6e2fb;background:#fbfaff;border-radius:10px;padding:15px}
+.discovery-rejections[hidden]{display:none}
+.rejection-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+.rejection-heading strong{font:700 13px Manrope;color:#30394d}
+.rejection-heading p{font-size:11px;color:#7b8498;margin:4px 0 0;line-height:1.5}
+.rejection-heading>span{flex-shrink:0;border-radius:20px;background:#efedff;color:#6253c7;padding:5px 9px;font-size:10px;font-weight:700}
+.rejection-list{display:grid;gap:8px}
+.rejection-item{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#fff;border:1px solid #eceef4;border-radius:8px;padding:11px 12px;min-width:0}
+.rejection-item>div{min-width:0}
+.rejection-item strong{display:block;color:#38445b;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.rejection-item small{display:block;color:#9199a8;font-size:10px;margin-top:4px}
+.rejection-item a{flex-shrink:0;color:#6556cb;font-size:10px;font-weight:700;text-decoration:none}
+.rejection-item a:hover{text-decoration:underline}
+@media(max-width:700px){.rejection-item{align-items:flex-start;flex-direction:column;gap:7px}.rejection-item a{white-space:normal}}
