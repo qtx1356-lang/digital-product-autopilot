@@ -41,7 +41,8 @@ async function discoverProjects(env, skills) {
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
-  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;\n  const rejectedSamples = [];
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
+  const rejectedSamples = [];
   let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
