@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS proposals (
   id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   opportunity_id TEXT,
   client_email TEXT,
+  application_url TEXT,
+  contact_method TEXT,
   subject TEXT,
   body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft',
