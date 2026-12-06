@@ -103,9 +103,13 @@ async function discoverProjects(env, skills) {
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
     const needsContactExtraction = candidates.filter(item => {
       const raw = String(item.raw_content || "") + " " + String(item.content || "");
-      return !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw) && !/\[(?:apply|application|submit|contact|hire|form)[^\]]*\]\(https?:\/\//i.test(raw);
-    }).slice(0, 5);
-    const extractTargets = [...new Map([...needsExtraction, ...needsContactExtraction].map(item => [item.url, item])).values()].slice(0, 10);
+      const hasEmail = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw);
+      const hasContactLink = /(?:mailto:|apply|application|submit|contact|hire|form)/i.test(raw);
+      return !hasEmail && !hasContactLink;
+    }).slice(0, 10);
+    // Prioritize pages missing contact information; otherwise the first ten
+    // pages needing full text could crowd all contact checks out of the batch.
+    const extractTargets = [...new Map([...needsContactExtraction, ...needsExtraction].map(item => [item.url, item])).values()].slice(0, 10);
     if (extractTargets.length) {
       try {
         const extractResponse = await fetch("https://api.tavily.com/extract", {
