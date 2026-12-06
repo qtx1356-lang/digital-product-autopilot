@@ -103,7 +103,7 @@ async function discoverProjects(env, skills) {
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
     const needsContactExtraction = candidates.filter(item => {
       const raw = String(item.raw_content || "") + " " + String(item.content || "");
-      return !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(raw) && !/\\[(?:apply|application|submit|contact|hire|form)[^\\]]*\\]\\(https?:\\/\\//i.test(raw);
+      return !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw) && !/\[(?:apply|application|submit|contact|hire|form)[^\]]*\]\(https?:\/\//i.test(raw);
     }).slice(0, 5);
     const extractTargets = [...new Map([...needsExtraction, ...needsContactExtraction].map(item => [item.url, item])).values()].slice(0, 10);
     if (extractTargets.length) {
