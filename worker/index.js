@@ -49,13 +49,13 @@ function getJobRejectionReason(urlValue, title, content) {
 
 function extractContactDetails(content, sourceUrl) {
   const text = String(content || "");
-  const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)]
+  const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)]
     .map(match => match[0].replace(/[.,;:]+$/, ""))
-    .filter(value => !/(example\\.com|domain\\.com|email\\.com|sentry\\.io)$/i.test(value));
-  const markdownApplyLinks = [...text.matchAll(/\\[([^\\]]{1,80})\\]\\((https?:\\/\\/[^\\s)]+)\\)/gi)]
+    .filter(value => !/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(value));
+  const markdownApplyLinks = [...text.matchAll(/\[([^\]]{1,80})\]\((https?:\/\/[^\s)]+)\)/gi)]
     .filter(match => /apply|application|submit|contact|hire|form|proposal/i.test(match[1]))
     .map(match => match[2].replace(/[.,;]+$/, ""));
-  const urlApplyLinks = [...text.matchAll(/https?:\\/\\/[^\\s)\\]>]+/gi)]
+  const urlApplyLinks = [...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)]
     .map(match => match[0].replace(/[.,;]+$/, ""))
     .filter(value => /apply|application|submit|contact|hire|form/i.test(value));
   const applicationUrl = [...new Set([...markdownApplyLinks, ...urlApplyLinks])]
