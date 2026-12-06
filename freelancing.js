@@ -28,7 +28,21 @@ function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_n
  if(kind==="projects")return{name:r.name,client_name:r.client||"",agreed_amount:r.amount===""?null:Number(r.amount)||null,due_date:r.due||null,status:r.status||"Not started",scope:r.scope||""};
  return{client_name:r.client||"",amount:Number(r.amount)||0,due_date:r.due||null,status:r.status||"Pending"};
 }
-async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");}
+
+function hydrateProposalContacts(){
+ for(const p of db.proposals){
+  const opp=db.opportunities.find(o=>o.id===p.opportunityId);
+  const source=String(opp?.description||"");
+  const email=[...source.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com)$/i.test(v))||"";
+  const appLine=source.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
+  const link=[...source.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,"")).find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp?.url)||"";
+  p.clientEmail=p.clientEmail||email;
+  p.applicationUrl=p.applicationUrl||appLine?.[1]||link;
+  p.contactMethod=p.contactEmail?"":p.clientEmail?"Email address found on source page":p.applicationUrl?"Application link found on source page":"No contact method detected — review the original listing";
+ }
+}
+
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");}
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
 $("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
@@ -178,7 +192,7 @@ Best regards
 [Your name]`,status:"Draft — not sent",createdAt:new Date().toISOString()};
  if(cloudMode){
    const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});
-   db.proposals.unshift(fromCloud("proposals",saved));
+   db.proposals.unshift({...record,...fromCloud("proposals",saved),applicationUrl:record.applicationUrl,contactMethod:record.contactMethod});
    save();
    go("proposals");
    toast("Proposal draft saved. Nothing was sent.");
