@@ -23,7 +23,7 @@ function getJobRejectionReason(urlValue, title, content) {
     if (badTitle || badPath || shoppingSignals || shoppingHost) return "Shopping, product catalogue, or search-results page";
 
     const hiringSignals = /\b(hiring|hire|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance|freelancer|contract(?:or)?|paid project|client project|apply(?: now| today)?|job description|job opportunity|remote position|remote job|job at|position at|hourly|per hour|salary|compensation|deliverables)\b/i.test(text);
-    const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail)\b/i.test(text);
+    const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|community management|customer service|customer support|support agent|moderator|content moderator)\b/i.test(text);
     const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
     const directoryTitle = /^(the\s+)?(best|top|leading)\b.{0,100}\b(for hire|freelancers? for hire|designers? for hire|developers? for hire)\b/i.test(String(title || "").trim()) || /\b(find|hire)\s+(the\s+)?(best|top)?\s*(freelancers?|designers?|developers?)\b/i.test(String(title || "").trim());
     const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
@@ -33,9 +33,11 @@ function getJobRejectionReason(urlValue, title, content) {
     const hasDetailPath = (parts.length >= 2 && !directoryPath) || hasKnownIndeedDetailRoute;
 
     if (genericTitle || directoryTitle || directoryPath) return "Directory, roundup, or general job-search page";
-    if (!hasDetailPath) return "URL does not appear to identify an individual project page";
     if (!hiringSignals) return "No clear client hiring or paid-project language found";
     if (!roleSignals) return "No clear freelance service or job-role requirement found";
+    if (!hasDetailPath && !/\b(apply(?: now| today)?|hourly|per hour|salary|compensation|job description|job opportunity|position at|hiring)\b/i.test(String(title || ""))) {
+      return "URL does not appear to identify an individual project page";
+    }
     return null;
   } catch {
     return "Could not validate the source URL";
