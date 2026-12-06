@@ -38,7 +38,7 @@ function hydrateProposalContacts(){
   const link=[...source.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,"")).find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp?.url)||"";
   p.clientEmail=p.clientEmail||email;
   p.applicationUrl=p.applicationUrl||appLine?.[1]||link;
-  p.contactMethod=p.contactEmail?"":p.clientEmail?"Email address found on source page":p.applicationUrl?"Application link found on source page":"No contact method detected — review the original listing";
+  p.contactMethod=p.clientEmail?"Email address found on source page":p.applicationUrl?"Application link found on source page":"No contact method detected — review the original listing";
  }
 }
 
