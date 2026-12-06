@@ -61,7 +61,17 @@ function extractContactDetails(content, sourceUrl) {
     .filter(value => /apply|application|submit|contact|hire|form/i.test(value));
   const applicationUrl = [...new Set([...markdownApplyLinks, ...urlApplyLinks])]
     .find(value => value !== sourceUrl) || "";
-  return { email: emails[0] || "", applicationUrl };
+  const contactMethod = /\\b(drop|post|share|leave)\\b.{0,100}\\b(portfolio|sample work|work samples)\\b.{0,100}\\b(comment|comments)\\b|\\b(comments below|comment below)\\b/i.test(text)
+    ? "Share portfolio or samples in the original post comments"
+    : /\\b(send|message|dm|pm)\\b.{0,80}\\b(dm|pm|private message|inbox)\\b/i.test(text)
+      ? "Private message requested by the client"
+      : applicationUrl ? "Application link found on source page" : emails[0] ? "Email address found on source page" : "";
+  const locationRestriction = /\\b(\\w[\\w -]{0,30} only|only applicants? from|must be based in|residents? of|citizens? of)\\b/i.test(text)
+    ? "Possible location eligibility restriction — verify with client before applying"
+    : /\\b(preferably based in|preferred location|ideally based in)\\b/i.test(text)
+      ? "Client states a preferred location — confirm whether international applicants are accepted"
+      : "";
+  return { email: emails[0] || "", applicationUrl, contactMethod, locationRestriction };
 }
 
 async function discoverProjects(env, skills) {
@@ -148,7 +158,7 @@ async function discoverProjects(env, skills) {
       }
 
       const contact = extractContactDetails(description, sourceUrl);
-      const contactBlock = [contact.email ? "Contact email (found on source page): " + contact.email : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : ""].filter(Boolean).join("\n");
+      const contactBlock = [contact.email ? "Contact email (found on source page): " + contact.email : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
       const enrichedDescription = contactBlock && !description.includes(contact.email || contact.applicationUrl) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) {
