@@ -46,6 +46,23 @@ function getJobRejectionReason(urlValue, title, content) {
   }
 }
 
+
+function extractContactDetails(content, sourceUrl) {
+  const text = String(content || "");
+  const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi)]
+    .map(match => match[0].replace(/[.,;:]+$/, ""))
+    .filter(value => !/(example\\.com|domain\\.com|email\\.com|sentry\\.io)$/i.test(value));
+  const markdownApplyLinks = [...text.matchAll(/\\[([^\\]]{1,80})\\]\\((https?:\\/\\/[^\\s)]+)\\)/gi)]
+    .filter(match => /apply|application|submit|contact|hire|form|proposal/i.test(match[1]))
+    .map(match => match[2].replace(/[.,;]+$/, ""));
+  const urlApplyLinks = [...text.matchAll(/https?:\\/\\/[^\\s)\\]>]+/gi)]
+    .map(match => match[0].replace(/[.,;]+$/, ""))
+    .filter(value => /apply|application|submit|contact|hire|form/i.test(value));
+  const applicationUrl = [...new Set([...markdownApplyLinks, ...urlApplyLinks])]
+    .find(value => value !== sourceUrl) || "";
+  return { email: emails[0] || "", applicationUrl };
+}
+
 async function discoverProjects(env, skills) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
@@ -84,12 +101,17 @@ async function discoverProjects(env, skills) {
     candidateCount += candidates.length;
     const extraction = new Map();
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
-    if (needsExtraction.length) {
+    const needsContactExtraction = candidates.filter(item => {
+      const raw = String(item.raw_content || "") + " " + String(item.content || "");
+      return !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i.test(raw) && !/\\[(?:apply|application|submit|contact|hire|form)[^\\]]*\\]\\(https?:\\/\\//i.test(raw);
+    }).slice(0, 5);
+    const extractTargets = [...new Map([...needsExtraction, ...needsContactExtraction].map(item => [item.url, item])).values()].slice(0, 10);
+    if (extractTargets.length) {
       try {
         const extractResponse = await fetch("https://api.tavily.com/extract", {
           method: "POST",
           headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-          body: JSON.stringify({ urls: needsExtraction.map(item => item.url), extract_depth: "basic", format: "markdown" })
+          body: JSON.stringify({ urls: extractTargets.map(item => item.url), extract_depth: "basic", format: "markdown" })
         });
         if (extractResponse.ok) {
           const extractPayload = await extractResponse.json();
@@ -119,14 +141,23 @@ async function discoverProjects(env, skills) {
         continue;
       }
 
-      const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
-      if (existing) { duplicates++; continue; }
+      const contact = extractContactDetails(description, sourceUrl);
+      const contactBlock = [contact.email ? "Contact email (found on source page): " + contact.email : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : ""].filter(Boolean).join("\n");
+      const enrichedDescription = contactBlock && !description.includes(contact.email || contact.applicationUrl) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
+      const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
+      if (existing) {
+        duplicates++;
+        if (contactBlock && !String(existing.description || "").includes(contact.email || contact.applicationUrl)) {
+          await env.DB.prepare("UPDATE opportunities SET description = ? WHERE id = ?").bind(enrichedDescription, existing.id).run();
+        }
+        continue;
+      }
       const notes = "Automatically discovered via Tavily. Skill: " + skill +
         (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
         " · Review source and confirm client requirements before applying.";
       try {
         const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
-          .bind(title, sourceUrl, description, notes).first();
+          .bind(title, sourceUrl, enrichedDescription, notes).first();
         if (inserted) saved++;
         else insertErrors++;
       } catch (error) {
