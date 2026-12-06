@@ -27,6 +27,7 @@ function getJobRejectionReason(urlValue, title, content) {
        /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|customer service|customer support|support agent|moderator|content moderator)\b/i.test(String(title || "")));
     const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|community management|customer service|customer support|support agent|moderator|content moderator)\b/i.test(text);
     const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
+    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is the|what are the|the difference|tips for|guide to|pros and cons|everything you need to know)\b/i.test(title || "");
     const directoryTitle = /^(the\s+)?(best|top|leading)\b.{0,100}\b(for hire|freelancers? for hire|designers? for hire|developers? for hire)\b/i.test(String(title || "").trim()) || /\b(find|hire)\s+(the\s+)?(best|top)?\s*(freelancers?|designers?|developers?)\b/i.test(String(title || "").trim());
     const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
       (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
@@ -34,7 +35,7 @@ function getJobRejectionReason(urlValue, title, content) {
       (url.searchParams.has("jk") || url.searchParams.has("vjk") || url.searchParams.has("jobId"));
     const hasDetailPath = (parts.length >= 2 && !directoryPath) || hasKnownIndeedDetailRoute;
 
-    if (genericTitle || directoryTitle || directoryPath) return "Directory, roundup, or general job-search page";
+    if (genericTitle || directoryTitle || directoryPath || informationalTitle) return "Informational article, directory, roundup, or general job-search page";
     if (!hiringSignals) return "No clear client hiring or paid-project language found";
     if (!roleSignals) return "No clear freelance service or job-role requirement found";
     if (!hasDetailPath && !/\b(apply(?: now| today)?|hourly|per hour|salary|compensation|job description|job opportunity|position at|hiring|job|remote|work from home|vacancy|vacancies)\b/i.test(String(title || ""))) {
