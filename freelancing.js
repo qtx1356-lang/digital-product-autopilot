@@ -154,7 +154,8 @@ async function draftProposal(opp){
  const emailMatches=[...contactText.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]);
  const contactEmail=emailMatches.find(v=>!/(example\.com|domain\.com|email\.com)$/i.test(v))||"";
  const linkMatches=[...contactText.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));
- const applicationLine=contactText.match(/Application link \\(found on source page\\):\\s*(https?:\\/\\/[^\\s]+)/i);\n const applicationUrl=applicationLine?.[1]||linkMatches.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp.url)||"";
+ const applicationLine=contactText.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
+ const applicationUrl=applicationLine?.[1]||linkMatches.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==opp.url)||"";
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod:contactEmail?"Email address found in project description":applicationUrl?"Application link found in project description":"No contact method detected — review original listing",title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
