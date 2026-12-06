@@ -27,7 +27,7 @@ function getJobRejectionReason(urlValue, title, content) {
        /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|customer service|customer support|support agent|moderator|content moderator)\b/i.test(String(title || "")));
     const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|community management|customer service|customer support|support agent|moderator|content moderator)\b/i.test(text);
     const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
-    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is the|what are the|the difference|tips for|guide to|pros and cons|everything you need to know)\b/i.test(title || "");
+    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is the|what are the|the difference|tips for|guide to|pros and cons|everything you need to know|blog|article|tutorial|case study|top \d+|best \d+|comparison|review of|how to become)\b/i.test(title || "");
     const directoryTitle = /^(the\s+)?(best|top|leading)\b.{0,100}\b(for hire|freelancers? for hire|designers? for hire|developers? for hire)\b/i.test(String(title || "").trim()) || /\b(find|hire)\s+(the\s+)?(best|top)?\s*(freelancers?|designers?|developers?)\b/i.test(String(title || "").trim());
     const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
       (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
@@ -74,7 +74,8 @@ async function discoverProjects(env, skills) {
   let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
   for (const skill of uniqueSkills) {
-    const query = '"' + skill.replace(/"/g, "") + '" ("looking for" OR hiring OR "need a") (freelance OR remote OR contract)';
+    const cleanSkill = skill.replace(/"/g, "");
+    const query = '"' + cleanSkill + '" ("client is looking for" OR "we are looking for" OR "project posted" OR "hiring a" OR "need a freelancer" OR "fixed price" OR "hourly rate") (freelance OR contract OR remote) -guide -blog -article -tutorial -directory';
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
