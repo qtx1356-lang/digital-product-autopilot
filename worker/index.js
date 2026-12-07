@@ -1,6 +1,6 @@
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
-  proposals: { table: "proposals", fields: ["opportunity_id","client_email","subject","body","status"] },
+  proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
   clients: { table: "clients", fields: ["name","email","website","notes"] },
   projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope"] },
   payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id"] }
