@@ -566,6 +566,59 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/gmail/check-replies" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      try {
+        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+        if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
+        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
+        const headers = { authorization: "Bearer " + tokenData.access_token };
+        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject FROM proposals WHERE status='Sent' AND gmail_message_id IS NOT NULL ORDER BY sent_at DESC LIMIT 50").all();
+        let checked = 0, repliesFound = 0;
+        const results = [];
+        for (const proposal of proposals.results || []) {
+          checked++;
+          const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
+          if (!sentResponse.ok) continue;
+          const sentMessage = await sentResponse.json();
+          if (!sentMessage.threadId) continue;
+          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
+          if (!threadResponse.ok) continue;
+          const thread = await threadResponse.json();
+          const messages = thread.messages || [];
+          const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
+          if (sentIndex < 0) continue;
+          const inbound = messages.slice(sentIndex + 1).filter(message => {
+            const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
+            const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
+            return sender && sender !== String(connection.email).toLowerCase();
+          });
+          if (!inbound.length) continue;
+          const latest = inbound[inbound.length - 1];
+          const messageHeaders = latest.payload?.headers || [];
+          const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || proposal.client_email || "Client";
+          const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
+          const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
+          const snippet = String(latest.snippet || "").slice(0, 500);
+          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(replyDate, from, replySubject, snippet, latest.id, proposal.id).run();
+          repliesFound++;
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate });
+        }
+        return withCors(json({ checked, repliesFound, replies: results }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
+      }
+    }
+
     if (url.pathname === "/api/gmail/status" && request.method === "GET") {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
@@ -578,7 +631,7 @@ export default {
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Google OAuth secrets are not configured in the Worker yet." }, 503), origin, allowedOrigins);
       const state = randomState();
       await env.DB.prepare("INSERT INTO oauth_states (state, expires_at) VALUES (?, ?)").bind(state, Date.now() + 10 * 60 * 1000).run();
-      const params = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: GOOGLE_REDIRECT_URI, response_type: "code", scope: "openid email https://www.googleapis.com/auth/gmail.send", access_type: "offline", prompt: "consent", state });
+      const params = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: GOOGLE_REDIRECT_URI, response_type: "code", scope: "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly", access_type: "offline", prompt: "consent", state });
       return withCors(json({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() }), origin, allowedOrigins);
     }
     if (url.pathname === "/api/gmail/disconnect" && request.method === "POST") {
