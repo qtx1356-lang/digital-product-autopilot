@@ -70,7 +70,7 @@ function emailApplicationsInvited(content, email) {
 
   const index = text.toLowerCase().indexOf(address.toLowerCase());
   const nearby = text.slice(Math.max(0, index - 260), Math.min(text.length, index + address.length + 260));
-  const contactContext = /\b(contact|contact us|contact details|email us|business inquiries|general inquiries|for inquiries|questions|reach out|write to|customer service|client services|project inquiries)\b/i;
+  const contactContext = /\b(contact|contact us|contact details|e-?mail(?: address)?|email us|business inquiries|general inquiries|for inquiries|questions|reach out|write to|customer service|client services|project inquiries)\b/i;
   return contactContext.test(nearby);
 }
 
@@ -599,7 +599,7 @@ export default {
           const sourceEmailLine = String(opportunity?.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
           const inviteMarker = /Email outreach permitted \(public contact on source page\):\s*yes/i.test(String(opportunity?.description || ""));
           if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
-            return withCors(json({ error: "Not sent automatically: the original project page does not verify that this email is an invited application address." }, 409), origin, allowedOrigins);
+            return withCors(json({ error: "Not sent automatically: the original project page does not verify this as a published client contact address." }, 409), origin, allowedOrigins);
           }
           let sourceHost = "";
           try { sourceHost = new URL(opportunity.source_url).hostname.toLowerCase(); } catch {}
