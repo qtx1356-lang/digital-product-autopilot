@@ -121,9 +121,12 @@ async function autoCreateInvitedProposals(opportunities){
   }).slice(0,5);
   let created=0,sent=0;
   for(const opportunity of eligible){
-    const before=db.proposals.length;
-    await draftProposal(opportunity);
-    if(db.proposals.length>before){created++;if(db.proposals[0]?.status==="Sent")sent++;}
+    try{
+      const before=db.proposals.length;
+      await draftProposal(opportunity);
+      existing.add(opportunity.id);
+      if(db.proposals.length>before){created++;if(db.proposals.find(p=>p.opportunityId===opportunity.id)?.status==="Sent")sent++;}
+    }catch(error){console.warn("Automatic proposal preparation failed for "+opportunity.id,error);}
   }
   return {created,sent};
 }
