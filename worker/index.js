@@ -209,8 +209,11 @@ async function discoverProjects(env, skills) {
         const priorDescription = String(existing.description || "");
         const combinedSource = [priorDescription, description].filter(Boolean).join("\n\n");
         const priorContact = extractContactDetails(combinedSource, sourceUrl);
+        const priorEmailInviteMarker = priorContact.email && emailApplicationsInvited(combinedSource, priorContact.email)
+          ? "Email applications invited (source page): yes" : "";
         const priorContactBlock = [
           priorContact.email ? "Contact email (found on source page): " + priorContact.email : "",
+          priorEmailInviteMarker,
           priorContact.applicationUrl ? "Application link (found on source page): " + priorContact.applicationUrl : "",
           priorContact.contactMethod ? "Contact method (from source page): " + priorContact.contactMethod : "",
           priorContact.locationRestriction ? "Eligibility review: " + priorContact.locationRestriction : ""
