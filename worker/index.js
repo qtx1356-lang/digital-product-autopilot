@@ -169,7 +169,7 @@ function buildProjectTaskPlan(project) {
     ["Confirm requirements and acceptance criteria", "planning", "Break the agreed scope into measurable deliverables and confirm any missing inputs.", "Every deliverable, dependency and acceptance condition is recorded.", 1],
     ["Prepare project workspace and assets", "setup", "Create an isolated work area for this client and organise supplied files, references and access details.", "Project materials are organised separately and access is limited to this project.", 2]
   ];
-  if (/wordpress|website|web site|webpage|landing page|site/.test(text)) {
+  if (/wordpress|website|web site|webpage|landing page|site\b/.test(text)) {
     tasks.push(["Implement website structure and content", "development", "Build the agreed pages, navigation, layout and content using the approved brief.", "All agreed pages and sections are present and match the approved scope.", 2]);
     tasks.push(["Test website functionality and responsiveness", "quality", "Check navigation, forms, links, mobile layout, desktop layout and supported browsers.", "No critical broken links, unusable forms or layout defects remain.", 1]);
   }
@@ -177,7 +177,7 @@ function buildProjectTaskPlan(project) {
     tasks.push(["Complete SEO research and implementation", "production", "Review target keywords, page intent, metadata, content and technical SEO requirements.", "Target pages and keyword recommendations are documented and changes are validated.", 2]);
     tasks.push(["Validate SEO deliverables", "quality", "Check titles, descriptions, headings, indexability signals, internal links and reporting.", "SEO checklist and before/after findings are recorded.", 1]);
   }
-  if (/app|application|mobile app|software|dashboard|api/.test(text)) {
+  if (/app\b|application|mobile app|software|dashboard|api/.test(text)) {
     tasks.push(["Implement agreed application features", "development", "Build the approved features in a project-isolated environment.", "Each agreed feature works against its acceptance criteria.", 2]);
     tasks.push(["Run application and integration tests", "quality", "Test core flows, validation, error handling, permissions and integrations.", "Critical flows pass and failures are documented or fixed.", 1]);
   }
