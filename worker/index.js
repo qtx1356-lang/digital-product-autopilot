@@ -48,6 +48,15 @@ function getJobRejectionReason(urlValue, title, content) {
 }
 
 
+function emailApplicationsInvited(content, email) {
+  const text = String(content || "");
+  const address = String(email || "").trim();
+  if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
+  const index = text.toLowerCase().indexOf(address.toLowerCase());
+  const context = text.slice(Math.max(0, index - 700), Math.min(text.length, index + address.length + 700));
+  return /(?:apply\s+(?:by|via|through)\s+(?:e-?mail)|(?:send|submit|email)\s+(?:your\s+)?(?:proposal|application|resume|cv)|(?:proposal|application|resume|cv)\s+(?:to|via|by)\s+(?:this\s+)?e-?mail|e-?mail\s+(?:your\s+)?(?:proposal|application|resume|cv)|(?:send|submit)\s+(?:it|your\s+details)\s+to)/i.test(context);
+}
+
 function extractContactDetails(content, sourceUrl) {
   const text = String(content || "");
   const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)]
@@ -181,7 +190,8 @@ async function discoverProjects(env, skills) {
       const contact = extractContactDetails(description, sourceUrl);
       const publicContact = !contact.email ? await findPublicContactEmail(env, title, sourceUrl) : { email: "", sourceUrl: "" };
       const recipientEmail = contact.email || publicContact.email;
-      const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
+      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email) ? "Email applications invited (source page): yes" : "";
+      const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", emailInviteMarker, publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
       const enrichedDescription = contactBlock && !description.includes(contactBlock) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) {
@@ -240,10 +250,11 @@ async function discoverProjects(env, skills) {
           const pageText = pageMap.get(row.source_url);
           if (!pageText) { contactReviewFailed++; continue; }
           contactChecked++;
-          const allText = [String(row.description || ""), pageText].filter(Boolean).join("\n\n");
-          const contact = extractContactDetails(allText, row.source_url);
+          const contact = extractContactDetails(pageText, row.source_url);
+          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email applications invited (source page): yes" : "";
           const contactBlock = [
             contact.email ? "Contact email (found on source page): " + contact.email : "",
+            emailInviteMarker,
             contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
             contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
             contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
@@ -252,7 +263,7 @@ async function discoverProjects(env, skills) {
           if (contactBlock && !description.includes(contactBlock)) {
             description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
           }
-          const hasRoute = Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod);
+          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
           const noteMarker = hasRoute
             ? "Contact review completed — public contact route extracted."
             : "Contact review completed — no public email or application route found; review original source instructions.";
@@ -488,14 +499,24 @@ export default {
       if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
       try {
         const body = await request.json();
-        if (body?.approved !== true) return withCors(json({ error: "Explicit approval is required before sending." }, 400), origin, allowedOrigins);
         const proposalId = sendProposalMatch[1];
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id = ? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
         if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
-        const to = String(body.to || proposal.client_email || "").trim();
-        const subject = String(body.subject || proposal.subject || "Freelance project proposal").trim();
-        const message = String(body.body || proposal.body || "").trim();
+        const automatic = body?.mode === "automatic";
+        if (!automatic && body?.approved !== true) return withCors(json({ error: "Automatic mode or explicit approval is required." }, 400), origin, allowedOrigins);
+        const opportunity = proposal.opportunity_id ? await env.DB.prepare("SELECT source_url, description FROM opportunities WHERE id = ? LIMIT 1").bind(proposal.opportunity_id).first() : null;
+        if (automatic) {
+          const savedEmail = String(proposal.client_email || "").trim();
+          const sourceEmailLine = String(opportunity?.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
+          const inviteMarker = /Email applications invited \(source page\):\s*yes/i.test(String(opportunity?.description || ""));
+          if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
+            return withCors(json({ error: "Not sent automatically: the original project page does not verify that this email is an invited application address." }, 409), origin, allowedOrigins);
+          }
+        }
+        const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
+        const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
+        const message = automatic ? String(proposal.body || "").trim() : String(body.body || proposal.body || "").trim();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return withCors(json({ error: "Enter a valid client email address before sending." }, 400), origin, allowedOrigins);
         if (!subject || subject.length > 240 || !message || message.length > 20000) return withCors(json({ error: "Check the email subject and message. The message must be under 20,000 characters." }, 400), origin, allowedOrigins);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
@@ -633,12 +654,12 @@ export default {
         const payload = await response.json();
         const page = (payload.results || []).find(item => item.url && item.raw_content);
         if (!page) return withCors(json({ error: "No readable public page content was returned. Open the original listing and check its contact instructions." }, 404), origin, allowedOrigins);
-        const contact = extractContactDetails([String(row.description || ""), String(page.raw_content || "")].join("\n\n"), row.source_url);
-        const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
-        const recipientEmail = contact.email || publicContact.email;
+        const pageText = String(page.raw_content || "");
+        const contact = extractContactDetails(pageText, row.source_url);
+        const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email applications invited (source page): yes" : "";
         const contactBlock = [
-          recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
-          publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "",
+          contact.email ? "Contact email (found on source page): " + contact.email : "",
+          emailInviteMarker,
           contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
           contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
           contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
@@ -652,7 +673,7 @@ export default {
         const resultNote = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
         const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
         await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
-        return withCors(json({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
+        return withCors(json({ id: row.id, description, notes, email: contact.email, emailSource: contact.email ? row.source_url : "", applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Contact review failed.").slice(0, 220) }, 502), origin, allowedOrigins);
       }
