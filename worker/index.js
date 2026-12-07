@@ -438,13 +438,13 @@ export default {
 
 
     if (url.pathname === "/api/gmail/status" && request.method === "GET") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       const connected = await env.DB.prepare("SELECT email, connected_at FROM gmail_connection WHERE id='owner'").first();
       return withCors(json({ connected: !!connected, email: connected?.email || "", connectedAt: connected?.connected_at || "" }), origin, allowedOrigins);
     }
     if (url.pathname === "/api/gmail/connect" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Google OAuth secrets are not configured in the Worker yet." }, 503), origin, allowedOrigins);
       const state = randomState();
@@ -453,7 +453,7 @@ export default {
       return withCors(json({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() }), origin, allowedOrigins);
     }
     if (url.pathname === "/api/gmail/disconnect" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       await env.DB.prepare("DELETE FROM gmail_connection WHERE id='owner'").run();
       return withCors(json({ disconnected: true }), origin, allowedOrigins);
