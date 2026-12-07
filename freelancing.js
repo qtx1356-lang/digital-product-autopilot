@@ -19,13 +19,13 @@ async function api(path,options={}){const response=await fetch(API_BASE+path,{..
 function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
  if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
  if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
- if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",createdAt:r.created_at};
+ if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||"",createdAt:r.created_at};
  return{id:r.id,name:r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",createdAt:r.created_at};
 }
 function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_name:r.client||"",source_url:r.url||"",budget:r.budget===""?null:Number(r.budget)||null,status:r.status||"New",description:r.description||"",notes:r.notes||""};
  if(kind==="proposals")return{opportunity_id:r.opportunityId||null,client_email:r.clientEmail||"",application_url:r.applicationUrl||"",contact_method:r.contactMethod||"",subject:r.title,body:r.body,status:r.status||"Draft"};
  if(kind==="clients")return{name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||""};
- if(kind==="projects")return{name:r.name,client_name:r.client||"",agreed_amount:r.amount===""?null:Number(r.amount)||null,due_date:r.due||null,status:r.status||"Not started",scope:r.scope||""};
+ if(kind==="projects")return{name:r.name,client_name:r.client||"",agreed_amount:r.amount===""?null:Number(r.amount)||null,due_date:r.due||null,status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||""};
  return{project_id:r.projectId||null,client_name:r.client||"",amount:Number(r.amount)||0,due_date:r.due||null,status:r.status||"Pending",invoice_number:r.invoiceNumber||r.name||"",invoice_url:r.invoiceUrl||"",razorpay_payment_link_id:r.paymentLinkId||"",payment_link_url:r.paymentLinkUrl||""};
 }
 
@@ -69,7 +69,15 @@ $("gmail-disconnect")?.addEventListener("click",async()=>{
  try{await api("/api/gmail/disconnect",{method:"POST",body:"{}"});await refreshGmailStatus();toast("Gmail disconnected.");}catch(error){toast(error.message);}
 });
 async function syncEmailDeliveryOnLoad(){if(!cloudMode)return;try{await api("/api/gmail/check-replies",{method:"POST",body:"{}"});const latest=await api("/api/proposals");db.proposals=latest.map(row=>fromCloud("proposals",row));render();}catch(error){console.warn("Automatic Gmail delivery sync skipped:",error?.message||error);}}
-async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
+async function refreshActivity(){
+ if(!cloudMode)return;
+ try{
+  const rows=await api("/api/activity");
+  const target=$("overview-activity");if(!target)return;
+  target.innerHTML=rows.length?rows.map(item=>card(item.summary,item.entity_type+" · "+(item.details||""),date(item.created_at),"",item.event_type)).join(""):'<div class="empty">No activity has been recorded yet.</div>';
+ }catch(error){console.warn("Activity refresh failed:",error.message);}
+}
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();await refreshActivity();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
 $("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
@@ -304,7 +312,8 @@ function openSendProposal(p){
  };
 }
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
- if(a==="check-client-replies"){
+ if(a==="refresh-activity"){await refreshActivity();toast("Activity refreshed.");}
+  if(a==="check-client-replies"){
   if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
   const original=b.textContent;b.textContent="Checking Gmail…";
   try{
@@ -374,7 +383,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
  if(a==="razorpay-link"){
    const p=db.payments.find(x=>x.id===key);if(!p||!cloudMode){toast("Sign in to the cloud workspace first.");return;}
    const original=b.textContent;b.textContent="Creating link…";
-   try{const result=await api("/api/payments/"+encodeURIComponent(p.id)+"/razorpay-link",{method:"POST",body:"{}"});p.paymentLinkId=result.id;p.paymentLinkUrl=result.short_url;save();window.open(result.short_url,"_blank","noopener");toast("Razorpay payment link is ready.");}
+   try{const result=await api("/api/payments/"+encodeURIComponent(p.id)+"/razorpay-link",{method:"POST",body:"{}"});p.paymentLinkId=result.id;p.paymentLinkUrl=result.short_url;save();await refreshActivity();window.open(result.short_url,"_blank","noopener");toast("Razorpay payment link is ready.");}
    catch(error){toast(error.message);}finally{b.textContent=original;}
   }
   if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
