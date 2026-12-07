@@ -77,6 +77,29 @@ function extractContactDetails(content, sourceUrl) {
   return { email: emails[0] || "", applicationUrl, contactMethod, locationRestriction };
 }
 
+async function findPublicContactEmail(env, title, sourceUrl) {
+  if (!env.TAVILY_API_KEY || !title) return { email: "", sourceUrl: "" };
+  const query = '"' + String(title).replace(/["\r\n]/g, " ").slice(0, 140) + '" (email OR "contact us" OR "contact email")';
+  try {
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({ query, topic: "general", search_depth: "advanced", max_results: 5, include_raw_content: true })
+    });
+    if (!response.ok) return { email: "", sourceUrl: "" };
+    const payload = await response.json();
+    for (const item of (payload.results || [])) {
+      const resultUrl = String(item.url || "");
+      let host = "";
+      try { host = new URL(resultUrl).hostname.toLowerCase(); } catch {}
+      if (/upwork|fiverr|freelancer|linkedin|reddit|facebook|instagram|indeed|glassdoor/.test(host)) continue;
+      const details = extractContactDetails([item.title, item.content, item.raw_content].filter(Boolean).join("\n"), sourceUrl);
+      if (details.email) return { email: details.email, sourceUrl: resultUrl };
+    }
+  } catch {}
+  return { email: "", sourceUrl: "" };
+}
+
 async function discoverProjects(env, skills) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
@@ -156,7 +179,9 @@ async function discoverProjects(env, skills) {
       }
 
       const contact = extractContactDetails(description, sourceUrl);
-      const contactBlock = [contact.email ? "Contact email (found on source page): " + contact.email : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
+      const publicContact = !contact.email ? await findPublicContactEmail(env, title, sourceUrl) : { email: "", sourceUrl: "" };
+      const recipientEmail = contact.email || publicContact.email;
+      const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
       const enrichedDescription = contactBlock && !description.includes(contactBlock) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) {
