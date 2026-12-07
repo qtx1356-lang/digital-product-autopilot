@@ -147,6 +147,14 @@ function buildScheduledProposal(row) {
   };
 }
 
+
+async function ensureAutomationTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS automation_settings (id TEXT PRIMARY KEY, skills_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS automation_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, summary_json TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_automation_runs_started ON automation_runs(started_at DESC)").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+}
+
 async function runScheduledAutopilot(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   const active = await env.DB.prepare("SELECT id FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
