@@ -165,8 +165,19 @@ async function discoverProjects(env, skills) {
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) {
         duplicates++;
-        if (contactBlock && !String(existing.description || "").includes(contactBlock)) {
-          await env.DB.prepare("UPDATE opportunities SET description = ? WHERE id = ?").bind(enrichedDescription, existing.id).run();
+        const priorDescription = String(existing.description || "");
+        const combinedSource = [priorDescription, description].filter(Boolean).join("\n\n");
+        const priorContact = extractContactDetails(combinedSource, sourceUrl);
+        const priorContactBlock = [
+          priorContact.email ? "Contact email (found on source page): " + priorContact.email : "",
+          priorContact.applicationUrl ? "Application link (found on source page): " + priorContact.applicationUrl : "",
+          priorContact.contactMethod ? "Contact method (from source page): " + priorContact.contactMethod : "",
+          priorContact.locationRestriction ? "Eligibility review: " + priorContact.locationRestriction : ""
+        ].filter(Boolean).join("\n");
+        const mergedParts = [priorDescription, description, priorContactBlock].filter(Boolean);
+        const mergedDescription = [...new Set(mergedParts)].join("\n\n").slice(0, 12000);
+        if (mergedDescription !== priorDescription) {
+          await env.DB.prepare("UPDATE opportunities SET description = ? WHERE id = ?").bind(mergedDescription, existing.id).run();
         }
         continue;
       }
