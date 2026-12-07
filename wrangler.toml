@@ -12,3 +12,8 @@ binding = "DB"
 database_name = "freelancepilot-db"
 database_id = "29fa9eed-63ad-4079-bcb6-38c2543ae17d"
 migrations_dir = "worker/migrations"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
