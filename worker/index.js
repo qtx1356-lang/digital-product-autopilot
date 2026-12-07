@@ -567,7 +567,7 @@ export default {
     }
 
     if (url.pathname === "/api/gmail/check-replies" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       try {
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
@@ -597,7 +597,7 @@ export default {
           if (sentIndex < 0) continue;
           const inbound = messages.slice(sentIndex + 1).filter(message => {
             const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
-            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
+            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
             const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
             return sender && sender !== String(connection.email).toLowerCase();
           });
