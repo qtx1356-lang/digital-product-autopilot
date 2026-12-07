@@ -81,7 +81,7 @@ async function discoverProjects(env, skills) {
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
-  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0;
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
   const rejectedSamples = [];
   let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
@@ -195,7 +195,55 @@ async function discoverProjects(env, skills) {
       }
     }
   }
-  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, rejectedSamples, missingTitle, missingDescription, invalidUrl, insertErrors, errors };
+  // Also revisit previously saved public project pages that have not had a contact check.
+  try {
+    const pending = await env.DB.prepare(
+      "SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND (notes IS NULL OR notes NOT LIKE '%Contact review completed%') ORDER BY created_at DESC LIMIT 10"
+    ).all();
+    const rows = Array.isArray(pending.results) ? pending.results : [];
+    if (rows.length) {
+      const pageResponse = await fetch("https://api.tavily.com/extract", {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+        body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "basic", format: "markdown" })
+      });
+      if (pageResponse.ok) {
+        const pagePayload = await pageResponse.json();
+        const pageMap = new Map((pagePayload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+        for (const row of rows) {
+          const pageText = pageMap.get(row.source_url);
+          if (!pageText) { contactReviewFailed++; continue; }
+          contactChecked++;
+          const allText = [String(row.description || ""), pageText].filter(Boolean).join("\n\n");
+          const contact = extractContactDetails(allText, row.source_url);
+          const contactBlock = [
+            contact.email ? "Contact email (found on source page): " + contact.email : "",
+            contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+            contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+            contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+          ].filter(Boolean).join("\n");
+          let description = String(row.description || "");
+          if (contactBlock && !description.includes(contactBlock)) {
+            description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+          }
+          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
+          const noteMarker = hasRoute
+            ? "Contact review completed — public contact route extracted."
+            : "Contact review completed — no public email or application route found; review original source instructions.";
+          const oldNotes = String(row.notes || "");
+          const notes = oldNotes.includes("Contact review completed") ? oldNotes : (oldNotes ? oldNotes + "\n" : "") + noteMarker;
+          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?")
+            .bind(description, notes, row.id).run();
+          if (hasRoute) contactEnriched++;
+        }
+      } else {
+        errors.push("Tavily contact enrichment returned " + pageResponse.status);
+      }
+    }
+  } catch (error) {
+    errors.push("Contact enrichment could not complete: " + String(error?.message || error).slice(0, 140));
+  }
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, rejectedSamples, missingTitle, missingDescription, invalidUrl, insertErrors, contactChecked, contactEnriched, contactReviewFailed, errors };
 }
 
 const encoder = new TextEncoder();
