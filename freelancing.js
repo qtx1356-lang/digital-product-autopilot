@@ -246,6 +246,23 @@ function openSendProposal(p){
  };
 }
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
+ if(a==="bulk-refresh-contacts"){
+  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+  if(!confirm("Recheck every saved opportunity that has an original source URL? This may take several minutes and use your web-extraction quota."))return;
+  const original=b.textContent;b.disabled=true;b.textContent="Refreshing…";
+  let offset=0,checked=0,found=0,done=false;
+  try{
+   while(!done){
+    const batch=await api("/api/opportunities/contact-refresh-batch",{method:"POST",body:JSON.stringify({offset})});
+    checked+=Number(batch.checked||0);found+=Number(batch.found||0);offset=Number(batch.nextOffset||offset);done=Boolean(batch.done);
+    for(const item of batch.results||[]){const opp=db.opportunities.find(o=>o.id===item.id);if(opp){if(item.description)opp.description=item.description;if(item.notes)opp.notes=item.notes;}}
+    b.textContent="Checked "+checked+"…";
+    if(!batch.checked&&!done)throw new Error("Refresh stopped before all opportunities were checked.");
+   }
+   save();toast("Contact refresh complete: "+checked+" checked; "+found+" had a public contact route.");
+  }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
+  finally{b.textContent=original;b.disabled=false;}
+ }
  if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
  if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
   if(a==="refresh-contact"){const o=db.opportunities.find(x=>x.id===key);if(o){
