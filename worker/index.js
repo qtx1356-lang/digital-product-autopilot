@@ -925,6 +925,33 @@ export default {
       return withCors(json({ saved: true, enabled: Boolean(enabled), skills }), origin, allowedOrigins);
     }
 
+    if (url.pathname === "/api/execution/prepare" && request.method === "POST") {
+      await ensureProjectExecutionTables(env);
+      const projects = await env.DB.prepare("SELECT id, name, scope, status FROM projects WHERE status IN ('Client approved','In progress','Review') ORDER BY due_date ASC").all();
+      let prepared = 0;
+      for (const project of (projects.results || [])) {
+        const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id = ?").bind(project.id).first();
+        await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id, project_id, status) VALUES (?, ?, 'planning')").bind(crypto.randomUUID(), project.id).run();
+        if (Number(existing?.total || 0) === 0) {
+          for (const task of buildProjectTaskPlan(project)) {
+            await env.DB.prepare("INSERT INTO project_tasks (id, project_id, title, description, task_type, acceptance_criteria, priority, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), project.id, task.title, task.description, task.task_type, task.acceptance_criteria, task.priority, task.sort_order).run();
+            prepared++;
+          }
+        }
+      }
+      if (prepared) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('execution_queue_prepared', 'workspace', 'owner', ?, ?)")
+        .bind("Execution plans prepared for approved projects", JSON.stringify({ tasksCreated: prepared, projectsChecked: (projects.results || []).length })).run();
+      return withCors(json({ projectsChecked: (projects.results || []).length, tasksCreated: prepared }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/execution/queue" && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const result = await env.DB.prepare("SELECT p.id, p.name, p.client_name, p.due_date, p.status, COUNT(t.id) AS total_tasks, SUM(CASE WHEN t.status='Completed' THEN 1 ELSE 0 END) AS completed_tasks, SUM(CASE WHEN t.status='In progress' THEN 1 ELSE 0 END) AS active_tasks, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked_tasks FROM projects p LEFT JOIN project_tasks t ON t.project_id=p.id WHERE p.status IN ('Client approved','In progress','Review') GROUP BY p.id ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC").all();
+      const projects = (result.results || []).map(p => ({ ...p, total_tasks: Number(p.total_tasks || 0), completed_tasks: Number(p.completed_tasks || 0), active_tasks: Number(p.active_tasks || 0), blocked_tasks: Number(p.blocked_tasks || 0) }));
+      return withCors(json({ projects, activeProjects: projects.length, totalTasks: projects.reduce((n,p)=>n+p.total_tasks,0), blockedTasks: projects.reduce((n,p)=>n+p.blocked_tasks,0) }), origin, allowedOrigins);
+    }
+
     const projectPlanMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/plan$/);
     if (projectPlanMatch && request.method === "POST") {
       try {
