@@ -252,7 +252,7 @@ async function discoverProjects(env, skills) {
           if (contactBlock && !description.includes(contactBlock)) {
             description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
           }
-          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
+          const hasRoute = Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod);
           const noteMarker = hasRoute
             ? "Contact review completed — public contact route extracted."
             : "Contact review completed — no public email or application route found; review original source instructions.";
@@ -603,12 +603,12 @@ export default {
           let description = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
           if (contactBlock) description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
           const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
-          const note = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+          const note = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
           const notes = [oldNotes, note].filter(Boolean).join("\n").slice(0, 4000);
           await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
           const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
           if (hasRoute) found++;
-          results.push({ id: row.id, description, notes, email: contact.email, applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: hasRoute });
+          results.push({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: hasRoute });
         }
         const nextOffset = offset + rows.length;
         return withCors(json({ checked: rows.length, found, total, nextOffset, done: nextOffset >= total, results }), origin, allowedOrigins);
