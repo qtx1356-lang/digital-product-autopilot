@@ -125,7 +125,7 @@ async function autoCreateInvitedProposals(opportunities){
   const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
   const eligible=(opportunities||[]).filter(o=>{
     const text=String(o.description||"");
-    return !existing.has(o.id) && /Email applications invited \(source page\):\s*yes/i.test(text) &&
+    return !existing.has(o.id) && /Email outreach permitted \(public contact on source page\):\s*yes/i.test(text) &&
       /Contact email \(found on source page\):\s*[^\s]+/i.test(text) && !!o.url;
   }).slice(0,5);
   let created=0,sent=0;
