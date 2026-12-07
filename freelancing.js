@@ -207,8 +207,23 @@ function render(){
 }
 async function patchRecord(kind,record,changes){if(cloudMode){const saved=await api("/api/"+kind+"/"+record.id,{method:"PATCH",body:JSON.stringify(toCloud(kind,{...record,...changes}))});Object.assign(record,fromCloud(kind,saved));}else Object.assign(record,changes);save()}
 async function deleteRecord(kind,record){if(cloudMode)await api("/api/"+kind+"/"+record.id,{method:"DELETE"});db[kind]=db[kind].filter(x=>x.id!==record.id);save()}
+function cleanProposalBrief(value){
+ return String(value||'')
+  .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi,' ')
+  .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi,' ')
+  .replace(/<[^>]*>/g,' ')
+  .replace(/!\\[([^\\]]*)\\]\\([^)]*\\)/g,' ')
+  .replace(/\\[([^\\]]+)\\]\\s*\\([^)]*\\)/g,'$1')
+  .replace(/\\b(?:log\\s*in|sign\\s*up|login|signup|skip to navigation|skip to content)\\b/gi,' ')
+  .replace(/https?:\\/\\/[^\\s)]+/gi,' ')
+  .replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>')
+  .replace(/&quot;/gi,'\"').replace(/&#39;|&apos;/gi,\"'\")
+  .replace(/&#(\\d+);/g,(_,n)=>String.fromCharCode(Number(n)))
+  .replace(/&[a-z][a-z0-9]+;/gi,' ')
+  .replace(/(^|\\s)[#*_`>]+/g,' ').replace(/\\s+/g,' ').trim().slice(0,420);
+}
 async function draftProposal(opp){
- const brief=String(opp.description||"").replace(/https?:\/\/\S+/g,"").replace(/[#*_]/g,"").replace(/\s+/g," ").trim().slice(0,650);
+ const brief=cleanProposalBrief(opp.description);
  const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";
  const text=(String(opp.title||"")+" "+brief).toLowerCase();
  const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
