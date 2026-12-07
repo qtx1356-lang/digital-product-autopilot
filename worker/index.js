@@ -247,6 +247,31 @@ async function discoverProjects(env, skills) {
 }
 
 const encoder = new TextEncoder();
+
+const GOOGLE_REDIRECT_URI = "https://freelancepilot-api.qtx1356.workers.dev/oauth/google/callback";
+const APP_RETURN_URL = "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev/freelancing.html";
+function randomState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return base64urlEncode(bytes);
+}
+async function tokenEncryptionKey(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(secret));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function encryptToken(value, secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await tokenEncryptionKey(secret), encoder.encode(value));
+  return base64urlEncode(new Uint8Array(iv)) + "." + base64urlEncode(new Uint8Array(encrypted));
+}
+async function decryptToken(value, secret) {
+  const [iv, data] = String(value).split(".");
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64urlDecode(iv) }, await tokenEncryptionKey(secret), base64urlDecode(data));
+  return new TextDecoder().decode(plain);
+}
+function redirectToApp(result) {
+  return Response.redirect(APP_RETURN_URL + "?gmail=" + encodeURIComponent(result), 302);
+}
+
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://digital-product-autopilot.pages.dev",
   "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
@@ -351,6 +376,34 @@ export default {
       return withCors(new Response(null, { status: 204 }), origin, allowedOrigins);
     }
 
+
+    if (url.pathname === "/oauth/google/callback" && request.method === "GET") {
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return redirectToApp("config_missing");
+      const code = url.searchParams.get("code") || "";
+      const state = url.searchParams.get("state") || "";
+      if (!code || !state) return redirectToApp("failed");
+      const pending = await env.DB.prepare("SELECT state, expires_at FROM oauth_states WHERE state = ? LIMIT 1").bind(state).first();
+      if (!pending || Number(pending.expires_at) < Date.now()) return redirectToApp("state_expired");
+      await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
+      try {
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: GOOGLE_REDIRECT_URI, grant_type: "authorization_code" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.refresh_token) return redirectToApp("token_failed");
+        const userResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: "Bearer " + tokenData.access_token } });
+        const user = await userResponse.json();
+        if (!userResponse.ok || !user.email) return redirectToApp("identity_failed");
+        const encrypted = await encryptToken(tokenData.refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        await env.DB.prepare("INSERT INTO gmail_connection (id, email, encrypted_refresh_token, connected_at) VALUES ('owner', ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET email=excluded.email, encrypted_refresh_token=excluded.encrypted_refresh_token, connected_at=CURRENT_TIMESTAMP")
+          .bind(user.email, encrypted).run();
+        return redirectToApp("connected");
+      } catch {
+        return redirectToApp("failed");
+      }
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
     }
@@ -381,6 +434,29 @@ export default {
 
     if (url.pathname === "/auth/logout" && request.method === "POST") {
       return withCors(json({ loggedOut: true }), origin, allowedOrigins);
+    }
+
+
+    if (url.pathname === "/api/gmail/status" && request.method === "GET") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      const connected = await env.DB.prepare("SELECT email, connected_at FROM gmail_connection WHERE id='owner'").first();
+      return withCors(json({ connected: !!connected, email: connected?.email || "", connectedAt: connected?.connected_at || "" }), origin, allowedOrigins);
+    }
+    if (url.pathname === "/api/gmail/connect" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Google OAuth secrets are not configured in the Worker yet." }, 503), origin, allowedOrigins);
+      const state = randomState();
+      await env.DB.prepare("INSERT INTO oauth_states (state, expires_at) VALUES (?, ?)").bind(state, Date.now() + 10 * 60 * 1000).run();
+      const params = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: GOOGLE_REDIRECT_URI, response_type: "code", scope: "openid email https://www.googleapis.com/auth/gmail.send", access_type: "offline", prompt: "consent", state });
+      return withCors(json({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() }), origin, allowedOrigins);
+    }
+    if (url.pathname === "/api/gmail/disconnect" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      await env.DB.prepare("DELETE FROM gmail_connection WHERE id='owner'").run();
+      return withCors(json({ disconnected: true }), origin, allowedOrigins);
     }
 
     if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
