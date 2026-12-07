@@ -53,13 +53,14 @@ function extractContactDetails(content, sourceUrl) {
   const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)]
     .map(match => match[0].replace(/[.,;:]+$/, ""))
     .filter(value => !/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(value));
-  const markdownApplyLinks = [...text.matchAll(/\[([^\]]{1,80})\]\((https?:\/\/[^\s)]+)\)/gi)]
-    .filter(match => /apply|application|submit|contact|hire|form|proposal/i.test(match[1]))
+  const markdownLinks = [...text.matchAll(/\[([^\]]{1,120})\]\((https?:\/\/[^\s)]+)\)/gi)];
+  const labelledApplyLinks = markdownLinks
+    .filter(match => /apply|application|submit|contact|hire|form|proposal|work with us|careers/i.test(match[1]))
     .map(match => match[2].replace(/[.,;]+$/, ""));
   const urlApplyLinks = [...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)]
     .map(match => match[0].replace(/[.,;]+$/, ""))
-    .filter(value => /apply|application|submit|contact|hire|form/i.test(value));
-  const applicationUrl = [...new Set([...markdownApplyLinks, ...urlApplyLinks])]
+    .filter(value => /apply|application|submit|contact|hire|form|careers/i.test(value));
+  const applicationUrl = [...new Set([...labelledApplyLinks, ...urlApplyLinks])]
     .find(value => value !== sourceUrl) || "";
   const commentRequest = /\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
   const privateMessageRequest = /\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(text);
@@ -537,6 +538,44 @@ export default {
         return withCors(json(result), origin, allowedOrigins);
       } catch {
         return withCors(json({ error: "Discovery request failed." }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const contactReviewMatch = url.pathname.match(/^\/api\/opportunities\/([A-Za-z0-9_-]+)\/contact-review$/);
+    if (contactReviewMatch && request.method === "POST") {
+      try {
+        const row = await env.DB.prepare("SELECT id, source_url, description, notes FROM opportunities WHERE id = ? LIMIT 1").bind(contactReviewMatch[1]).first();
+        if (!row) return withCors(json({ error: "Opportunity not found." }, 404), origin, allowedOrigins);
+        if (!row.source_url) return withCors(json({ error: "This opportunity has no original source URL to review." }, 400), origin, allowedOrigins);
+        if (!env.TAVILY_API_KEY) return withCors(json({ error: "Contact discovery is not configured." }, 503), origin, allowedOrigins);
+        const response = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: [row.source_url], extract_depth: "advanced", format: "markdown" })
+        });
+        if (!response.ok) return withCors(json({ error: "The source page could not be reviewed right now (extract service returned " + response.status + ")." }, 502), origin, allowedOrigins);
+        const payload = await response.json();
+        const page = (payload.results || []).find(item => item.url && item.raw_content);
+        if (!page) return withCors(json({ error: "No readable public page content was returned. Open the original listing and check its contact instructions." }, 404), origin, allowedOrigins);
+        const contact = extractContactDetails([String(row.description || ""), String(page.raw_content || "")].join("\n\n"), row.source_url);
+        const contactBlock = [
+          contact.email ? "Contact email (found on source page): " + contact.email : "",
+          contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+          contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+          contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+        ].filter(Boolean).join("\n");
+        let description = String(row.description || "");
+        if (contactBlock) {
+          description = description.replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
+          description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+        }
+        const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
+        const resultNote = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+        const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
+        await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
+        return withCors(json({ id: row.id, description, notes, email: contact.email, applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Contact review failed.").slice(0, 220) }, 502), origin, allowedOrigins);
       }
     }
 
