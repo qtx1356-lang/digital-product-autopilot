@@ -17,7 +17,7 @@ function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Mat
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
 async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
 function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
- if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",createdAt:r.created_at};
+ if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",createdAt:r.created_at};
  if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
  if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",createdAt:r.created_at};
  return{id:r.id,name:r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",createdAt:r.created_at};
@@ -192,10 +192,11 @@ function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"P
 function render(){
  db.proposals.forEach(p=>{p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha")});
  $("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=db.proposals.length;
- $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=db.proposals.length;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent").length;$("stat-projects").textContent=db.projects.filter(p=>!["Completed","Delivered"].includes(p.status)).length;
+ $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=db.proposals.length;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent").length;$("stat-projects").textContent=db.projects.filter(p=>!["Completed","Delivered"].includes(p.status)).length;$("stat-projects-won").textContent=db.projects.length;$("stat-client-replies").textContent=db.proposals.filter(p=>!!p.replyReceivedAt).length;
  $("stat-due").textContent=money(db.payments.filter(p=>p.status!=="Paid").reduce((s,p)=>s+Number(p.amount||0),0));
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
  const sentProposals=db.proposals.filter(p=>p.status==="Sent").sort((a,b)=>new Date(b.sentAt||b.createdAt||0)-new Date(a.sentAt||a.createdAt||0)).slice(0,8);$("overview-sent-proposals").innerHTML=sentProposals.length?sentProposals.map(p=>card(p.title,p.clientEmail||"Recipient not recorded",date(p.sentAt||p.createdAt),action("View sent proposal","view-proposal",p.id),"SENT"+(p.sentAt?" · "+date(p.sentAt):""))).join(""):'<div class="empty">No proposals have been confirmed as sent yet. Successfully sent emails will appear here.</div>';
+ const clientReplies=db.proposals.filter(p=>p.replyReceivedAt).sort((a,b)=>new Date(b.replyReceivedAt)-new Date(a.replyReceivedAt)).slice(0,8);$("overview-client-replies").innerHTML=clientReplies.length?clientReplies.map(p=>card(p.replySubject||p.title,p.replySnippet||"Client replied. Open Gmail to read the full message.",date(p.replyReceivedAt),action("View proposal","view-proposal",p.id),"REPLIED · "+(p.replyFrom||p.clientEmail))).join(""):'<div class="empty">No client replies detected yet. Select “Check client replies” to scan Gmail threads.</div>';
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
  $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
@@ -277,6 +278,18 @@ function openSendProposal(p){
  };
 }
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
+ if(a==="check-client-replies"){
+  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+  const original=b.textContent;b.textContent="Checking Gmail…";
+  try{
+   const result=await api("/api/gmail/check-replies",{method:"POST",body:"{}"});
+   const latest=await api("/api/proposals");
+   db.proposals=latest.map(row=>fromCloud("proposals",row));
+   render();
+   toast("Gmail checked: "+result.checked+" sent proposals scanned; "+result.repliesFound+" client replies found.");
+  }catch(error){toast("Could not check replies: "+error.message);}
+  finally{b.textContent=original;b.disabled=false;}
+ }
  if(a==="bulk-refresh-contacts"){
   if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
   if(!confirm("Recheck every saved opportunity that has an original source URL? This may take several minutes and use your web-extraction quota."))return;
