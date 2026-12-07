@@ -294,7 +294,8 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
       if(cloudMode)await patchRecord("proposals",p,{clientEmail:p.clientEmail,applicationUrl:p.applicationUrl,contactMethod:p.contactMethod});
      }
      save();
-     const refreshedButton=[...document.querySelectorAll('[data-action="refresh-contact"]')].find(el=>el.dataset.id===o.id);
+     for(const proposal of db.proposals.filter(item=>item.opportunityId===o.id && item.status!=="Sent" && item.clientEmail)){await autoSendProposal(proposal);}
+      const refreshedButton=[...document.querySelectorAll('[data-action="refresh-contact"]')].find(el=>el.dataset.id===o.id);
      if(refreshedButton){status=refreshedButton.parentElement.querySelector("[data-contact-status]");if(!status){status=document.createElement("span");status.dataset.contactStatus="";status.className="helper";refreshedButton.insertAdjacentElement("afterend",status);}}
      status.textContent=result.email?"Email found: "+result.email:result.applicationUrl?"Application link found. Open the original listing to apply.":"Page checked, but no public email or application link was available. The listing may require an on-platform application.";
      toast(result.email?"Client email found and saved.":result.applicationUrl?"Application link found and saved.":"Page checked; no public email/application link was found.");
