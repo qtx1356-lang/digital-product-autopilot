@@ -77,7 +77,50 @@ async function refreshActivity(){
   target.innerHTML=rows.length?rows.map(item=>card(item.summary,item.entity_type+" · "+(item.details||""),date(item.created_at),"",item.event_type)).join(""):'<div class="empty">No activity has been recorded yet.</div>';
  }catch(error){console.warn("Activity refresh failed:",error.message);}
 }
-async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();await refreshActivity();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
+
+let autopilotEnabled = true;
+async function refreshAutopilotStatus(){
+ if(!cloudMode)return;
+ try{
+  const status=await api("/api/automation/status");
+  autopilotEnabled=!!status.enabled;
+  const field=$("autopilot-skills");
+  if(field && document.activeElement!==field)field.value=(status.skills||[]).join(", ");
+  const button=$("toggle-autopilot");
+  if(button){button.dataset.enabled=String(autopilotEnabled);button.textContent=autopilotEnabled?"Pause automation":"Resume automation";}
+  const target=$("autopilot-run-status");
+  if(target){
+   const run=status.latestRun;
+   if(!run)target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Scheduled search runs every 12 hours. No background run has completed yet.";
+   else{
+    const d=run.summary?.discovery||{};
+    target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(run.summary?.proposalsCreated||0)+" proposals prepared · "+(run.summary?.emailsSent||0)+" emails sent"+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"");
+   }
+  }
+ }catch(error){const target=$("autopilot-run-status");if(target)target.textContent="Automation status unavailable: "+error.message;}
+}
+async function saveAutopilotSettings(){
+ if(!cloudMode){toast("Sign in to save background automation settings.");return;}
+ const skills=[...new Set(($("autopilot-skills")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,8);
+ if(!skills.length){toast("Enter at least one skill keyword.");return;}
+ const button=$("save-autopilot-settings");button.disabled=true;button.textContent="Saving…";
+ try{
+  await api("/api/automation/settings",{method:"POST",body:JSON.stringify({skills,enabled:autopilotEnabled})});
+  toast("Background automation settings saved.");await refreshAutopilotStatus();
+ }catch(error){toast("Could not save automation settings: "+error.message);}
+ finally{button.disabled=false;button.textContent="Save automation settings";}
+}
+$("save-autopilot-settings")?.addEventListener("click",saveAutopilotSettings);
+$("toggle-autopilot")?.addEventListener("click",async()=>{
+ if(!cloudMode){toast("Sign in to control background automation.");return;}
+ const skills=[...new Set(($("autopilot-skills")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,8);
+ if(!skills.length){toast("Enter at least one skill keyword.");return;}
+ const button=$("toggle-autopilot");button.disabled=true;
+ try{autopilotEnabled=!autopilotEnabled;await api("/api/automation/settings",{method:"POST",body:JSON.stringify({skills,enabled:autopilotEnabled})});await refreshAutopilotStatus();toast(autopilotEnabled?"Background automation resumed.":"Background automation paused.");}
+ catch(error){autopilotEnabled=!autopilotEnabled;toast("Could not update automation: "+error.message);}
+ finally{button.disabled=false;}
+});
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();await refreshActivity();await refreshAutopilotStatus();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
 $("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
