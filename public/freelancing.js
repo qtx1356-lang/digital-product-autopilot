@@ -301,9 +301,10 @@ function openProjectApproval(proposal){
    if(!client){const clientData={name:d.client,email:clientEmail,website:"",notes:"Created from approved FreelancePilot proposal "+proposal.id};const savedClient=await api("/api/clients",{method:"POST",body:JSON.stringify(toCloud("clients",clientData))});client=fromCloud("clients",savedClient);db.clients.unshift(client);}
    const projectData={name:d.name,client:d.client,amount:d.amount,due:d.due,status:"Client approved",scope:d.scope};
    const savedProject=await api("/api/projects",{method:"POST",body:JSON.stringify(toCloud("projects",projectData))});
-   db.projects.unshift(fromCloud("projects",savedProject));
+   const projectRecord=fromCloud("projects",savedProject);db.projects.unshift(projectRecord);
+   await api("/api/projects/"+encodeURIComponent(projectRecord.id)+"/plan",{method:"POST",body:"{}"});
    if(opportunity)await patchRecord("opportunities",opportunity,{status:"Won"});
-   render();closeModal();await refreshActivity();toast("Project created after your approval. Work has not started automatically.");
+   render();closeModal();await refreshActivity();toast("Project created and its separate task plan is ready. Work execution has not started automatically.");
   }catch(error){toast("Could not create project: "+error.message);button.disabled=false;}
  };
 }
