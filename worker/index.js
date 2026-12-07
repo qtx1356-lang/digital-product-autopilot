@@ -591,8 +591,11 @@ export default {
           const pageText = pageMap.get(row.source_url);
           if (!pageText) { results.push({ id: row.id, found: false, error: "Source page was not readable." }); continue; }
           const contact = extractContactDetails([String(row.description || ""), pageText].join("\n\n"), row.source_url);
+          const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
+          const recipientEmail = contact.email || publicContact.email;
           const contactBlock = [
-            contact.email ? "Contact email (found on source page): " + contact.email : "",
+            recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
+            publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "",
             contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
             contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
             contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
@@ -631,8 +634,11 @@ export default {
         const page = (payload.results || []).find(item => item.url && item.raw_content);
         if (!page) return withCors(json({ error: "No readable public page content was returned. Open the original listing and check its contact instructions." }, 404), origin, allowedOrigins);
         const contact = extractContactDetails([String(row.description || ""), String(page.raw_content || "")].join("\n\n"), row.source_url);
+        const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
+        const recipientEmail = contact.email || publicContact.email;
         const contactBlock = [
-          contact.email ? "Contact email (found on source page): " + contact.email : "",
+          recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
+          publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "",
           contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
           contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
           contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
@@ -646,7 +652,7 @@ export default {
         const resultNote = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
         const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
         await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
-        return withCors(json({ id: row.id, description, notes, email: contact.email, applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
+        return withCors(json({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Contact review failed.").slice(0, 220) }, 502), origin, allowedOrigins);
       }
