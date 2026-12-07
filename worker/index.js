@@ -157,6 +157,7 @@ async function ensureAutomationTables(env) {
 
 async function runScheduledAutopilot(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
+  await ensureAutomationTables(env);
   const active = await env.DB.prepare("SELECT id FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
   if (active) return;
   const runId = crypto.randomUUID();
@@ -849,6 +850,7 @@ export default {
 
 
     if (url.pathname === "/api/automation/status" && request.method === "GET") {
+      await ensureAutomationTables(env);
       let settings = await env.DB.prepare("SELECT skills_json, enabled, updated_at FROM automation_settings WHERE id='owner'").first();
       if (!settings) {
         await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
@@ -861,6 +863,7 @@ export default {
     }
 
     if (url.pathname === "/api/automation/settings" && request.method === "POST") {
+      await ensureAutomationTables(env);
       const body = await request.json().catch(() => ({}));
       const skills = [...new Set((Array.isArray(body.skills) ? body.skills : []).map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
       if (!skills.length) return withCors(json({ error: "Add at least one skill keyword." }, 400), origin, allowedOrigins);
