@@ -52,9 +52,19 @@ function emailApplicationsInvited(content, email) {
   const text = String(content || "");
   const address = String(email || "").trim();
   if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
-  const index = text.toLowerCase().indexOf(address.toLowerCase());
-  const context = text.slice(Math.max(0, index - 700), Math.min(text.length, index + address.length + 700));
-  return /(?:apply\s+(?:by|via|through)\s+(?:e-?mail)|(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv)s?|(?:proposal|application|resume|cv)s?\s+(?:to|via|by)\s+(?:this\s+)?e-?mail|e-?mail.{0,100}(?:proposal|application|resume|cv)|(?:send|submit)\s+(?:it|your\s+details)\s+to)/i.test(context);
+
+  // Application instructions are often far away from the contact block on long job pages.
+  // Require an explicit email-application instruction anywhere on the same source page.
+  const invitationPatterns = [
+    /\bapply\s+(?:by|via|through)\s+(?:e-?mail|email address)\b/i,
+    /\b(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv|portfolio)\b.{0,180}\b(?:to|at|via)\b/i,
+    /\b(?:proposal|application|resume|cv)s?\s+(?:to|via|by)\s+(?:this\s+)?e-?mail\b/i,
+    /\be-?mail\b.{0,180}\b(?:proposal|application|resume|cv|portfolio|apply)\b/i,
+    /\b(?:applications?|resumes?|cvs?)\s+(?:should|must|can|may)\s+be\s+(?:sent|emailed|submitted)\b/i,
+    /\b(?:contact|write to|reach out to)\b.{0,140}\b(?:to apply|for (?:the )?application|with your (?:proposal|resume|cv))\b/i,
+    /\b(?:send|submit)\s+(?:it|your details|your application)\s+to\b/i
+  ];
+  return invitationPatterns.some(pattern => pattern.test(text));
 }
 
 function extractContactDetails(content, sourceUrl) {
