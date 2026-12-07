@@ -211,7 +211,7 @@ function buildProjectTaskPlan(project) {
 }
 
 async function generateProjectTaskArtifact(env, taskId) {
-  if (!env.OPENAI_API_KEY) throw new Error("AI production is not configured. Add OPENAI_API_KEY as a Worker secret to enable automatic deliverable generation.");
+  if (!env.OPENAI_API_KEY && !env.AI) throw new Error("AI production is not configured. Enable the Cloudflare Workers AI binding or add OPENAI_API_KEY as a Worker secret.");
   await ensureProjectExecutionTables(env);
   const row = await env.DB.prepare("SELECT t.*, p.name AS project_name, p.client_name, p.scope AS project_scope, p.status AS project_status, p.due_date FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=? LIMIT 1").bind(taskId).first();
   if (!row) throw new Error("Project task not found.");
@@ -231,10 +231,16 @@ async function generateProjectTaskArtifact(env, taskId) {
     "Acceptance criteria: " + String(row.acceptance_criteria || "").slice(0, 3000),
     "Return the deliverable itself in Markdown. Avoid generic advice in place of the requested work."
   ].join("\n\n");
-  const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(String(payload.error?.message || "AI provider could not generate the work output.").slice(0, 260));
-  const content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
+  let content = "";
+  if (env.OPENAI_API_KEY) {
+    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(String(payload.error?.message || "OpenAI could not generate the work output.").slice(0, 260));
+    content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
+  } else {
+    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
+    content = String(result?.response || result?.output || "").trim();
+  }
   if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
   const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
   await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
