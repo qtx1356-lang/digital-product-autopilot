@@ -48,7 +48,26 @@ function hydrateProposalContacts(){
   p.clientEmail=inferred.email;p.applicationUrl=inferred.applicationUrl;p.contactMethod=inferred.contactMethod;
  }
 }
-async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");}
+
+async function refreshGmailStatus(){
+ if(!cloudMode)return;
+ try{
+  const status=await api("/api/gmail/status");
+  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Sending still requires your approval for each proposal.":"Gmail is not connected yet.";
+  $("gmail-connect").hidden=!!status.connected;
+  $("gmail-disconnect").hidden=!status.connected;
+ }catch(error){$("gmail-status").textContent=error.message;}
+}
+$("gmail-connect")?.addEventListener("click",async()=>{
+ const button=$("gmail-connect");button.disabled=true;button.textContent="Opening Google…";
+ try{const result=await api("/api/gmail/connect",{method:"POST",body:"{}"});window.location.href=result.authorizationUrl;}
+ catch(error){toast(error.message);button.disabled=false;button.textContent="Connect Gmail";}
+});
+$("gmail-disconnect")?.addEventListener("click",async()=>{
+ if(!confirm("Disconnect Gmail from FreelancePilot?"))return;
+ try{await api("/api/gmail/disconnect",{method:"POST",body:"{}"});await refreshGmailStatus();toast("Gmail disconnected.");}catch(error){toast(error.message);}
+});
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
 $("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
