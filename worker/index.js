@@ -574,7 +574,7 @@ export default {
         const batchSize = 5;
         const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM opportunities WHERE source_url IS NOT NULL AND source_url != ''").first();
         const total = Number(totalRow?.total || 0);
-        const rowsResult = await env.DB.prepare("SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY created_at ASC LIMIT ? OFFSET ?").bind(batchSize, offset).all();
+        const rowsResult = await env.DB.prepare("SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY created_at ASC LIMIT ? OFFSET ?").bind(batchSize, offset).all();
         const rows = Array.isArray(rowsResult.results) ? rowsResult.results : [];
         if (!rows.length) return withCors(json({ checked: 0, found: 0, total, nextOffset: offset, done: true, results: [] }), origin, allowedOrigins);
         const response = await fetch("https://api.tavily.com/extract", {
