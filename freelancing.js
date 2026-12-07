@@ -331,12 +331,15 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
    }
    save();
     hydrateProposalContacts();
+    // Existing opportunities may gain a verified invitation email during refresh.
+    // Create their proposal automatically before attempting any sends.
+    const outreach=await autoCreateInvitedProposals(db.opportunities);
     for(const proposal of db.proposals.filter(item=>item.status!=="Sent" && item.clientEmail)){
       await patchRecord("proposals",proposal,{clientEmail:proposal.clientEmail,applicationUrl:proposal.applicationUrl,contactMethod:proposal.contactMethod});
       const sent=await autoSendProposal(proposal);if(sent)sentNow++;else sendBlocked++;
     }
     render();
-    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+sentNow+" emails sent; "+sendBlocked+" proposals not sent (eligibility or verification check).");
+    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+outreach.created+" invited proposals created; "+(sentNow+outreach.sent)+" emails sent; "+sendBlocked+" existing proposals not sent (eligibility, verification or sending limit).");
   }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
   finally{b.textContent=original;b.disabled=false;}
  }
