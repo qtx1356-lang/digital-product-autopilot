@@ -565,18 +565,18 @@ export default {
         for (const row of rows) {
           const pageText = pageMap.get(row.source_url);
           if (!pageText) { results.push({ id: row.id, found: false, error: "Source page was not readable." }); continue; }
-          const contact = extractContactDetails([String(row.description || ""), pageText].join("\\n\\n"), row.source_url);
+          const contact = extractContactDetails([String(row.description || ""), pageText].join("\n\n"), row.source_url);
           const contactBlock = [
             contact.email ? "Contact email (found on source page): " + contact.email : "",
             contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
             contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
             contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
-          ].filter(Boolean).join("\\n");
-          let description = String(row.description || "").replace(/\\n\\nContact email \\(found on source page\\):[^\\n]*(?:\\n[^\\n]*)*/g, "");
-          if (contactBlock) description = (description.slice(0, 10000) + "\\n\\n" + contactBlock).slice(0, 12000);
-          const oldNotes = String(row.notes || "").replace(/\\n?Contact review completed[^\\n]*/g, "");
+          ].filter(Boolean).join("\n");
+          let description = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
+          if (contactBlock) description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+          const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
           const note = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
-          const notes = [oldNotes, note].filter(Boolean).join("\\n").slice(0, 4000);
+          const notes = [oldNotes, note].filter(Boolean).join("\n").slice(0, 4000);
           await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
           const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
           if (hasRoute) found++;
