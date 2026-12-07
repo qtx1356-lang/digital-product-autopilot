@@ -696,8 +696,13 @@ export default {
           const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
           const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
           const snippet = String(latest.snippet || "").slice(0, 500);
-          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-            .bind(replyDate, from, replySubject, snippet, latest.id, proposal.id).run();
+          const replyText = (replySubject + " " + snippet).toLowerCase();
+          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
+            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
+            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
+            : "needs_review";
+          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
           repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate });
         }
