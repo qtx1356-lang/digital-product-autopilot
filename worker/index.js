@@ -275,14 +275,14 @@ function encodeMimeHeader(value) {
   return "=?UTF-8?B?" + btoa(binary) + "?=";
 }
 function makeRawEmail(to, subject, body) {
-  const safeTo = String(to || "").replace(/[\\r\\n<>]/g, "");
-  const safeSubject = encodeMimeHeader(String(subject || "").replace(/[\\r\\n]/g, " ").slice(0, 240));
-  const safeBody = String(body || "").replace(/\\r?\\n/g, "\\r\\n");
-  const mime = "To: " + safeTo + "\\r\\n" +
-    "Subject: " + safeSubject + "\\r\\n" +
-    "MIME-Version: 1.0\\r\\n" +
-    "Content-Type: text/plain; charset=UTF-8\\r\\n" +
-    "Content-Transfer-Encoding: 8bit\\r\\n\\r\\n" + safeBody;
+  const safeTo = String(to || "").replace(/[\r\n<>]/g, "");
+  const safeSubject = encodeMimeHeader(String(subject || "").replace(/[\r\n]/g, " ").slice(0, 240));
+  const safeBody = String(body || "").replace(/\r?\n/g, "\r\n");
+  const mime = "To: " + safeTo + "\r\n" +
+    "Subject: " + safeSubject + "\r\n" +
+    "MIME-Version: 1.0\r\n" +
+    "Content-Type: text/plain; charset=UTF-8\r\n" +
+    "Content-Transfer-Encoding: 8bit\r\n\r\n" + safeBody;
   return base64urlEncode(encoder.encode(mime));
 }
 function redirectToApp(result) {
@@ -454,22 +454,23 @@ export default {
     }
 
 
-    const sendProposalMatch = url.pathname.match(/^\\/api\\/proposals\\/([A-Za-z0-9_-]+)\\/send$/);
+    const sendProposalMatch = url.pathname.match(/^\/api\/proposals\/([A-Za-z0-9_-]+)\/send$/);
     if (sendProposalMatch && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Gmail sending is not configured." }, 503), origin, allowedOrigins);
+      if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
       try {
         const body = await request.json();
         if (body?.approved !== true) return withCors(json({ error: "Explicit approval is required before sending." }, 400), origin, allowedOrigins);
         const proposalId = sendProposalMatch[1];
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id = ? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
-        if (proposal.gmail_message_id || /^sent\\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
+        if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
         const to = String(body.to || proposal.client_email || "").trim();
         const subject = String(body.subject || proposal.subject || "Freelance project proposal").trim();
         const message = String(body.body || proposal.body || "").trim();
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)) return withCors(json({ error: "Enter a valid client email address before sending." }, 400), origin, allowedOrigins);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return withCors(json({ error: "Enter a valid client email address before sending." }, 400), origin, allowedOrigins);
         if (!subject || subject.length > 240 || !message || message.length > 20000) return withCors(json({ error: "Check the email subject and message. The message must be under 20,000 characters." }, 400), origin, allowedOrigins);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail before sending a proposal." }, 409), origin, allowedOrigins);
