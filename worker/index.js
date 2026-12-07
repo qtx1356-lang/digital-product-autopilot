@@ -126,6 +126,89 @@ async function findPublicContactEmail(env, title, sourceUrl) {
   return { email: "", sourceUrl: "" };
 }
 
+
+const DEFAULT_AUTOPILOT_SKILLS = ["WordPress website", "SEO", "Canva graphic design", "YouTube thumbnails", "video editing", "social media marketing", "article writing", "Excel data entry"];
+
+function buildScheduledProposal(row) {
+  const title = String(row.title || "Freelance project").slice(0, 220);
+  const brief = String(row.description || "").replace(/Email outreach permitted[^\n]*|Contact email \(found on source page\):[^\n]*|Application link \(found on source page\):[^\n]*/gi, " ").replace(/\s+/g, " ").trim().slice(0, 650);
+  const text = (title + " " + brief).toLowerCase();
+  const focus = text.includes("wordpress") ? "I can help with the WordPress work, confirm the required pages or fixes, and test the result." :
+    text.includes("seo") ? "I can review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report." :
+    text.includes("video") || text.includes("editor") ? "I can prepare polished video and social-media assets and revise the result against your feedback." :
+    text.includes("canva") || text.includes("graphic") || text.includes("thumbnail") ? "I can create clean, on-brand visual assets in the agreed formats." :
+    text.includes("excel") || text.includes("data") ? "I can organize and validate the data and check the finished spreadsheet for consistency." :
+    text.includes("article") || text.includes("writing") ? "I can prepare clear, audience-focused written content following your topic and tone." :
+    "I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
+  return {
+    subject: "Proposal: " + title,
+    body: "Hello there,\n\nI reviewed your project listing" + (brief ? ", including: " + brief : "") + ".\n\n" + focus +
+      "\n\nMy proposed approach:\n1. Confirm the scope, deliverables and acceptance criteria.\n2. Agree on the price, milestones and deadline before work starts.\n3. Complete the work and share a review version.\n4. Make the agreed revisions and deliver the final files.\n\nCould you share the expected deliverables, deadline and any reference examples? I can then confirm a fair quote and delivery schedule.\n\nBest regards\nSanjiv Sinha"
+  };
+}
+
+async function runScheduledAutopilot(env) {
+  if (!env.DB || !env.SESSION_SIGNING_KEY) return;
+  const active = await env.DB.prepare("SELECT id FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
+  if (active) return;
+  const runId = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
+  const summary = { discovery: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
+  try {
+    let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
+    if (!settings) {
+      await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+      settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
+    }
+    if (!Number(settings.enabled)) {
+      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ reason: "Autopilot is paused." }), runId).run();
+      return;
+    }
+    let skills = [];
+    try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+    if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
+    summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+
+    const eligible = await env.DB.prepare(
+      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY o.created_at DESC LIMIT 5"
+    ).all();
+    for (const row of (eligible.results || [])) {
+      const emailMatch = String(row.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
+      if (!emailMatch || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailMatch[1])) continue;
+      let host = "";
+      try { host = new URL(row.source_url).hostname.toLowerCase(); } catch {}
+      if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(host)) continue;
+      const draft = buildScheduledProposal(row);
+      await env.DB.prepare("INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) VALUES (?, ?, ?, ?, ?, 'Draft — not sent')")
+        .bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body).run();
+      summary.proposalsCreated++;
+    }
+
+    const pending = await env.DB.prepare(
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND p.client_email IS NOT NULL AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND o.description LIKE '%' || p.client_email || '%' ORDER BY p.created_at ASC LIMIT 5"
+    ).all();
+    for (const item of (pending.results || [])) {
+      summary.sendAttempts++;
+      try {
+        const token = await createSession(env.SESSION_SIGNING_KEY);
+        const response = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/proposals/" + encodeURIComponent(item.id) + "/send", {
+          method: "POST",
+          headers: { "authorization": "Bearer " + token, "content-type": "application/json" },
+          body: JSON.stringify({ mode: "automatic" })
+        });
+        if (response.ok) summary.emailsSent++;
+        else summary.sendFailures++;
+      } catch { summary.sendFailures++; }
+    }
+    await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, summary, details) VALUES ('automation_run', 'automation', ?, ?)")
+      .bind("Scheduled autopilot completed: " + summary.emailsSent + " emails sent.", JSON.stringify(summary)).run();
+    await env.DB.prepare("UPDATE automation_runs SET status='completed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+  } catch (error) {
+    summary.error = String(error?.message || error).slice(0, 300);
+    await env.DB.prepare("UPDATE automation_runs SET status='failed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+  }
+}
+
 async function discoverProjects(env, skills) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
@@ -441,6 +524,9 @@ function cleanRecord(input, fields) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduledAutopilot(env));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
@@ -751,6 +837,28 @@ export default {
       const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+
+    if (url.pathname === "/api/automation/status" && request.method === "GET") {
+      let settings = await env.DB.prepare("SELECT skills_json, enabled, updated_at FROM automation_settings WHERE id='owner'").first();
+      if (!settings) {
+        await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+        settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
+      }
+      const latest = await env.DB.prepare("SELECT status, summary_json, started_at, finished_at FROM automation_runs ORDER BY started_at DESC LIMIT 1").first();
+      let skills = []; try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+      let lastSummary = {}; try { lastSummary = JSON.parse(latest?.summary_json || "{}"); } catch {}
+      return withCors(json({ enabled: Boolean(settings.enabled), skills, updatedAt: settings.updated_at || null, latestRun: latest ? { status: latest.status, startedAt: latest.started_at, finishedAt: latest.finished_at, summary: lastSummary } : null }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/automation/settings" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const skills = [...new Set((Array.isArray(body.skills) ? body.skills : []).map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
+      if (!skills.length) return withCors(json({ error: "Add at least one skill keyword." }, 400), origin, allowedOrigins);
+      const enabled = body.enabled === false ? 0 : 1;
+      await env.DB.prepare("INSERT INTO automation_settings (id, skills_json, enabled, updated_at) VALUES ('owner', ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET skills_json=excluded.skills_json, enabled=excluded.enabled, updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify(skills), enabled).run();
+      return withCors(json({ saved: true, enabled: Boolean(enabled), skills }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/discovery/run" && request.method === "POST") {
