@@ -48,3 +48,32 @@ The current FreelancePilot browser UI still stores its records in local browser 
 Payment records are manual only. Razorpay is not integrated; never infer payment from a browser redirect. Verify signed Razorpay webhooks server-side before marking a payment paid.
 
 Gmail, AI providers, automated job discovery, project execution, invoices and payment collection are not connected. No emails or payments are sent by this Worker.
+
+
+## Client lifecycle and Razorpay (migration 0007)
+
+Apply the new additive migration before deploying the updated Worker:
+
+`npx wrangler d1 migrations apply freelancepilot-db --remote`
+
+The migration adds reply classification, project delivery/progress fields, invoice fields, an activity log, and idempotent webhook-event storage. It does not delete existing opportunities, proposals, clients, projects or payments.
+
+### Razorpay setup
+
+Add these **Worker secrets** in Cloudflare (never put them in the repository or browser):
+- `RAZORPAY_KEY_ID`
+- `RAZORPAY_KEY_SECRET`
+- `RAZORPAY_WEBHOOK_SECRET`
+
+The authenticated endpoint `POST /api/payments/:id/razorpay-link` creates or reuses an INR payment link for an existing payment record. Configure a Razorpay webhook to call:
+
+`https://freelancepilot-api.qtx1356.workers.dev/api/razorpay/webhook`
+
+Subscribe to `payment_link.paid`. The Worker validates `x-razorpay-signature`, de-duplicates event IDs, and only then marks the matching payment as Paid. A browser redirect or opening a payment link never marks a payment as paid.
+
+### Activity and replies
+
+- `GET /api/activity` returns the latest recorded activity.
+- Gmail reply checking classifies a reply as positive, negative, question, or needs_review. This is a triage hint only; it never starts a project or commits to scope, price or deadlines.
+- Project delivery URL and progress notes are stored on the project record.
+- Starting client work still requires the owner's explicit approval and agreed scope, price and deadline.
