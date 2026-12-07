@@ -620,7 +620,7 @@ export default {
     const contactReviewMatch = url.pathname.match(/^\/api\/opportunities\/([A-Za-z0-9_-]+)\/contact-review$/);
     if (contactReviewMatch && request.method === "POST") {
       try {
-        const row = await env.DB.prepare("SELECT id, source_url, description, notes FROM opportunities WHERE id = ? LIMIT 1").bind(contactReviewMatch[1]).first();
+        const row = await env.DB.prepare("SELECT id, title, source_url, description, notes FROM opportunities WHERE id = ? LIMIT 1").bind(contactReviewMatch[1]).first();
         if (!row) return withCors(json({ error: "Opportunity not found." }, 404), origin, allowedOrigins);
         if (!row.source_url) return withCors(json({ error: "This opportunity has no original source URL to review." }, 400), origin, allowedOrigins);
         if (!env.TAVILY_API_KEY) return withCors(json({ error: "Contact discovery is not configured." }, 503), origin, allowedOrigins);
