@@ -925,7 +925,7 @@ export default {
       return withCors(json({ saved: true, enabled: Boolean(enabled), skills }), origin, allowedOrigins);
     }
 
-    const projectPlanMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\\/plan$/);
+    const projectPlanMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/plan$/);
     if (projectPlanMatch && request.method === "POST") {
       try {
         await ensureProjectExecutionTables(env);
@@ -951,7 +951,7 @@ export default {
         return withCors(json({ error: String(error?.message || "Could not create project plan.").slice(0, 240) }, 500), origin, allowedOrigins);
       }
     }
-    const projectTasksMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\\/tasks$/);
+    const projectTasksMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/tasks$/);
     if (projectTasksMatch && request.method === "GET") {
       await ensureProjectExecutionTables(env);
       const project = await env.DB.prepare("SELECT id FROM projects WHERE id = ? LIMIT 1").bind(projectTasksMatch[1]).first();
