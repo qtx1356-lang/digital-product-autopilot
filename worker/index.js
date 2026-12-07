@@ -160,6 +160,8 @@ async function ensureProjectExecutionTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_artifacts_project ON project_artifacts(project_id, created_at DESC)").run();
 }
 
 function buildProjectTaskPlan(project) {
@@ -208,6 +210,39 @@ function buildProjectTaskPlan(project) {
   return unique.map((t, i) => ({ title:t[0], task_type:t[1], description:t[2], acceptance_criteria:t[3], priority:t[4], sort_order:i+1 }));
 }
 
+async function generateProjectTaskArtifact(env, taskId) {
+  if (!env.OPENAI_API_KEY) throw new Error("AI production is not configured. Add OPENAI_API_KEY as a Worker secret to enable automatic deliverable generation.");
+  await ensureProjectExecutionTables(env);
+  const row = await env.DB.prepare("SELECT t.*, p.name AS project_name, p.client_name, p.scope AS project_scope, p.status AS project_status, p.due_date FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=? LIMIT 1").bind(taskId).first();
+  if (!row) throw new Error("Project task not found.");
+  if (!["Client approved", "In progress", "Review"].includes(String(row.project_status || ""))) throw new Error("Work can only be generated for an approved or active client project.");
+  if (row.status === "Completed") throw new Error("This task is already marked completed.");
+  const prompt = [
+    "You are a careful freelance production assistant. Create a useful first-draft work product for the task below.",
+    "Do not claim external websites, accounts, files, deployments, or integrations were changed unless the supplied information proves it.",
+    "Do not invent client facts, credentials, metrics, research findings, or source citations. Mark missing inputs clearly as [CLIENT INPUT REQUIRED].",
+    "Make the output practical, complete, well structured, and ready for owner review. Include a short QA checklist and list assumptions at the end.",
+    "Project: " + String(row.project_name || "").slice(0, 300),
+    "Client: " + String(row.client_name || "").slice(0, 200),
+    "Deadline: " + String(row.due_date || "Not specified"),
+    "Approved project scope:\n" + String(row.project_scope || "").slice(0, 12000),
+    "Task: " + String(row.title || "").slice(0, 300),
+    "Task description: " + String(row.description || "").slice(0, 5000),
+    "Acceptance criteria: " + String(row.acceptance_criteria || "").slice(0, 3000),
+    "Return the deliverable itself in Markdown. Avoid generic advice in place of the requested work."
+  ].join("\n\n");
+  const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(payload.error?.message || "AI provider could not generate the work output.").slice(0, 260));
+  const content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
+  if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
+  const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
+  await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
+  await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(taskId).run();
+  await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
+  await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
+  return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
+}
 async function runScheduledAutopilot(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureAutomationTables(env);
@@ -985,6 +1020,20 @@ export default {
       if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
       const rows = await env.DB.prepare("SELECT * FROM project_tasks WHERE project_id = ? ORDER BY sort_order ASC").bind(project.id).all();
       return withCors(json({ tasks: rows.results || [] }), origin, allowedOrigins);
+    }
+    const projectArtifactsMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/artifacts$/);
+    if (projectArtifactsMatch && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const rows = await env.DB.prepare("SELECT id, project_id, task_id, title, artifact_type, content, status, created_at FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC LIMIT 50").bind(projectArtifactsMatch[1]).all();
+      return withCors(json({ artifacts: rows.results || [] }), origin, allowedOrigins);
+    }
+    const generateTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)\/generate$/);
+    if (generateTaskMatch && request.method === "POST") {
+      try { return withCors(json(await generateProjectTaskArtifact(env, generateTaskMatch[1])), origin, allowedOrigins); }
+      catch (error) {
+        const message = String(error?.message || "Could not generate project deliverable.").slice(0, 300);
+        return withCors(json({ error: message }, /not found/i.test(message) ? 404 : /not configured/i.test(message) ? 503 : 502), origin, allowedOrigins);
+      }
     }
     const projectTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)$/);
     if (projectTaskMatch && request.method === "PATCH") {
