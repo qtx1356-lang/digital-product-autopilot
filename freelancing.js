@@ -269,7 +269,13 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
     b.textContent="Checked "+checked+"…";
     if(!batch.checked&&!done)throw new Error("Refresh stopped before all opportunities were checked.");
    }
-   save();toast("Contact refresh complete: "+checked+" checked; "+found+" had a public contact route.");
+   save();
+    hydrateProposalContacts();
+    for(const proposal of db.proposals.filter(item=>item.status!=="Sent" && item.clientEmail)){
+      await patchRecord("proposals",proposal,{clientEmail:proposal.clientEmail,applicationUrl:proposal.applicationUrl,contactMethod:proposal.contactMethod});
+      await autoSendProposal(proposal);
+    }
+    toast("Contact refresh complete: "+checked+" checked; "+found+" had a public contact route. Eligible proposals were sent automatically.");
   }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
   finally{b.textContent=original;b.disabled=false;}
  }
