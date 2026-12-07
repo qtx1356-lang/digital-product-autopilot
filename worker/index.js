@@ -52,9 +52,11 @@ function emailApplicationsInvited(content, email) {
   const text = String(content || "");
   const address = String(email || "").trim();
   if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
+  if (/^(?:no-?reply|do-?not-?reply|notifications?|mailer-daemon)@/i.test(address)) return false;
 
-  // Application instructions are often far away from the contact block on long job pages.
-  // Require an explicit email-application instruction anywhere on the same source page.
+  // Permit outreach when the original project page publishes a genuine contact
+  // address in a contact/inquiry context, even if it does not literally say
+  // "apply by email". An address buried in an unrelated footer is not enough.
   const invitationPatterns = [
     /\bapply\s+(?:by|via|through)\s+(?:e-?mail|email address)\b/i,
     /\b(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv|portfolio)\b.{0,180}\b(?:to|at|via)\b/i,
@@ -64,7 +66,12 @@ function emailApplicationsInvited(content, email) {
     /\b(?:contact|write to|reach out to)\b.{0,140}\b(?:to apply|for (?:the )?application|with your (?:proposal|resume|cv))\b/i,
     /\b(?:send|submit)\s+(?:it|your details|your application)\s+to\b/i
   ];
-  return invitationPatterns.some(pattern => pattern.test(text));
+  if (invitationPatterns.some(pattern => pattern.test(text))) return true;
+
+  const index = text.toLowerCase().indexOf(address.toLowerCase());
+  const nearby = text.slice(Math.max(0, index - 260), Math.min(text.length, index + address.length + 260));
+  const contactContext = /\b(contact|contact us|contact details|email us|business inquiries|general inquiries|for inquiries|questions|reach out|write to|customer service|client services|project inquiries)\b/i;
+  return contactContext.test(nearby);
 }
 
 function extractContactDetails(content, sourceUrl) {
@@ -200,7 +207,7 @@ async function discoverProjects(env, skills) {
       const contact = extractContactDetails(description, sourceUrl);
       const publicContact = !contact.email ? await findPublicContactEmail(env, title, sourceUrl) : { email: "", sourceUrl: "" };
       const recipientEmail = contact.email || publicContact.email;
-      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email) ? "Email applications invited (source page): yes" : "";
+      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
       const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", emailInviteMarker, publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
       const enrichedDescription = contactBlock && !description.includes(contactBlock) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
@@ -210,7 +217,7 @@ async function discoverProjects(env, skills) {
         const combinedSource = [priorDescription, description].filter(Boolean).join("\n\n");
         const priorContact = extractContactDetails(combinedSource, sourceUrl);
         const priorEmailInviteMarker = priorContact.email && emailApplicationsInvited(combinedSource, priorContact.email)
-          ? "Email applications invited (source page): yes" : "";
+          ? "Email outreach permitted (public contact on source page): yes" : "";
         const priorContactBlock = [
           priorContact.email ? "Contact email (found on source page): " + priorContact.email : "",
           priorEmailInviteMarker,
@@ -264,7 +271,7 @@ async function discoverProjects(env, skills) {
           if (!pageText) { contactReviewFailed++; continue; }
           contactChecked++;
           const contact = extractContactDetails(pageText, row.source_url);
-          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email applications invited (source page): yes" : "";
+          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
           const contactBlock = [
             contact.email ? "Contact email (found on source page): " + contact.email : "",
             emailInviteMarker,
@@ -590,7 +597,7 @@ export default {
         if (automatic) {
           const savedEmail = String(proposal.client_email || "").trim();
           const sourceEmailLine = String(opportunity?.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
-          const inviteMarker = /Email applications invited \(source page\):\s*yes/i.test(String(opportunity?.description || ""));
+          const inviteMarker = /Email outreach permitted \(public contact on source page\):\s*yes/i.test(String(opportunity?.description || ""));
           if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
             return withCors(json({ error: "Not sent automatically: the original project page does not verify that this email is an invited application address." }, 409), origin, allowedOrigins);
           }
@@ -784,7 +791,7 @@ export default {
           const contact = extractContactDetails(pageText, row.source_url);
           const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
           const recipientEmail = contact.email || publicContact.email;
-          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email applications invited (source page): yes" : "";
+          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
           const contactBlock = [
             recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
             emailInviteMarker,
@@ -830,7 +837,7 @@ export default {
         const contact = extractContactDetails(pageText, row.source_url);
         const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
         const recipientEmail = contact.email || publicContact.email;
-        const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email applications invited (source page): yes" : "";
+        const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
         const contactBlock = [
           recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
           emailInviteMarker,
