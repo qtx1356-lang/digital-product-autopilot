@@ -61,10 +61,12 @@ function extractContactDetails(content, sourceUrl) {
     .filter(value => /apply|application|submit|contact|hire|form/i.test(value));
   const applicationUrl = [...new Set([...markdownApplyLinks, ...urlApplyLinks])]
     .find(value => value !== sourceUrl) || "";
-  const contactMethod = /\b(drop|post|share|leave)\b.{0,100}\b(portfolio|sample work|work samples)\b.{0,100}\b(comment|comments)\b|\b(comments below|comment below)\b/i.test(text)
+  const commentRequest = /\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
+  const privateMessageRequest = /\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(text);
+  const contactMethod = commentRequest
     ? "Share portfolio or samples in the original post comments"
-    : /\b(send|message|dm|pm)\b.{0,80}\b(dm|pm|private message|inbox)\b/i.test(text)
-      ? "Private message requested by the client"
+    : privateMessageRequest
+      ? "Client says they will contact shortlisted applicants by private message"
       : applicationUrl ? "Application link found on source page" : emails[0] ? "Email address found on source page" : "";
   const locationRestriction = /\b(\w[\w -]{0,30} only|only applicants? from|must be based in|residents? of|citizens? of)\b/i.test(text)
     ? "Possible location eligibility restriction — verify with client before applying"
