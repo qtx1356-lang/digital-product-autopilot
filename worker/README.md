@@ -77,3 +77,10 @@ Subscribe to `payment_link.paid`. The Worker validates `x-razorpay-signature`, d
 - Gmail reply checking classifies a reply as positive, negative, question, or needs_review. This is a triage hint only; it never starts a project or commits to scope, price or deadlines.
 - Project delivery URL and progress notes are stored on the project record.
 - Starting client work still requires the owner's explicit approval and agreed scope, price and deadline.
+
+
+## AI-assisted project deliverables
+
+The Worker binds Cloudflare Workers AI as `env.AI` using the `[ai]` section in `wrangler.toml`. An optional `OPENAI_API_KEY` Worker secret can be used instead; `OPENAI_MODEL` optionally selects the model (default: `gpt-4.1-mini`). The project workspace exposes **Generate work output** for approved tasks. Generated content is saved in the `project_artifacts` D1 table and the task moves to **Review**; it is not sent to the client automatically.
+
+AI inference may incur Cloudflare or provider usage charges. Generation is user-triggered in this version; it is not scheduled. Review every generated artifact and verify facts, links, functionality and client requirements before delivery.
