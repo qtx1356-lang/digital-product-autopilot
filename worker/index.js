@@ -116,15 +116,10 @@ async function discoverProjects(env, skills) {
     candidateCount += candidates.length;
     const extraction = new Map();
     const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
-    const needsContactExtraction = candidates.filter(item => {
-      const raw = String(item.raw_content || "") + " " + String(item.content || "");
-      const hasEmail = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(raw);
-      const hasContactLink = /(?:mailto:|apply|application|submit|contact|hire|form)/i.test(raw);
-      return !hasEmail && !hasContactLink;
-    }).slice(0, 10);
-    // Prioritize pages missing contact information; otherwise the first ten
-    // pages needing full text could crowd all contact checks out of the batch.
-    const extractTargets = [...new Map([...needsContactExtraction, ...needsExtraction].map(item => [item.url, item])).values()].slice(0, 10);
+    // Extract every candidate's original project page during discovery, not just
+    // pages whose short search snippets appear to be missing contact details.
+    // Email addresses and application links are often omitted from search snippets.
+    const extractTargets = candidates;
     if (extractTargets.length) {
       try {
         const extractResponse = await fetch("https://api.tavily.com/extract", {
@@ -182,9 +177,14 @@ async function discoverProjects(env, skills) {
         }
         continue;
       }
+      const hasPublicContactRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
       const notes = "Automatically discovered via Tavily. Skill: " + skill +
         (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
-        " · Review source and confirm client requirements before applying.";
+        " · Contact review completed during discovery — " +
+        (hasPublicContactRoute ? "public contact details extracted from the project page." : "no public email/application route was present on the project page; review source instructions.") +
+        " Review source and confirm client requirements before applying.";
+      contactChecked++;
+      if (hasPublicContactRoute) contactEnriched++;
       try {
         const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
           .bind(title, sourceUrl, enrichedDescription, notes).first();
