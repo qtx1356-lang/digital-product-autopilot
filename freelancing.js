@@ -191,7 +191,7 @@ function opportunityFitScore(opp){
 function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"Possible match":"Low match"}
 function isDemoRecord(record){
  const label=[record.name,record.title,record.client,record.scope,record.description].filter(Boolean).join(" ");
- return /\\b(?:demo|test)\\b/i.test(label);
+ return /\b(?:demo|test)\b/i.test(label);
 }
 function render(){
  db.proposals.forEach(p=>{p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha")});
