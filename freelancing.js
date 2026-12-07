@@ -31,7 +31,8 @@ function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_n
 
 function inferContactDetails(source, existingMethod="", existingEmail="", existingApplicationUrl=""){
  const text=String(source||"");
- const email=[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
+ const sourceEmail=text.match(/Contact email \(found on source page\):\s*([^\s]+)/i)?.[1]||"";
+ const email=sourceEmail||[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
  const appLine=text.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
  const allLinks=[...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));
  const applicationUrl=existingApplicationUrl||appLine?.[1]||allLinks.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v))||"";
@@ -111,6 +112,21 @@ function renderRejectedDiscovery(samples){
     return '<article class="rejection-item"><div><strong>'+esc(title)+'</strong><small>'+esc(item.reason||"Did not pass project-detail quality filter")+'</small></div>'+(safeUrl?'<a href="'+esc(safeUrl)+'" target="_blank" rel="noopener noreferrer">Review source ↗</a>':'<span class="helper">No valid source link</span>')+'</article>';
   }).join("")+'</div>';
 }
+async function autoCreateInvitedProposals(opportunities){
+  const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
+  const eligible=(opportunities||[]).filter(o=>{
+    const text=String(o.description||"");
+    return !existing.has(o.id) && /Email applications invited \(source page\):\s*yes/i.test(text) &&
+      /Contact email \(found on source page\):\s*[^\s]+/i.test(text) && !!o.url;
+  }).slice(0,5);
+  let created=0,sent=0;
+  for(const opportunity of eligible){
+    const before=db.proposals.length;
+    await draftProposal(opportunity);
+    if(db.proposals.length>before){created++;if(db.proposals[0]?.status==="Sent")sent++;}
+  }
+  return {created,sent};
+}
 async function scanWebForProjects(){
   const status=$("discovery-status");
   const setStatus=(message)=>{if(status)status.textContent="Discovery status: "+message;};
@@ -124,7 +140,8 @@ async function scanWebForProjects(){
     const records=await api("/api/opportunities");
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
-    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; contact pages checked "+(result.contactChecked||0)+"; contact routes found "+(result.contactEnriched||0)+"; contact extraction unavailable "+(result.contactReviewFailed||0)+"; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+".";
+    const outreach=await autoCreateInvitedProposals(db.opportunities);
+    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; contact pages checked "+(result.contactChecked||0)+"; contact routes found "+(result.contactEnriched||0)+"; contact extraction unavailable "+(result.contactReviewFailed||0)+"; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+". Automatic proposals created: "+outreach.created+"; sent: "+outreach.sent+".";
     setStatus(message);
     renderRejectedDiscovery(result.rejectedSamples||[]);
     toast(message);
