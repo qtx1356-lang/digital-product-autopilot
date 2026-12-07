@@ -249,23 +249,6 @@ async function generateProjectTaskArtifact(env, taskId) {
   await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
   return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
 }
-async function runProjectExecutionAutopilot(env) {
-  if (!env.DB || (!env.OPENAI_API_KEY && !env.AI)) return;
-  await ensureProjectExecutionTables(env);
-  const projects = await env.DB.prepare("SELECT id, name FROM projects WHERE status IN ('Client approved','In progress','Review') ORDER BY CASE WHEN due_date IS NULL OR due_date='' THEN 1 ELSE 0 END, date(due_date) ASC LIMIT 3").all();
-  let generated = 0, failed = 0;
-  for (const project of (projects.results || [])) {
-    const task = await env.DB.prepare("SELECT id FROM project_tasks WHERE project_id=? AND status IN ('Planned','In progress') ORDER BY sort_order ASC LIMIT 1").bind(project.id).first();
-    if (!task) continue;
-    try { await generateProjectTaskArtifact(env, task.id); generated++; }
-    catch (error) {
-      failed++;
-      await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_execution_error', 'project', ?, ?, ?)").bind(project.id, "Automatic project task generation failed", JSON.stringify({ taskId: task.id, error: String(error?.message || error).slice(0, 240) })).run();
-    }
-  }
-  if (generated || failed) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_execution_run', 'workspace', 'owner', ?, ?)").bind("Scheduled project production checked approved projects", JSON.stringify({ projectsChecked: (projects.results || []).length, artifactsGenerated: generated, failures: failed })).run();
-}
-
 async function runScheduledAutopilot(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureAutomationTables(env);
@@ -645,8 +628,7 @@ function cleanRecord(input, fields) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    if (controller.cron === "30 */6 * * *") ctx.waitUntil(runProjectExecutionAutopilot(env));
-    else ctx.waitUntil(runScheduledAutopilot(env));
+    ctx.waitUntil(runScheduledAutopilot(env));
   },
   async fetch(request, env) {
     const url = new URL(request.url);
