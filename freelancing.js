@@ -408,7 +408,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
   if(a==="razorpay-link"){
    const p=db.payments.find(x=>x.id===key);if(!p||!cloudMode){toast("Sign in to the cloud workspace first.");return;}
    const original=b.textContent;b.textContent="Creating link…";
-   try{const result=await api("/api/payments/"+encodeURIComponent(p.id)+"/razorpay-link",{method:"POST",body:"{}"});p.paymentLinkId=result.id;p.paymentLinkUrl=result.short_url;save();await refreshActivity();window.open(result.short_url,"_blank","noopener");toast("Razorpay payment link is ready.");}
+   try{const result=await api("/api/payments/"+encodeURIComponent(p.id)+"/razorpay-link",{method:"POST",body:"{}"});p.paymentLinkId=result.id;p.paymentLinkUrl=result.short_url;save();await refreshActivity();toast("Razorpay payment link is ready. Use Open payment link in the payment record.");}
    catch(error){toast(error.message);}finally{b.textContent=original;}
   }
   if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
