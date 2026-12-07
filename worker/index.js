@@ -584,7 +584,7 @@ export default {
         if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
         const headers = { authorization: "Bearer " + tokenData.access_token };
         const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject FROM proposals WHERE status='Sent' AND gmail_message_id IS NOT NULL ORDER BY sent_at DESC LIMIT 50").all();
-        let checked = 0, repliesFound = 0;
+        let checked = 0, repliesFound = 0, bouncesFound = 0;
         const results = [];
         for (const proposal of proposals.results || []) {
           checked++;
@@ -598,7 +598,28 @@ export default {
           const messages = thread.messages || [];
           const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
           if (sentIndex < 0) continue;
-          const inbound = messages.slice(sentIndex + 1).filter(message => {
+          const laterMessages = messages.slice(sentIndex + 1);
+          const bounceMessage = laterMessages.find(message => {
+            const messageHeaders = message.payload?.headers || [];
+            const fromHeader = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const subjectHeader = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "";
+            const sender = fromHeader.toLowerCase();
+            const subject = subjectHeader.toLowerCase();
+            return (/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(sender) &&
+              /(delivery status notification|undeliver|delivery failure|address not found|mail delivery failed)/i.test(subject + " " + String(message.snippet || "")));
+          });
+          if (bounceMessage) {
+            const bounceHeaders = bounceMessage.payload?.headers || [];
+            const bounceSubject = bounceHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
+            const bounceSnippet = String(bounceMessage.snippet || "The recipient mail server reported a delivery failure.").slice(0, 500);
+            const checkedAt = new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
+            await env.DB.prepare("UPDATE proposals SET status = 'Failed', delivery_status = 'bounced', delivery_error = ?, delivery_checked_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+              .bind(bounceSnippet, checkedAt, proposal.id).run();
+            results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", type: "bounce", subject: bounceSubject, snippet: bounceSnippet, receivedAt: checkedAt });
+            bouncesFound++;
+            continue;
+          }
+          const inbound = laterMessages.filter(message => {
             const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
             const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
             const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
@@ -616,7 +637,7 @@ export default {
           repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate });
         }
-        return withCors(json({ checked, repliesFound, replies: results }), origin, allowedOrigins);
+        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
       }
