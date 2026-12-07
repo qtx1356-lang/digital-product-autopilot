@@ -873,6 +873,7 @@ export default {
         const result = await env.DB.prepare(
           `INSERT INTO ${config.table} (${keys.join(", ")}) VALUES (${placeholders}) RETURNING *`
         ).bind(...keys.map(key => record[key])).first();
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("record_created", resource, result.id, resource + " record created", JSON.stringify({ fields: keys })).run();
         return withCors(json(result, 201), origin, allowedOrigins);
       }
 
@@ -885,12 +886,14 @@ export default {
           `UPDATE ${config.table} SET ${assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *`
         ).bind(...keys.map(key => record[key]), id).first();
         if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("record_updated", resource, id, resource + " record updated", JSON.stringify({ fields: keys })).run();
         return withCors(json(result), origin, allowedOrigins);
       }
 
       if (request.method === "DELETE" && id) {
         const result = await env.DB.prepare(`DELETE FROM ${config.table} WHERE id = ? RETURNING id`).bind(id).first();
         if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary) VALUES (?, ?, ?, ?)").bind("record_deleted", resource, id, resource + " record deleted").run();
         return withCors(json({ deleted: true, id: result.id }), origin, allowedOrigins);
       }
 
