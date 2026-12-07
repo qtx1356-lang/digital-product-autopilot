@@ -541,6 +541,54 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/opportunities/contact-refresh-batch" && request.method === "POST") {
+      try {
+        if (!env.TAVILY_API_KEY) return withCors(json({ error: "Contact discovery is not configured." }, 503), origin, allowedOrigins);
+        const body = await request.json().catch(() => ({}));
+        const offset = Math.max(0, Math.min(200, Number(body?.offset) || 0));
+        const batchSize = 5;
+        const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM opportunities WHERE source_url IS NOT NULL AND source_url != ''").first();
+        const total = Number(totalRow?.total || 0);
+        const rowsResult = await env.DB.prepare("SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY created_at ASC LIMIT ? OFFSET ?").bind(batchSize, offset).all();
+        const rows = Array.isArray(rowsResult.results) ? rowsResult.results : [];
+        if (!rows.length) return withCors(json({ checked: 0, found: 0, total, nextOffset: offset, done: true, results: [] }), origin, allowedOrigins);
+        const response = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+        });
+        if (!response.ok) return withCors(json({ error: "Contact refresh service returned " + response.status + "." }, 502), origin, allowedOrigins);
+        const payload = await response.json();
+        const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+        const results = [];
+        let found = 0;
+        for (const row of rows) {
+          const pageText = pageMap.get(row.source_url);
+          if (!pageText) { results.push({ id: row.id, found: false, error: "Source page was not readable." }); continue; }
+          const contact = extractContactDetails([String(row.description || ""), pageText].join("\\n\\n"), row.source_url);
+          const contactBlock = [
+            contact.email ? "Contact email (found on source page): " + contact.email : "",
+            contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+            contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+            contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+          ].filter(Boolean).join("\\n");
+          let description = String(row.description || "").replace(/\\n\\nContact email \\(found on source page\\):[^\\n]*(?:\\n[^\\n]*)*/g, "");
+          if (contactBlock) description = (description.slice(0, 10000) + "\\n\\n" + contactBlock).slice(0, 12000);
+          const oldNotes = String(row.notes || "").replace(/\\n?Contact review completed[^\\n]*/g, "");
+          const note = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+          const notes = [oldNotes, note].filter(Boolean).join("\\n").slice(0, 4000);
+          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
+          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
+          if (hasRoute) found++;
+          results.push({ id: row.id, description, notes, email: contact.email, applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: hasRoute });
+        }
+        const nextOffset = offset + rows.length;
+        return withCors(json({ checked: rows.length, found, total, nextOffset, done: nextOffset >= total, results }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Bulk contact refresh failed.").slice(0, 220) }, 502), origin, allowedOrigins);
+      }
+    }
+
     const contactReviewMatch = url.pathname.match(/^\/api\/opportunities\/([A-Za-z0-9_-]+)\/contact-review$/);
     if (contactReviewMatch && request.method === "POST") {
       try {
