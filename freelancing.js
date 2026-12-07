@@ -197,7 +197,7 @@ function render(){
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
- $("opportunities-list").innerHTML=ops.map(o=>card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status)).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
+ $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
  $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+(p.status!=="Sent"?action("Auto-send if eligible","auto-send",p.id):""),p.status+(p.sentAt?" · "+date(p.sentAt):""))).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
  $("projects-list").innerHTML=db.projects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=db.projects.length?"none":"block";
@@ -280,7 +280,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
   if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
   if(!confirm("Recheck every saved opportunity that has an original source URL? This may take several minutes and use your web-extraction quota."))return;
   const original=b.textContent;b.disabled=true;b.textContent="Refreshing…";
-  let offset=0,checked=0,found=0,done=false;
+  let offset=0,checked=0,found=0,sentNow=0,sendBlocked=0,done=false;
   try{
    while(!done){
     const batch=await api("/api/opportunities/contact-refresh-batch",{method:"POST",body:JSON.stringify({offset})});
@@ -293,9 +293,10 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
     hydrateProposalContacts();
     for(const proposal of db.proposals.filter(item=>item.status!=="Sent" && item.clientEmail)){
       await patchRecord("proposals",proposal,{clientEmail:proposal.clientEmail,applicationUrl:proposal.applicationUrl,contactMethod:proposal.contactMethod});
-      await autoSendProposal(proposal);
+      const sent=await autoSendProposal(proposal);if(sent)sentNow++;else sendBlocked++;
     }
-    toast("Contact refresh complete: "+checked+" checked; "+found+" had a public contact route. Eligible proposals were sent automatically.");
+    render();
+    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+sentNow+" emails sent; "+sendBlocked+" proposals not sent (eligibility or verification check).");
   }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
   finally{b.textContent=original;b.disabled=false;}
  }
