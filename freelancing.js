@@ -211,7 +211,7 @@ Price: [Confirm with client before accepting]
 Could you confirm the expected quantity, deadline and any reference examples?
 
 Best regards
-[Your name]`,status:"Draft — not sent",createdAt:new Date().toISOString()};
+Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
  if(cloudMode){
    const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});
    db.proposals.unshift({...record,...fromCloud("proposals",saved),applicationUrl:record.applicationUrl,contactMethod:record.contactMethod});
@@ -225,10 +225,11 @@ Best regards
  }
 }
 function openSendProposal(p){
+ p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
  if(!cloudMode){toast("Sign in to the cloud workspace before sending.");return;}
  const recipient=String(p.clientEmail||"");
  const subject=String(p.title||"Proposal for your project");
- const body=String(p.body||"");
+ const body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
  $("modal-body").innerHTML=`<div class="eyebrow">EMAIL APPROVAL</div><h2 id="modal-title">Review proposal email</h2><p class="helper">Check the recipient, subject and complete message. Nothing is sent until you press the final send button and confirm.</p><form id="send-proposal-form" class="entry-form"><label>Recipient email *<input id="send-to" type="email" required maxlength="254" value="${esc(recipient)}" placeholder="client@example.com"></label><label>Subject *<input id="send-subject" required maxlength="240" value="${esc(subject)}"></label><label>Email message *<textarea id="send-body" rows="12" required maxlength="20000">${esc(body)}</textarea></label><div class="notice">This will send one email from your connected Gmail account. Make sure the client address and all placeholders (portfolio link, price, timeline, and your name) are correct.</div><div class="form-actions"><button type="button" class="secondary-btn" id="cancel-send">Cancel</button><button type="submit" class="primary-btn" id="confirm-send">Send email now</button></div></form>`;
  $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
  $("cancel-send").onclick=closeModal;
