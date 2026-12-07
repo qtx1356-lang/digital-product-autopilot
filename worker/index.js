@@ -2,8 +2,8 @@ const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
   clients: { table: "clients", fields: ["name","email","website","notes"] },
-  projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope"] },
-  payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id"] }
+  projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope","deliverable_url","progress_notes"] },
+  payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id","invoice_number","invoice_url","payment_link_url"] }
 };
 
 const SESSION_TTL_SECONDS = 30 * 60;
@@ -503,6 +503,70 @@ export default {
       return withCors(json({ loggedOut: true }), origin, allowedOrigins);
     }
 
+
+
+    if (url.pathname === "/api/activity" && request.method === "GET") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      const rows = await env.DB.prepare("SELECT id, event_type, entity_type, entity_id, summary, details, created_at FROM activity_log ORDER BY created_at DESC LIMIT 100").all();
+      return withCors(json(rows.results || []), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/razorpay/webhook" && request.method === "POST") {
+      try {
+        if (!env.RAZORPAY_WEBHOOK_SECRET) return withCors(json({ error: "Webhook secret is not configured." }, 503), origin, allowedOrigins);
+        const raw = await request.text();
+        const signature = request.headers.get("x-razorpay-signature") || "";
+        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw));
+        const expected = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+        if (signature.length !== expected.length) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
+        let mismatch = 0;
+        for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+        if (mismatch) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
+        const event = JSON.parse(raw);
+        const eventId = request.headers.get("x-razorpay-event-id") || "";
+        if (!eventId) return withCors(json({ error: "Missing webhook event ID." }, 400), origin, allowedOrigins);
+        const prior = await env.DB.prepare("SELECT event_id FROM razorpay_webhook_events WHERE event_id = ?").bind(eventId).first();
+        if (prior) return withCors(json({ received: true, duplicate: true }), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO razorpay_webhook_events (event_id, event_type) VALUES (?, ?)").bind(eventId, String(event.event || "unknown")).run();
+        if (event.event === "payment_link.paid") {
+          const linkId = event.payload?.payment_link?.entity?.id;
+          if (linkId) {
+            const p = await env.DB.prepare("UPDATE payments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE razorpay_payment_link_id = ? RETURNING id, client_name, amount").bind("Paid", linkId).first();
+            if (p) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("payment_received", "payment", p.id, "Razorpay payment received", JSON.stringify({ client: p.client_name, amount: p.amount, eventId })).run();
+          }
+        }
+        return withCors(json({ received: true }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Webhook processing failed.").slice(0, 200) }, 400), origin, allowedOrigins);
+      }
+    }
+
+    const razorpayLinkMatch = url.pathname.match(/^\/api\/payments\/([A-Za-z0-9_-]+)\/razorpay-link$/);
+    if (razorpayLinkMatch && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return withCors(json({ error: "Razorpay API credentials are not configured in Worker secrets." }, 503), origin, allowedOrigins);
+      try {
+        const payment = await env.DB.prepare("SELECT * FROM payments WHERE id = ? LIMIT 1").bind(razorpayLinkMatch[1]).first();
+        if (!payment) return withCors(json({ error: "Payment record not found." }, 404), origin, allowedOrigins);
+        if (payment.razorpay_payment_link_id && payment.payment_link_url) return withCors(json({ id: payment.razorpay_payment_link_id, short_url: payment.payment_link_url, reused: true }), origin, allowedOrigins);
+        if (!(Number(payment.amount) > 0)) return withCors(json({ error: "Enter a payment amount greater than zero." }, 400), origin, allowedOrigins);
+        const response = await fetch("https://api.razorpay.com/v1/payment_links", {
+          method: "POST",
+          headers: { authorization: "Basic " + btoa(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET), "content-type": "application/json" },
+          body: JSON.stringify({ amount: Math.round(Number(payment.amount) * 100), currency: "INR", description: String(payment.project_id || payment.client_name || "FreelancePilot payment").slice(0, 255), reference_id: String(payment.id).slice(0, 40), reminder_enable: true, notes: { freelancepilot_payment_id: payment.id } })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.id || !data.short_url) return withCors(json({ error: String(data.error?.description || "Razorpay could not create the payment link.").slice(0, 220) }, 502), origin, allowedOrigins);
+        await env.DB.prepare("UPDATE payments SET razorpay_payment_link_id = ?, payment_link_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(data.id, data.short_url, payment.id).run();
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("payment_link_created", "payment", payment.id, "Razorpay payment link created", JSON.stringify({ linkId: data.id })).run();
+        return withCors(json({ id: data.id, short_url: data.short_url, reused: false }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not create Razorpay payment link.").slice(0, 220) }, 502), origin, allowedOrigins);
+      }
+    }
 
     const sendProposalMatch = url.pathname.match(/^\/api\/proposals\/([A-Za-z0-9_-]+)\/send$/);
     if (sendProposalMatch && request.method === "POST") {
