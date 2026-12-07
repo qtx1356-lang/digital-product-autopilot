@@ -247,7 +247,7 @@ async function discoverProjects(env, skills) {
   // Also revisit previously saved public project pages that have not had a contact check.
   try {
     const pending = await env.DB.prepare(
-      "SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND (notes IS NULL OR notes NOT LIKE '%Contact review completed%') ORDER BY created_at DESC LIMIT 10"
+      "SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (notes IS NULL OR notes NOT LIKE '%Contact review completed%' OR updated_at <= datetime('now', '-7 days')) ORDER BY CASE WHEN notes IS NULL OR notes NOT LIKE '%Contact review completed%' THEN 0 ELSE 1 END, updated_at ASC LIMIT 5"
     ).all();
     const rows = Array.isArray(pending.results) ? pending.results : [];
     if (rows.length) {
@@ -282,7 +282,7 @@ async function discoverProjects(env, skills) {
             : "Contact review completed — no public email or application route found; review original source instructions.";
           const oldNotes = String(row.notes || "");
           const notes = oldNotes.includes("Contact review completed") ? oldNotes : (oldNotes ? oldNotes + "\n" : "") + noteMarker;
-          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?")
+          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(description, notes, row.id).run();
           if (hasRoute) contactEnriched++;
         }
