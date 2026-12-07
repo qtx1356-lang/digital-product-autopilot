@@ -18,5 +18,6 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 
+# Background autopilot schedule
 [triggers]
 crons = ["0 */12 * * *"]
