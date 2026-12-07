@@ -513,6 +513,15 @@ export default {
           if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
             return withCors(json({ error: "Not sent automatically: the original project page does not verify that this email is an invited application address." }, 409), origin, allowedOrigins);
           }
+          let sourceHost = "";
+          try { sourceHost = new URL(opportunity.source_url).hostname.toLowerCase(); } catch {}
+          if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(sourceHost)) {
+            return withCors(json({ error: "This listing belongs to a marketplace or job platform. Use its official application or messaging process instead of off-platform email." }, 409), origin, allowedOrigins);
+          }
+          const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM proposals WHERE sent_at IS NOT NULL").first();
+          if (Number(sendCounts?.sent_day || 0) >= 5 || Number(sendCounts?.sent_hour || 0) >= 2) {
+            return withCors(json({ error: "Automatic sending limit reached. FreelancePilot limits outreach to 5 emails per 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
+          }
         }
         const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
         const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
