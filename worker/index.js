@@ -583,7 +583,7 @@ export default {
         const tokenData = await tokenResponse.json();
         if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
         const headers = { authorization: "Bearer " + tokenData.access_token };
-        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject FROM proposals WHERE status='Sent' AND gmail_message_id IS NOT NULL ORDER BY sent_at DESC LIMIT 50").all();
+        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
         let checked = 0, repliesFound = 0, bouncesFound = 0;
         const results = [];
         for (const proposal of proposals.results || []) {
