@@ -155,6 +155,59 @@ async function ensureAutomationTables(env) {
   await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
 }
 
+async function ensureProjectExecutionTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
+}
+
+function buildProjectTaskPlan(project) {
+  const scope = String(project.scope || "").slice(0, 10000);
+  const text = (String(project.name || "") + " " + scope).toLowerCase();
+  const tasks = [
+    ["Confirm requirements and acceptance criteria", "planning", "Break the agreed scope into measurable deliverables and confirm any missing inputs.", "Every deliverable, dependency and acceptance condition is recorded.", 1],
+    ["Prepare project workspace and assets", "setup", "Create an isolated work area for this client and organise supplied files, references and access details.", "Project materials are organised separately and access is limited to this project.", 2]
+  ];
+  if (/wordpress|website|web site|webpage|landing page|site/.test(text)) {
+    tasks.push(["Implement website structure and content", "development", "Build the agreed pages, navigation, layout and content using the approved brief.", "All agreed pages and sections are present and match the approved scope.", 2]);
+    tasks.push(["Test website functionality and responsiveness", "quality", "Check navigation, forms, links, mobile layout, desktop layout and supported browsers.", "No critical broken links, unusable forms or layout defects remain.", 1]);
+  }
+  if (/seo|search engine|keyword/.test(text)) {
+    tasks.push(["Complete SEO research and implementation", "production", "Review target keywords, page intent, metadata, content and technical SEO requirements.", "Target pages and keyword recommendations are documented and changes are validated.", 2]);
+    tasks.push(["Validate SEO deliverables", "quality", "Check titles, descriptions, headings, indexability signals, internal links and reporting.", "SEO checklist and before/after findings are recorded.", 1]);
+  }
+  if (/app|application|mobile app|software|dashboard|api/.test(text)) {
+    tasks.push(["Implement agreed application features", "development", "Build the approved features in a project-isolated environment.", "Each agreed feature works against its acceptance criteria.", 2]);
+    tasks.push(["Run application and integration tests", "quality", "Test core flows, validation, error handling, permissions and integrations.", "Critical flows pass and failures are documented or fixed.", 1]);
+  }
+  if (/social media|instagram|facebook|content calendar|reels|post/.test(text)) {
+    tasks.push(["Create social media content and assets", "production", "Prepare the agreed content, captions, designs and publishing schedule.", "Assets follow the approved brand, format, quantity and schedule.", 2]);
+    tasks.push(["Review content formats and links", "quality", "Check spelling, dimensions, platform requirements, links and brand consistency.", "All assets pass the agreed content and format checklist.", 1]);
+  }
+  if (/video|editing|youtube|thumbnail/.test(text)) {
+    tasks.push(["Produce video and visual deliverables", "production", "Create the agreed edits, graphics, thumbnails and export files.", "Exports match the requested duration, resolution, format and creative brief.", 2]);
+    tasks.push(["Review playback and export quality", "quality", "Check playback, audio, transitions, text, thumbnail legibility and final exports.", "Files open correctly and pass the visual/audio review.", 1]);
+  }
+  if (/article|writing|blog|copywriting|content/.test(text)) {
+    tasks.push(["Draft written content", "production", "Prepare the agreed copy using the client's topic, audience, tone and structure.", "Draft meets the agreed length, structure, tone and topic requirements.", 2]);
+    tasks.push(["Proofread and verify content", "quality", "Check grammar, factual claims, originality risks, links and formatting.", "Final copy is proofread and sources or claims needing client confirmation are flagged.", 1]);
+  }
+  if (/excel|spreadsheet|data entry|csv|data cleaning/.test(text)) {
+    tasks.push(["Process and organise project data", "production", "Prepare the agreed spreadsheet, data entry, cleanup or reporting output.", "Required rows, columns, formats and calculations are completed.", 2]);
+    tasks.push(["Validate data and spreadsheet outputs", "quality", "Check duplicates, missing values, formulas, totals and file readability.", "Validation checks pass and exceptions are documented.", 1]);
+  }
+  tasks.push(
+    ["Internal quality review and revisions", "quality", "Review every deliverable against the agreed scope and correct defects before client review.", "All required checks pass; unresolved issues are clearly recorded.", 1],
+    ["Prepare client review package", "review", "Package preview files, change notes and any questions requiring client input.", "Client receives a clear review package and outstanding decisions are identified.", 2],
+    ["Final delivery and handover", "delivery", "Prepare final files, access instructions and a concise handover after acceptance.", "Final deliverables and handover details are recorded against this project.", 1]
+  );
+  const unique = [];
+  const seen = new Set();
+  for (const task of tasks) { const key = task[0].toLowerCase(); if (!seen.has(key)) { seen.add(key); unique.push(task); } }
+  return unique.map((t, i) => ({ title:t[0], task_type:t[1], description:t[2], acceptance_criteria:t[3], priority:t[4], sort_order:i+1 }));
+}
+
 async function runScheduledAutopilot(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureAutomationTables(env);
@@ -870,6 +923,54 @@ export default {
       const enabled = body.enabled === false ? 0 : 1;
       await env.DB.prepare("INSERT INTO automation_settings (id, skills_json, enabled, updated_at) VALUES ('owner', ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET skills_json=excluded.skills_json, enabled=excluded.enabled, updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify(skills), enabled).run();
       return withCors(json({ saved: true, enabled: Boolean(enabled), skills }), origin, allowedOrigins);
+    }
+
+    const projectPlanMatch = url.pathname.match(/^\\/api\\/projects\\/([A-Za-z0-9_-]+)\\/plan$/);
+    if (projectPlanMatch && request.method === "POST") {
+      try {
+        await ensureProjectExecutionTables(env);
+        const project = await env.DB.prepare("SELECT id, name, scope, status FROM projects WHERE id = ? LIMIT 1").bind(projectPlanMatch[1]).first();
+        if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
+        if (!["Client approved", "In progress", "Review"].includes(String(project.status || ""))) return withCors(json({ error: "Only an approved or active client project can receive an execution plan." }, 409), origin, allowedOrigins);
+        await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id, project_id, status) VALUES (?, ?, 'planning')").bind(crypto.randomUUID(), project.id).run();
+        const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id = ?").bind(project.id).first();
+        let created = 0;
+        if (!Number(existing?.total || 0)) {
+          for (const task of buildProjectTaskPlan(project)) {
+            await env.DB.prepare("INSERT INTO project_tasks (id, project_id, title, description, task_type, acceptance_criteria, priority, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), project.id, task.title, task.description, task.task_type, task.acceptance_criteria, task.priority, task.sort_order).run();
+            created++;
+          }
+          await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_plan_created', 'project', ?, ?, ?)")
+            .bind(project.id, "Project execution plan created", JSON.stringify({ taskCount: created, isolatedWorkspace: true })).run();
+        }
+        const rows = await env.DB.prepare("SELECT * FROM project_tasks WHERE project_id = ? ORDER BY sort_order ASC").bind(project.id).all();
+        const workspace = await env.DB.prepare("SELECT * FROM project_workspaces WHERE project_id = ?").bind(project.id).first();
+        return withCors(json({ projectId: project.id, workspace, tasks: rows.results || [], created }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not create project plan.").slice(0, 240) }, 500), origin, allowedOrigins);
+      }
+    }
+    const projectTasksMatch = url.pathname.match(/^\\/api\\/projects\\/([A-Za-z0-9_-]+)\\/tasks$/);
+    if (projectTasksMatch && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const project = await env.DB.prepare("SELECT id FROM projects WHERE id = ? LIMIT 1").bind(projectTasksMatch[1]).first();
+      if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
+      const rows = await env.DB.prepare("SELECT * FROM project_tasks WHERE project_id = ? ORDER BY sort_order ASC").bind(project.id).all();
+      return withCors(json({ tasks: rows.results || [] }), origin, allowedOrigins);
+    }
+    const projectTaskMatch = url.pathname.match(/^\\/api\\/project-tasks\\/([A-Za-z0-9_-]+)$/);
+    if (projectTaskMatch && request.method === "PATCH") {
+      await ensureProjectExecutionTables(env);
+      const body = await request.json().catch(() => ({}));
+      const allowed = ["Planned", "In progress", "Blocked", "Review", "Completed"];
+      const status = String(body.status || "");
+      if (!allowed.includes(status)) return withCors(json({ error: "Invalid task status." }, 400), origin, allowedOrigins);
+      const task = await env.DB.prepare("UPDATE project_tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *").bind(status, projectTaskMatch[1]).first();
+      if (!task) return withCors(json({ error: "Task not found." }, 404), origin, allowedOrigins);
+      await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_task_updated', 'project_task', ?, ?, ?)")
+        .bind(task.id, "Project task status changed", JSON.stringify({ projectId: task.project_id, status })).run();
+      return withCors(json(task), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/discovery/run" && request.method === "POST") {
