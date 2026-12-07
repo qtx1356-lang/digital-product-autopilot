@@ -299,7 +299,7 @@ async function discoverProjects(env, skills) {
 const encoder = new TextEncoder();
 
 const GOOGLE_REDIRECT_URI = "https://freelancepilot-api.qtx1356.workers.dev/oauth/google/callback";
-const APP_RETURN_URL = "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev/freelancing.html";
+const APP_RETURN_URL = "https://freelancepilot-api.qtx1356.workers.dev/freelancing.html";
 function randomState() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return base64urlEncode(bytes);
@@ -342,7 +342,8 @@ function redirectToApp(result) {
 const DEFAULT_ALLOWED_ORIGINS = [
   "https://digital-product-autopilot.pages.dev",
   "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
-  "https://cc5d1e5f.digital-product-autopilot.pages.dev"
+  "https://cc5d1e5f.digital-product-autopilot.pages.dev",
+  "https://freelancepilot-api.qtx1356.workers.dev"
 ];
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -851,7 +852,10 @@ export default {
     }
 
     const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
-    if (!match) return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
+    if (!match) {
+      if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
+      return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
+    }
     const [, resource, id] = match;
     const config = RESOURCE_CONFIG[resource];
 
