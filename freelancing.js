@@ -53,7 +53,7 @@ async function refreshGmailStatus(){
  if(!cloudMode)return;
  try{
   const status=await api("/api/gmail/status");
-  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Sending still requires your approval for each proposal.":"Gmail is not connected yet.";
+  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Automatic sending is enabled for verified listings that invite email proposals.":"Gmail is not connected yet.";
   $("gmail-connect").hidden=!!status.connected;
   $("gmail-disconnect").hidden=!status.connected;
  }catch(error){$("gmail-status").textContent=error.message;}
@@ -178,7 +178,7 @@ function render(){
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
  $("opportunities-list").innerHTML=ops.map(o=>card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status)).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
- $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+(p.status!=="Sent"?action("Review & send","send-proposal",p.id):""),p.status+(p.sentAt?" · "+date(p.sentAt):""))).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
+ $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+(p.status!=="Sent"?action("Auto-send if eligible","auto-send",p.id):""),p.status+(p.sentAt?" · "+date(p.sentAt):""))).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
  $("projects-list").innerHTML=db.projects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=db.projects.length?"none":"block";
  $("payments-list").innerHTML=db.payments.map(p=>card(p.name,(p.client||"")+" · "+money(p.amount),date(p.due),action("Toggle paid / pending","payment-toggle",p.id),p.status)).join("");$("payments-empty").style.display=db.payments.length?"none":"block";
@@ -205,11 +205,9 @@ My proposed approach:
 3. Complete the work and share a review version for your feedback.
 4. Make the agreed revisions and deliver the final files.
 
-Relevant portfolio/sample: [Add your relevant work link]
-Estimated timeline: [Confirm after scope review]
-Price: [Confirm with client before accepting]
+I can share relevant samples if helpful. I would be happy to confirm a fair quote and delivery schedule after reviewing the full requirements.
 
-Could you confirm the expected quantity, deadline and any reference examples?
+Could you share the expected deliverables, deadline and any reference examples?
 
 Best regards
 Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
@@ -221,9 +219,21 @@ Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
    toast("Proposal draft saved. Nothing was sent.");
    try{await patchRecord("opportunities",opp,{status:"Proposal drafted"});}
    catch(error){console.warn("Proposal saved, but opportunity status could not be updated:",error);toast("Draft saved. Opportunity status update failed; you can still view the proposal.");}
+    const savedProposal=db.proposals.find(p=>p.id===record.id);
+    if(contactEmail) await autoSendProposal(savedProposal);
  }else{
    db.proposals.unshift(record);opp.status="Proposal drafted";save();go("proposals");toast("Proposal draft created. Nothing was sent.");
  }
+}
+async function autoSendProposal(p){
+  if(!cloudMode || !p?.id || p.status==="Sent" || !p.clientEmail) return false;
+  try{
+    const result=await api("/api/proposals/"+encodeURIComponent(p.id)+"/send",{method:"POST",body:JSON.stringify({mode:"automatic"})});
+    p.clientEmail=result.to;p.status="Sent";p.sentAt=result.sentAt;save();toast("Proposal automatically sent to "+result.to+".");return true;
+  }catch(error){
+    if(/does not verify|not sent automatically/i.test(String(error.message||""))) return false;
+    toast("Proposal saved but automatic email was not sent: "+error.message);return false;
+  }
 }
 function openSendProposal(p){
  p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
@@ -287,6 +297,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
    }}if(a==="delete-opportunity"||a==="delete-client"){const kind=a==="delete-opportunity"?"opportunities":"clients",x=db[kind].find(v=>v.id===key);if(x&&confirm("Delete this record?"))await deleteRecord(kind,x)}
  if(a==="status"){const o=db.opportunities.find(x=>x.id===key);if(o){const opts=["New","Shortlisted","Proposal drafted","Won","Closed"];await patchRecord("opportunities",o,{status:opts[(opts.indexOf(o.status)+1)%opts.length]})}}
  if(a==="send-proposal"){const p=db.proposals.find(x=>x.id===key);if(p)openSendProposal(p)}
+  if(a==="auto-send"){const p=db.proposals.find(x=>x.id===key);if(p){const sent=await autoSendProposal(p);if(!sent)toast("Not sent: the original listing must publish this email and invite proposals by email.");}}
  if(a==="view-proposal"){const p=db.proposals.find(x=>x.id===key);if(p){const relatedOpp=db.opportunities.find(o=>o.id===p.opportunityId);const contactText=[relatedOpp?.description,relatedOpp?.notes].filter(Boolean).join("\n");const methodLine=contactText.match(/Contact method \(from source page\):\s*([^\n]+)/i);const eligibilityLine=contactText.match(/Eligibility review:\s*([^\n]+)/i);const plainCommentRequest=/\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(contactText);const plainPrivateRequest=/\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(contactText);const inferred=inferContactDetails(contactText,p.contactMethod,p.clientEmail,p.applicationUrl);const eligibilityNote=eligibilityLine?.[1]||inferred.eligibilityNote;const contactMethod=methodLine?.[1]||inferred.contactMethod;const outreachDraft=/comments?/.test(contactMethod.toLowerCase())?`Hello! I'm interested in helping with your project. I can share my portfolio and relevant sample work for your review: [Insert portfolio link]. I'd be happy to discuss the project scope, timeline and a budget-friendly rate. Thank you!`:/private message|\bpm\b|\bdm\b/i.test(contactMethod.toLowerCase())?`Hello! I saw your project listing and would be interested in discussing how I can help. I can share my portfolio and relevant sample work here: [Insert portfolio link]. Could you please share the project scope, expected timeline and budget range? Thank you!`:"";const applyLink=p.applicationUrl||[...contactText.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,"")).find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==relatedOpp?.url)||"";$("modal-body").innerHTML=`<div class="eyebrow">PROPOSAL DRAFT</div><h2 id="modal-title">${esc(p.title)}</h2><p class="helper">Status: ${esc(p.status)}. This draft has not been emailed.</p><div class="notice"><strong>Contact method:</strong> ${esc(contactMethod||"Not found in saved listing — open the original source and check its instructions")}<br><strong>Email:</strong> ${p.clientEmail?esc(p.clientEmail):"Not found in saved project details"}<br>${eligibilityNote?`<strong>Eligibility review:</strong> ${esc(eligibilityNote)}<br>`:""}<strong>Contact destination:</strong> ${p.clientEmail?esc(p.clientEmail):"No email address was found in the extracted project details."}<br><strong>Application page:</strong> ${applyLink?`<a href="${esc(applyLink)}" target="_blank" rel="noopener noreferrer">Open application page</a>`:relatedOpp?.url?`<a href="${esc(relatedOpp.url)}" target="_blank" rel="noopener noreferrer">Open original listing and check application instructions</a>`:"No application link was extracted; review the source listing."}</div>${outreachDraft?`<h3>Contact message draft</h3><p class="helper">Use this message only if it matches the client's instructions. Add your real portfolio link before posting or messaging.</p><pre class="proposal-text" id="outreach-draft">${esc(outreachDraft)}</pre>`:""}<h3>Project proposal</h3><pre class="proposal-text">${esc(p.body)}</pre><div class="form-actions">${outreachDraft?`<button class="secondary-btn" id="copy-outreach">Copy contact message</button>`:""}<button class="secondary-btn" id="copy-proposal">Copy proposal</button><button class="primary-btn" id="close-proposal">Close</button></div>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("close-proposal").onclick=closeModal;if(outreachDraft)$("copy-outreach").onclick=()=>navigator.clipboard?.writeText(outreachDraft).then(()=>toast("Copied contact message. Nothing was sent."),()=>toast("Copy unavailable in this browser."));$("copy-proposal").onclick=()=>navigator.clipboard?.writeText(p.body).then(()=>toast("Copied proposal text."),()=>toast("Copy unavailable in this browser."))}}
  if(a==="project-status"){const p=db.projects.find(x=>x.id===key);if(p){const s=["Not started","In progress","Review","Delivered","Completed"];await patchRecord("projects",p,{status:s[(s.indexOf(p.status)+1)%s.length]})}}
  if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
