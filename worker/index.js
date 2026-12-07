@@ -54,7 +54,7 @@ function emailApplicationsInvited(content, email) {
   if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
   const index = text.toLowerCase().indexOf(address.toLowerCase());
   const context = text.slice(Math.max(0, index - 700), Math.min(text.length, index + address.length + 700));
-  return /(?:apply\s+(?:by|via|through)\s+(?:e-?mail)|(?:send|submit|email)\s+(?:your\s+)?(?:proposal|application|resume|cv)|(?:proposal|application|resume|cv)\s+(?:to|via|by)\s+(?:this\s+)?e-?mail|e-?mail\s+(?:your\s+)?(?:proposal|application|resume|cv)|(?:send|submit)\s+(?:it|your\s+details)\s+to)/i.test(context);
+  return /(?:apply\s+(?:by|via|through)\s+(?:e-?mail)|(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv)s?|(?:proposal|application|resume|cv)s?\s+(?:to|via|by)\s+(?:this\s+)?e-?mail|e-?mail.{0,100}(?:proposal|application|resume|cv)|(?:send|submit)\s+(?:it|your\s+details)\s+to)/i.test(context);
 }
 
 function extractContactDetails(content, sourceUrl) {
@@ -530,6 +530,7 @@ export default {
         if (!subject || subject.length > 240 || !message || message.length > 20000) return withCors(json({ error: "Check the email subject and message. The message must be under 20,000 characters." }, 400), origin, allowedOrigins);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail before sending a proposal." }, 409), origin, allowedOrigins);
+        if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "FreelancePilot is configured to send from sanjivsinha06@gmail.com. Reconnect that Gmail account before sending." }, 409), origin, allowedOrigins);
         const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
         const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
