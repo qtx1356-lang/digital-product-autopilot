@@ -21,3 +21,7 @@ run_worker_first = true
 # Background autopilot schedule and isolated project execution
 [triggers]
 crons = ["0 */12 * * *"]
+
+# Cloudflare-hosted model inference for approved project deliverable drafts
+[[ai]]
+binding = "AI"
