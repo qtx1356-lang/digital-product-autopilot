@@ -504,6 +504,9 @@ export default {
       return withCors(json({ loggedOut: true }), origin, allowedOrigins);
     }
 
+    // Public dashboard files are served without requiring an API session.
+    if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
+
 
 
     if (url.pathname === "/api/activity" && request.method === "GET") {
