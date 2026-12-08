@@ -32,3 +32,5 @@
 .rejection-item a{flex-shrink:0;color:#6556cb;font-size:10px;font-weight:700;text-decoration:none}
 .rejection-item a:hover{text-decoration:underline}
 @media(max-width:700px){.rejection-item{align-items:flex-start;flex-direction:column;gap:7px}.rejection-item a{white-space:normal}}
+
+.overview-scheduler-action{display:flex;align-items:center;gap:13px;margin:-10px 0 17px;padding:13px 15px;background:#f5f3ff;border:1px solid #e6e1ff;border-radius:10px}.overview-scheduler-action .primary-btn{min-height:44px}.overview-scheduler-action span{font-size:11px;color:#777f94}@media(max-width:480px){.overview-scheduler-action{align-items:stretch;flex-direction:column}.overview-scheduler-action .primary-btn{width:100%}}
