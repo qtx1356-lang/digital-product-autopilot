@@ -56,7 +56,7 @@ function emailApplicationsInvited(content, email) {
   const localPart = address.split("@")[0].toLowerCase();
   const genericMailbox = /^(?:info|support|help|sales|press|media|admin|webmaster|billing|privacy|abuse|security)$/i.test(localPart);
   const addressIndex = text.toLowerCase().indexOf(address.toLowerCase());
-  const nearby = text.slice(Math.max(0, addressIndex - 260), Math.min(text.length, addressIndex + address.length + 260));
+  const nearby = text.slice(Math.max(0, addressIndex - 520), Math.min(text.length, addressIndex + address.length + 520));
   const invitationPatterns = [
     /\bapply\s+(?:by|via|through)\s+(?:e-?mail|email address)\b/i,
     /\b(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv|portfolio)\b.{0,180}\b(?:to|at|via)\b/i,
@@ -97,7 +97,8 @@ function extractContactDetails(content, sourceUrl) {
     : /\b(preferably based in|preferred location|ideally based in)\b/i.test(text)
       ? "Client states a preferred location — confirm whether international applicants are accepted"
       : "";
-  return { email: emails[0] || "", applicationUrl, contactMethod, locationRestriction };
+  const invitedEmail = emails.find(candidate => emailApplicationsInvited(text, candidate));
+  return { email: invitedEmail || emails[0] || "", applicationUrl, contactMethod, locationRestriction };
 }
 
 async function findPublicContactEmail(env, title, sourceUrl) {
@@ -253,7 +254,7 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
     return summary;
   }
   const selected = await env.DB.prepare(
-    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-12 hours')) ORDER BY COALESCE(updated_at, created_at) ASC LIMIT ?"
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-2 hours')) ORDER BY CASE WHEN instr(description, 'Contact email (found on source page):') = 0 THEN 0 ELSE 1 END, COALESCE(updated_at, created_at) ASC LIMIT ?"
   ).bind(limit).all();
   const rows = selected.results || [];
   if (!rows.length) return summary;
@@ -323,7 +324,7 @@ async function runScheduledAutopilot(env) {
     // Reuse saved opportunities first. Spend discovery/extraction credits only when there is no
     // verified unsent proposal and no unproposed opportunity already approved for email outreach.
     const existingSendable = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 LIMIT 1"
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND trim(p.client_email) != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 LIMIT 1"
     ).first();
     const existingEligibleOpportunity = await env.DB.prepare(
       "SELECT o.id FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) LIMIT 1"
@@ -357,7 +358,7 @@ async function runScheduledAutopilot(env) {
     }
 
     const pending = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 3"
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND trim(p.client_email) != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 3"
     ).all();
     for (const item of (pending.results || [])) {
       summary.sendAttempts++;
