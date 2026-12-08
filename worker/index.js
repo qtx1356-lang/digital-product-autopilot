@@ -768,6 +768,7 @@ export default {
           const controls = panel && panel.querySelector(".discovery-controls");
           if (!panel) return;
           let button = document.getElementById("run-autopilot-now");
+          const createdHere = !button;
           if (!button) {
             button = document.createElement("button");
             button.type = "button";
@@ -789,7 +790,7 @@ export default {
           button.style.border = "0";
           button.style.borderRadius = "8px";
           button.style.cursor = "pointer";
-          button.addEventListener("click", async () => {
+          if (createdHere) button.addEventListener("click", async () => {
             const token = sessionStorage.getItem("freelancepilot.session");
             if (!token) { alert("Please sign in to your cloud workspace first."); return; }
             button.disabled = true; button.textContent = "Starting…";
