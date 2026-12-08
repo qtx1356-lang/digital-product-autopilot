@@ -20,7 +20,7 @@ run_worker_first = true
 
 # Background autopilot schedule and isolated project execution
 [triggers]
-crons = ["0 */2 * * *"]
+crons = ["30 4-22/2 * * *"]
 
 # Cloudflare-hosted model inference for approved project deliverable drafts
 [ai]
