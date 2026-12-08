@@ -68,10 +68,9 @@ function emailApplicationsInvited(content, email) {
   ];
   if (invitationPatterns.some(pattern => pattern.test(text))) return true;
 
-  const index = text.toLowerCase().indexOf(address.toLowerCase());
-  const nearby = text.slice(Math.max(0, index - 260), Math.min(text.length, index + address.length + 260));
-  const contactContext = /\b(contact|contact us|contact details|e-?mail(?: address)?|email us|business inquiries|general inquiries|for inquiries|questions|reach out|write to|customer service|client services|project inquiries)\b/i;
-  return contactContext.test(nearby);
+  // A generic public contact address is not an invitation to apply.
+  // Automatic outreach requires one of the explicit application/proposal patterns above.
+  return false;
 }
 
 function extractContactDetails(content, sourceUrl) {
