@@ -294,7 +294,8 @@ async function searchPublicWebFallback(query, limit = 10) {
     return items.slice(0, limit);
   } catch { return []; }
 }
-\nasync function refreshScheduledOpportunityContacts(env, limit = 5) {
+
+async function refreshScheduledOpportunityContacts(env, limit = 5) {
   const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
   const selected = await env.DB.prepare(
     "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-2 hours')) ORDER BY CASE WHEN instr(description, 'Contact email (found on source page):') = 0 THEN 0 ELSE 1 END, COALESCE(updated_at, created_at) ASC LIMIT ?"
