@@ -27,7 +27,7 @@ function getJobRejectionReason(urlValue, title, content) {
        /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|customer service|customer support|support agent|moderator|content moderator)\b/i.test(String(title || "")));
     const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|community management|customer service|customer support|support agent|moderator|content moderator)\b/i.test(text);
     const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
-    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is the|what are the|the difference|tips for|guide to|pros and cons|everything you need to know|blog|article|tutorial|case study|top \d+|best \d+|comparison|review of|how to become)\b/i.test(title || "");
+    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is(?: the)?|what are the|the difference|tips for|guide to|pros and cons|everything you need to know|best practices|beginner|glossary|learn \w+|blog|article|tutorial|case study|top \d+|best \d+|comparison|review of|how to become|academy|resources)\b/i.test(title || "");
     const directoryTitle = /^(the\s+)?(best|top|leading)\b.{0,100}\b(for hire|freelancers? for hire|designers? for hire|developers? for hire)\b/i.test(String(title || "").trim()) || /\b(find|hire)\s+(the\s+)?(best|top)?\s*(freelancers?|designers?|developers?)\b/i.test(String(title || "").trim());
     const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
       (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
@@ -36,6 +36,10 @@ function getJobRejectionReason(urlValue, title, content) {
     const hasDetailPath = (parts.length >= 2 && !directoryPath) || hasKnownIndeedDetailRoute;
 
     if (genericTitle || directoryTitle || directoryPath || informationalTitle) return "Informational article, directory, roundup, or general job-search page";
+    // Require hiring intent in the result title itself; article body text often contains incidental words like "hire" and "SEO".
+    const explicitProjectTitle = /\b(hiring|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance job|paid project|project posted|job description|job opportunity|apply now|apply today|position available|contract role)\b/i.test(String(title || "")) ||
+      /[$£€]\s?\d[\d,.]*(?:\s?(?:\/hr|per hour|fixed price|usd|inr))?/i.test(String(title || ""));
+    if (!explicitProjectTitle) return "No explicit client hiring signal in the project title";
     if (!hiringSignals) return "No clear client hiring or paid-project language found";
     if (!roleSignals) return "No clear freelance service or job-role requirement found";
     if (!hasDetailPath && !/\b(apply(?: now| today)?|hourly|per hour|salary|compensation|job description|job opportunity|position at|hiring|job|remote|work from home|vacancy|vacancies)\b/i.test(String(title || ""))) {
@@ -459,7 +463,7 @@ async function discoverProjects(env, skills) {
   const errors = [];
   for (const skill of uniqueSkills) {
     const cleanSkill = skill.replace(/"/g, "");
-    const query = '"' + cleanSkill + '" ("freelance project" OR "looking for a freelancer" OR "seeking a freelancer" OR "hiring a" OR "need help with" OR "project posted" OR "fixed price" OR "hourly rate") (client OR business OR startup OR remote) -guide -blog -article -tutorial -directory';
+    const query = '"' + cleanSkill + '" ("hiring" OR "looking for" OR "seeking" OR "need a freelancer" OR "freelance job" OR "paid project") -guide -blog -article -tutorial -directory -course -definition';
     let results = [];
     if (env.TAVILY_API_KEY) {
       try {
@@ -492,7 +496,8 @@ async function discoverProjects(env, skills) {
     // Extract every candidate's original project page during discovery, not just
     // pages whose short search snippets appear to be missing contact details.
     // Email addresses and application links are often omitted from search snippets.
-    const extractTargets = candidates.slice(0, 10);
+    // Bound page extraction across all skill searches to avoid exhausting the Worker subrequest budget.
+    const extractTargets = candidates.slice(0, 2);
     if (extractTargets.length) {
       if (env.TAVILY_API_KEY) {
         try {
