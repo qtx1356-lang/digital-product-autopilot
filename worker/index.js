@@ -462,15 +462,18 @@ async function discoverProjects(env, skills) {
   const slot = Math.floor(Date.now() / (2 * 60 * 60 * 1000)) % batchCount;
   const offset = slot * 2;
   const skillsThisRun = allSkills.slice(offset, offset + 2);
+  // Constrain public search to places where individual freelance briefs are posted.
+  // Broad skill-only queries repeatedly returned dictionaries, software homepages and guides.
+  const listingSites = '(site:freelancer.com/projects OR site:peopleperhour.com/freelance-jobs OR site:guru.com/d/jobs OR site:reddit.com/r/forhire OR site:reddit.com/r/DoneDirtCheap OR site:linkedin.com/posts OR site:facebook.com)';
   const skillQueries = {
-    "WordPress website": '"WordPress developer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
-    "SEO": '"SEO specialist" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
-    "Canva graphic design": '"graphic designer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
-    "YouTube thumbnails": '"YouTube thumbnail designer" (hiring OR "looking for" OR "need a") (freelance OR contract) -tutorial -guide',
-    "video editing": '"video editor" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
-    "social media marketing": '"social media manager" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
-    "article writing": '"content writer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
-    "Excel data entry": '"Excel data entry" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide'
+    "WordPress website": listingSites + ' ("WordPress developer" OR "WordPress website") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "SEO": listingSites + ' ("SEO specialist" OR "SEO audit") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "Canva graphic design": listingSites + ' ("graphic designer" OR "Canva designer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "YouTube thumbnails": listingSites + ' ("YouTube thumbnail" OR "thumbnail designer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "video editing": listingSites + ' ("video editor" OR "video editing") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "social media marketing": listingSites + ' ("social media manager" OR "social media marketing") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "article writing": listingSites + ' ("content writer" OR "article writer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
+    "Excel data entry": listingSites + ' ("Excel data entry" OR "data entry freelancer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary'
   };
 
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
@@ -506,14 +509,16 @@ async function discoverProjects(env, skills) {
       }
     }
 
-    for (const item of candidates) {
+    // Only evaluate pages whose individual listing page was actually fetched.
+    // Search snippets alone are too noisy to qualify a lead or extract contact details.
+    for (const item of candidates.slice(0, 2)) {
       const title = String(item.title || "").trim().slice(0, 240);
       const sourceUrl = String(item.url || "").trim();
       if (!title) { missingTitle++; continue; }
       if (!sourceUrl) { invalidUrl++; continue; }
       const pageText = pageTextByUrl.get(sourceUrl) || "";
-      const description = String(pageText || item.raw_content || item.content || "").trim().slice(0, 12000);
-      if (!description || description.length < 80) { missingDescription++; continue; }
+      const description = String(pageText).trim().slice(0, 12000);
+      if (!description || description.length < 160) { missingDescription++; continue; }
 
       const rejectionReason = getJobRejectionReason(sourceUrl, title, description);
       if (rejectionReason) {
