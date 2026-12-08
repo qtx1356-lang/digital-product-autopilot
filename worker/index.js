@@ -322,11 +322,10 @@ async function runScheduledAutopilot(env) {
       await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ reason: "Autopilot is paused." }), runId).run();
       return;
     }
-    let skills = [];
-    try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
-    if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
-    summary.discovery = await discoverProjects(env, skills.slice(0, 8));
-    summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
+    // Scheduled runs reuse the existing opportunity database to avoid recurring search/extraction API charges.
+    // New discovery and contact-page extraction remain available only through an intentional manual action.
+    summary.discovery = { skipped: true, reason: "Using existing opportunities; scheduled discovery is disabled to conserve API credits." };
+    summary.contactRefresh = { skipped: true, reason: "Scheduled contact-page extraction is disabled to conserve API credits." };
 
     const eligible = await env.DB.prepare(
       "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
