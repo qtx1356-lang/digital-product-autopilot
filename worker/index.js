@@ -320,36 +320,23 @@ async function searchPublicWebFallback(query, limit = 10) {
     return items.slice(0, limit);
   } catch { return []; }
 }
-async function refreshScheduledOpportunityContacts(env, limit = 5) {
+async function refreshScheduledOpportunityContacts(env, limit = 3) {
   const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
+  // Review newest opportunities immediately; do not wait for the two-hour updated_at cooldown.
+  // Contact extraction is deliberately bounded and sequential to stay within Worker subrequest limits.
   const selected = await env.DB.prepare(
-    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-2 hours')) ORDER BY CASE WHEN instr(description, 'Contact email (found on source page):') = 0 THEN 0 ELSE 1 END, COALESCE(updated_at, created_at) ASC LIMIT ?"
-  ).bind(limit).all();
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY CASE WHEN instr(description, 'Email outreach permitted (public contact on source page): yes') = 0 THEN 0 ELSE 1 END, CASE WHEN instr(description, 'Contact email (found on source page):') = 0 THEN 0 ELSE 1 END, COALESCE(updated_at, created_at) DESC LIMIT ?"
+  ).bind(Math.min(Math.max(Number(limit) || 3, 1), 3)).all();
   const rows = selected.results || [];
-  if (!rows.length) return summary;
-  const pageMap = new Map();
-  if (env.TAVILY_API_KEY) {
-    try {
-      const response = await fetch("https://api.tavily.com/extract", {
-        method: "POST",
-        headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-        body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
-      });
-      if (!response.ok) throw new Error("Tavily contact refresh returned " + response.status);
-      const payload = await response.json();
-      for (const item of (payload.results || [])) if (item.url && item.raw_content) pageMap.set(item.url, String(item.raw_content));
-    } catch (error) {
-      summary.errors.push(String(error?.message || error).slice(0, 180));
-    }
-  }
-  const missingPages = rows.filter(row => !pageMap.has(row.source_url));
-  const directPages = await Promise.all(missingPages.map(async row => ({ url: row.source_url, text: await fetchPublicPageText(row.source_url) })));
-  for (const page of directPages) if (page.text) pageMap.set(page.url, page.text);
   for (const row of rows) {
-    const pageText = pageMap.get(row.source_url);
+    let pageText = "";
+    try {
+      pageText = await fetchPublicPageText(row.source_url);
+    } catch (error) {
+      summary.errors.push("Source page fetch failed: " + String(error?.message || error).slice(0, 140));
+    }
     if (!pageText) {
       summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100));
-      await env.DB.prepare("UPDATE opportunities SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(row.id).run();
       continue;
     }
     summary.checked++;
@@ -374,7 +361,6 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
   }
   return summary;
 }
-
 async function runScheduledAutopilot(env) {
   if (!env.DB) return;
   await ensureAutomationTables(env);
@@ -407,9 +393,11 @@ async function runScheduledAutopilot(env) {
       try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
       if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
       // Search on every scheduled cycle when no verified recipient is waiting.
+      // Refresh saved opportunities before broad discovery so contact extraction gets its
+      // own bounded subrequest budget and new leads are not held behind a cooldown.
+      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 3);
       summary.discoveryExecutedAt = new Date().toISOString();
       summary.discovery = await discoverProjects(env, skills.slice(0, 8));
-      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 10);
     } else {
       summary.discovery = { skipped: true, reason: "Existing verified opportunities or proposals are available." };
       summary.contactRefresh = { skipped: true, reason: "Using existing verified contacts first." };
