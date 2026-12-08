@@ -686,7 +686,7 @@ export default {
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runScheduledAutopilot(env));
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
     const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, env.ALLOWED_ORIGIN].filter(Boolean));
@@ -998,6 +998,17 @@ export default {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
 
+
+    if (url.pathname === "/api/automation/run" && request.method === "POST") {
+      await ensureAutomationTables(env);
+      const settings = await env.DB.prepare("SELECT enabled FROM automation_settings WHERE id='owner'").first();
+      if (settings && !Number(settings.enabled)) return withCors(json({ error: "Automation is paused. Resume it before running manually." }, 409), origin, allowedOrigins);
+      const active = await env.DB.prepare("SELECT id, started_at FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
+      if (active) return withCors(json({ started: false, reason: "already_running", startedAt: active.started_at, message: "A scheduler run is already in progress." }, 409), origin, allowedOrigins);
+      if (!ctx || typeof ctx.waitUntil !== "function") return withCors(json({ error: "Background execution is unavailable for this request." }, 503), origin, allowedOrigins);
+      ctx.waitUntil(runScheduledAutopilot(env));
+      return withCors(json({ started: true, message: "Manual scheduler run accepted. Check automation status for the completed results." }), origin, allowedOrigins);
+    }
 
     if (url.pathname === "/api/automation/status" && request.method === "GET") {
       await ensureAutomationTables(env);
