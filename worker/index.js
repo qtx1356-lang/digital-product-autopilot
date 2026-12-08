@@ -763,7 +763,7 @@ export default {
       let page = await assetResponse.text();
       // Render the manual scheduler control directly in the HTML response, above Overview counters.
       // This avoids relying on client-side injection or the Pages asset build being current.
-      page = page.replace(/<button\\b(?=[^>]*\\bid=["']run-autopilot-now["'])[^>]*>[\\s\\S]*?<\\/button>/i, "");
+      page = page.replace(/<button\b(?=[^>]*\bid=["']run-autopilot-now["'])[^>]*>[\s\S]*?<\/button>/i, "");
       const overviewStatsAnchor = '<div class="stats-grid">';
       const overviewSchedulerMarkup = '<div id="overview-scheduler-action" style="display:flex;align-items:center;gap:13px;margin:-10px 0 17px;padding:13px 15px;background:#f5f3ff;border:1px solid #e6e1ff;border-radius:10px"><button class="primary-btn" id="run-autopilot-now" type="button" style="display:inline-flex;visibility:visible;opacity:1;min-height:44px;padding:12px 18px;background:#6556cb;color:#fff;border:0;border-radius:8px">Run scheduler now</button><span style="font-size:11px;color:#777f94">Start a discovery and outreach run immediately</span></div>';
       if (page.includes(overviewStatsAnchor)) page = page.replace(overviewStatsAnchor, overviewSchedulerMarkup + overviewStatsAnchor);
