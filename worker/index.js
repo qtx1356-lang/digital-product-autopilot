@@ -773,16 +773,32 @@ export default {
             button = document.createElement("button");
             button.type = "button";
             button.id = "run-autopilot-now";
-            button.className = "secondary-btn";
+            button.className = "primary-btn";
             button.textContent = "Run scheduler now";
             (controls || panel).appendChild(button);
+          }
+          // Place the control at the top of Overview, immediately before the counters.
+          const stats = document.querySelector("#view-overview .stats-grid");
+          if (stats) {
+            let action = document.getElementById("overview-scheduler-action");
+            if (!action) {
+              action = document.createElement("div");
+              action.id = "overview-scheduler-action";
+              action.style.cssText = "display:flex;align-items:center;gap:13px;margin:-10px 0 17px;padding:13px 15px;background:#f5f3ff;border:1px solid #e6e1ff;border-radius:10px";
+              const note = document.createElement("span");
+              note.textContent = "Start a discovery and outreach run immediately";
+              note.style.cssText = "font-size:11px;color:#777f94";
+              action.appendChild(note);
+              stats.parentNode.insertBefore(action, stats);
+            }
+            action.appendChild(button);
           }
           button.style.display = "inline-flex";
           button.style.visibility = "visible";
           button.style.opacity = "1";
           button.style.position = "relative";
           button.style.zIndex = "2";
-          button.style.marginTop = "12px";
+          button.style.marginTop = "0";
           button.style.minHeight = "44px";
           button.style.padding = "12px 18px";
           button.style.background = "#6556cb";
