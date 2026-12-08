@@ -276,7 +276,11 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
   const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
   for (const row of rows) {
     const pageText = pageMap.get(row.source_url);
-    if (!pageText) { summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100)); continue; }
+    if (!pageText) {
+      summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100));
+      await env.DB.prepare("UPDATE opportunities SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(row.id).run();
+      continue;
+    }
     summary.checked++;
     const contact = extractContactDetails(pageText, row.source_url);
     const email = contact.email || "";
@@ -289,11 +293,11 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
       contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
       contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
       contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
-    ].filter(Boolean).join("\\n");
-    const baseDescription = String(row.description || "").replace(/\\n\\nContact email \\(found on source page\\):[^\\n]*(?:\\n[^\\n]*)*/g, "").slice(0, 10000);
-    const description = contactBlock ? (baseDescription + "\\n\\n" + contactBlock).slice(0, 12000) : baseDescription;
-    const oldNotes = String(row.notes || "").replace(/\\n?Scheduled contact review[^\\n]*/g, "");
-    const notes = [oldNotes, "Scheduled contact review " + new Date().toISOString() + (email ? " — source-page email extracted." : " — no source-page email found.")].filter(Boolean).join("\\n").slice(0, 4000);
+    ].filter(Boolean).join("\n");
+    const baseDescription = String(row.description || "").replace(/\n\nContact email \\(found on source page\\):[^\n]*(?:\n[^\n]*)*/g, "").slice(0, 10000);
+    const description = contactBlock ? (baseDescription + "\n\n" + contactBlock).slice(0, 12000) : baseDescription;
+    const oldNotes = String(row.notes || "").replace(/\n?Scheduled contact review[^\n]*/g, "");
+    const notes = [oldNotes, "Scheduled contact review " + new Date().toISOString() + (email ? " — source-page email extracted." : " — no source-page email found.")].filter(Boolean).join("\n").slice(0, 4000);
     await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
       .bind(description, notes, row.id).run();
   }
