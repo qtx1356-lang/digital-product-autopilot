@@ -247,7 +247,54 @@ async function generateProjectTaskArtifact(env, taskId) {
   await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
   return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
 }
-async function refreshScheduledOpportunityContacts(env, limit = 5) {
+
+async function fetchPublicPageText(url) {
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return "";
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || /^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.)/.test(host)) return "";
+    const response = await fetch(parsed.toString(), {
+      headers: { "user-agent": "FreelancePilot/1.0 (+public project-page contact review)", "accept": "text/html,text/plain,application/xhtml+xml" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(9000)
+    });
+    if (!response.ok) return "";
+    const type = response.headers.get("content-type") || "";
+    if (!/text\\/html|text\\/plain|application\\/xhtml\\+xml/i.test(type)) return "";
+    const html = (await response.text()).slice(0, 350000);
+    return html
+      .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
+      .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+      .replace(/<noscript\\b[^>]*>[\\s\\S]*?<\\/noscript>/gi, " ")
+      .replace(/<\\/(p|div|li|br|h[1-6]|tr|section|article)>/gi, "\\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+      .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/\\s+/g, " ").trim().slice(0, 12000);
+  } catch { return ""; }
+}
+
+async function searchPublicWebFallback(query, limit = 10) {
+  try {
+    const url = "https://www.bing.com/search?format=rss&count=" + Math.min(10, limit) + "&q=" + encodeURIComponent(query);
+    const response = await fetch(url, { headers: { "accept": "application/rss+xml,application/xml,text/xml" }, signal: AbortSignal.timeout(9000) });
+    if (!response.ok) return [];
+    const xml = (await response.text()).slice(0, 180000);
+    const items = [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+      const part = match[1];
+      const field = name => {
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+        return found ? found[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
+      };
+      return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
+    }).filter(item => item.title && /^https?:\\/\\//i.test(item.url));
+    return items.slice(0, limit);
+  } catch { return []; }
+}
+\nasync function refreshScheduledOpportunityContacts(env, limit = 5) {
   const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
   if (!env.TAVILY_API_KEY) {
     summary.errors.push("TAVILY_API_KEY is not configured; saved opportunities were not contact-refreshed.");
@@ -258,20 +305,27 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
   ).bind(limit).all();
   const rows = selected.results || [];
   if (!rows.length) return summary;
-  let payload;
-  try {
-    const response = await fetch("https://api.tavily.com/extract", {
-      method: "POST",
-      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-      body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
-    });
-    if (!response.ok) throw new Error("Tavily contact refresh returned " + response.status);
-    payload = await response.json();
-  } catch (error) {
-    summary.errors.push(String(error?.message || error).slice(0, 220));
-    return summary;
+  const pageMap = new Map();
+  if (env.TAVILY_API_KEY) {
+    try {
+      const response = await fetch("https://api.tavily.com/extract", {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+        body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+      });
+      if (!response.ok) throw new Error("Tavily contact refresh returned " + response.status);
+      const payload = await response.json();
+      for (const item of (payload.results || [])) if (item.url && item.raw_content) pageMap.set(item.url, String(item.raw_content));
+    } catch (error) {
+      summary.errors.push(String(error?.message || error).slice(0, 180));
+    }
   }
-  const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+  for (const row of rows) {
+    if (!pageMap.has(row.source_url)) {
+      const directText = await fetchPublicPageText(row.source_url);
+      if (directText) pageMap.set(row.source_url, directText);
+    }
+  }
   for (const row of rows) {
     const pageText = pageMap.get(row.source_url);
     if (!pageText) {
@@ -388,7 +442,7 @@ async function runScheduledAutopilot(env) {
 }
 
 async function discoverProjects(env, skills) {
-  if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
+
   const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
@@ -399,21 +453,23 @@ async function discoverProjects(env, skills) {
   for (const skill of uniqueSkills) {
     const cleanSkill = skill.replace(/"/g, "");
     const query = '"' + cleanSkill + '" ("freelance project" OR "looking for a freelancer" OR "seeking a freelancer" OR "hiring a" OR "need help with" OR "project posted" OR "fixed price" OR "hourly rate") (client OR business OR startup OR remote) -guide -blog -article -tutorial -directory';
-    const response = await fetch("https://api.tavily.com/search", {
-      method: "POST",
-      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-      body: JSON.stringify({
-        query,
-        topic: "general",
-        search_depth: "advanced",
-        max_results: 10,
-        time_range: "month",
-        include_raw_content: "markdown"
-      })
-    });
-    if (!response.ok) { errors.push("Tavily search returned " + response.status + " for " + skill); continue; }
-    const payload = await response.json();
-    const results = Array.isArray(payload.results) ? payload.results : [];
+    let results = [];
+    if (env.TAVILY_API_KEY) {
+      try {
+        const response = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ query, topic: "general", search_depth: "advanced", max_results: 10, time_range: "month", include_raw_content: "markdown" })
+        });
+        if (!response.ok) throw new Error("Tavily search returned " + response.status);
+        const payload = await response.json();
+        results = Array.isArray(payload.results) ? payload.results : [];
+      } catch (error) {
+        errors.push(String(error?.message || error).slice(0, 160) + " — using public search fallback.");
+      }
+    }
+    if (!results.length) results = await searchPublicWebFallback(query, 10);
+    if (!results.length) { errors.push("Public search fallback returned no results for " + skill); continue; }
     found += results.length;
     extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
 
@@ -431,23 +487,24 @@ async function discoverProjects(env, skills) {
     // Email addresses and application links are often omitted from search snippets.
     const extractTargets = candidates.slice(0, 10);
     if (extractTargets.length) {
-      try {
-        const extractResponse = await fetch("https://api.tavily.com/extract", {
-          method: "POST",
-          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-          body: JSON.stringify({ urls: extractTargets.map(item => item.url), extract_depth: "basic", format: "markdown" })
-        });
-        if (extractResponse.ok) {
+      if (env.TAVILY_API_KEY) {
+        try {
+          const extractResponse = await fetch("https://api.tavily.com/extract", {
+            method: "POST",
+            headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+            body: JSON.stringify({ urls: extractTargets.map(item => item.url), extract_depth: "basic", format: "markdown" })
+          });
+          if (!extractResponse.ok) throw new Error("Tavily page extraction returned " + extractResponse.status);
           const extractPayload = await extractResponse.json();
-          for (const item of (extractPayload.results || [])) {
-            if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
-          }
+          for (const item of (extractPayload.results || [])) if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
           extracted += extraction.size;
-        } else {
-          errors.push("Tavily page extraction returned " + extractResponse.status + " for " + skill);
+        } catch (error) { errors.push(String(error?.message || error).slice(0, 150) + " — using direct page extraction."); }
+      }
+      for (const item of extractTargets) {
+        if (!extraction.has(item.url)) {
+          const directText = await fetchPublicPageText(item.url);
+          if (directText) extraction.set(item.url, directText);
         }
-      } catch {
-        errors.push("Could not extract full listing pages for " + skill);
       }
     }
 
