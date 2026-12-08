@@ -1,0 +1,1278 @@
+const RESOURCE_CONFIG = {
+  opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
+  proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
+  clients: { table: "clients", fields: ["name","email","website","notes"] },
+  projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope","deliverable_url","progress_notes"] },
+  payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id","invoice_number","invoice_url","payment_link_url"] }
+};
+
+const SESSION_TTL_SECONDS = 30 * 60;
+function getJobRejectionReason(urlValue, title, content) {
+  try {
+    const url = new URL(urlValue);
+    if (!["http:", "https:"].includes(url.protocol)) return "Invalid or unsupported source URL";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.toLowerCase().replace(/\/+$/, "");
+    const parts = path.split("/").filter(Boolean);
+    const text = String((title || "") + " " + (content || "")).toLowerCase();
+
+    const badTitle = /^(search|results?\s+for|shop|products?\s*[-|:])/i.test(title || "");
+    const badPath = /\/(search|shop|store|products?|catalog|category|categories|tags?|brands?)(\/|$)/i.test(path);
+    const shoppingSignals = /\b(add to cart|buy now|in stock|out of stock|sku|product details|shopping cart|price match|free shipping|chest freezer|refrigerator|washing machine|air conditioner|gladiator)\b/i.test(text);
+    const shoppingHost = /\b(amazon|ebay|walmart|bestbuy|homedepot|lowes|wayfair|alibaba|aliexpress)\./i.test(host);
+    if (badTitle || badPath || shoppingSignals || shoppingHost) return "Shopping, product catalogue, or search-results page";
+
+    const hiringSignals = /\b(hiring|hire|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance|freelancer|contract(?:or)?|paid project|client project|apply(?: now| today)?|job description|job opportunity|remote position|remote job|job at|position at|hourly|per hour|salary|compensation|deliverables)\b/i.test(text) ||
+      (/\b(job|remote|work from home|vacancy|vacancies)\b/i.test(String(title || "")) &&
+       /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|customer service|customer support|support agent|moderator|content moderator)\b/i.test(String(title || "")));
+    const roleSignals = /\b(developer|designer|editor|writer|seo|wordpress|data entry|virtual assistant|social media|marketing|graphic|video|website|article|content creator|excel|canva|thumbnail|community manager|community management|customer service|customer support|support agent|moderator|content moderator)\b/i.test(text);
+    const genericTitle = /\b(job listings|jobs board|browse jobs|all jobs|job search|freelance jobs|remote jobs|career opportunities|search results)\b/i.test(title || "");
+    const informationalTitle = /\b(vs\.?|versus|how to hire|how to find|what is the|what are the|the difference|tips for|guide to|pros and cons|everything you need to know|blog|article|tutorial|case study|top \d+|best \d+|comparison|review of|how to become)\b/i.test(title || "");
+    const directoryTitle = /^(the\s+)?(best|top|leading)\b.{0,100}\b(for hire|freelancers? for hire|designers? for hire|developers? for hire)\b/i.test(String(title || "").trim()) || /\b(find|hire)\s+(the\s+)?(best|top)?\s*(freelancers?|designers?|developers?)\b/i.test(String(title || "").trim());
+    const directoryPath = parts.length === 0 || (parts.length === 1 && /^(jobs?|projects?|careers|opportunities|freelance|remote)$/i.test(parts[0])) ||
+      (parts.length === 2 && /^(jobs?|projects?|careers|opportunities)$/i.test(parts[0]) && /^(category|search|browse|page|tag|remote|freelance|all)$/i.test(parts[1]));
+    const hasKnownIndeedDetailRoute = /\/viewjob\/?$/i.test(path) &&
+      (url.searchParams.has("jk") || url.searchParams.has("vjk") || url.searchParams.has("jobId"));
+    const hasDetailPath = (parts.length >= 2 && !directoryPath) || hasKnownIndeedDetailRoute;
+
+    if (genericTitle || directoryTitle || directoryPath || informationalTitle) return "Informational article, directory, roundup, or general job-search page";
+    if (!hiringSignals) return "No clear client hiring or paid-project language found";
+    if (!roleSignals) return "No clear freelance service or job-role requirement found";
+    if (!hasDetailPath && !/\b(apply(?: now| today)?|hourly|per hour|salary|compensation|job description|job opportunity|position at|hiring|job|remote|work from home|vacancy|vacancies)\b/i.test(String(title || ""))) {
+      return "URL does not appear to identify an individual project page";
+    }
+    return null;
+  } catch {
+    return "Could not validate the source URL";
+  }
+}
+
+
+function emailApplicationsInvited(content, email) {
+  const text = String(content || "");
+  const address = String(email || "").trim();
+  if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
+  if (/^(?:no-?reply|do-?not-?reply|notifications?|mailer-daemon)@/i.test(address)) return false;
+
+  // Permit outreach when the original project page publishes a genuine contact
+  // address in a contact/inquiry context, even if it does not literally say
+  // "apply by email". An address buried in an unrelated footer is not enough.
+  const invitationPatterns = [
+    /\bapply\s+(?:by|via|through)\s+(?:e-?mail|email address)\b/i,
+    /\b(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv|portfolio)\b.{0,180}\b(?:to|at|via)\b/i,
+    /\b(?:proposal|application|resume|cv)s?\s+(?:to|via|by)\s+(?:this\s+)?e-?mail\b/i,
+    /\be-?mail\b.{0,180}\b(?:proposal|application|resume|cv|portfolio|apply)\b/i,
+    /\b(?:applications?|resumes?|cvs?)\s+(?:should|must|can|may)\s+be\s+(?:sent|emailed|submitted)\b/i,
+    /\b(?:contact|write to|reach out to)\b.{0,140}\b(?:to apply|for (?:the )?application|with your (?:proposal|resume|cv))\b/i,
+    /\b(?:send|submit)\s+(?:it|your details|your application)\s+to\b/i
+  ];
+  if (invitationPatterns.some(pattern => pattern.test(text))) return true;
+
+  const index = text.toLowerCase().indexOf(address.toLowerCase());
+  const nearby = text.slice(Math.max(0, index - 260), Math.min(text.length, index + address.length + 260));
+  const contactContext = /\b(contact|contact us|contact details|e-?mail(?: address)?|email us|business inquiries|general inquiries|for inquiries|questions|reach out|write to|customer service|client services|project inquiries)\b/i;
+  return contactContext.test(nearby);
+}
+
+function extractContactDetails(content, sourceUrl) {
+  const text = String(content || "");
+  const emails = [...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)]
+    .map(match => match[0].replace(/[.,;:]+$/, ""))
+    .filter(value => !/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(value));
+  const markdownLinks = [...text.matchAll(/\[([^\]]{1,120})\]\((https?:\/\/[^\s)]+)\)/gi)];
+  const labelledApplyLinks = markdownLinks
+    .filter(match => /apply|application|submit|contact|hire|form|proposal|work with us|careers/i.test(match[1]))
+    .map(match => match[2].replace(/[.,;]+$/, ""));
+  const urlApplyLinks = [...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)]
+    .map(match => match[0].replace(/[.,;]+$/, ""))
+    .filter(value => /apply|application|submit|contact|hire|form|careers/i.test(value));
+  const applicationUrl = [...new Set([...labelledApplyLinks, ...urlApplyLinks])]
+    .find(value => value !== sourceUrl) || "";
+  const commentRequest = /\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
+  const privateMessageRequest = /\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(text);
+  const contactMethod = commentRequest
+    ? "Share portfolio or samples in the original post comments"
+    : privateMessageRequest
+      ? "Client says they will contact shortlisted applicants by private message"
+      : applicationUrl ? "Application link found on source page" : emails[0] ? "Email address found on source page" : "";
+  const locationRestriction = /\b(\w[\w -]{0,30} only|only applicants? from|must be based in|residents? of|citizens? of)\b/i.test(text)
+    ? "Possible location eligibility restriction — verify with client before applying"
+    : /\b(preferably based in|preferred location|ideally based in)\b/i.test(text)
+      ? "Client states a preferred location — confirm whether international applicants are accepted"
+      : "";
+  return { email: emails[0] || "", applicationUrl, contactMethod, locationRestriction };
+}
+
+async function findPublicContactEmail(env, title, sourceUrl) {
+  if (!env.TAVILY_API_KEY || !title) return { email: "", sourceUrl: "" };
+  const query = '"' + String(title).replace(/["\r\n]/g, " ").slice(0, 140) + '" (email OR "contact us" OR "contact email")';
+  try {
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({ query, topic: "general", search_depth: "advanced", max_results: 5, include_raw_content: true })
+    });
+    if (!response.ok) return { email: "", sourceUrl: "" };
+    const payload = await response.json();
+    for (const item of (payload.results || [])) {
+      const resultUrl = String(item.url || "");
+      let host = "";
+      try { host = new URL(resultUrl).hostname.toLowerCase(); } catch {}
+      if (/upwork|fiverr|freelancer|linkedin|reddit|facebook|instagram|indeed|glassdoor/.test(host)) continue;
+      const details = extractContactDetails([item.title, item.content, item.raw_content].filter(Boolean).join("\n"), sourceUrl);
+      if (details.email) return { email: details.email, sourceUrl: resultUrl };
+    }
+  } catch {}
+  return { email: "", sourceUrl: "" };
+}
+
+
+const DEFAULT_AUTOPILOT_SKILLS = ["WordPress website", "SEO", "Canva graphic design", "YouTube thumbnails", "video editing", "social media marketing", "article writing", "Excel data entry"];
+
+function buildScheduledProposal(row) {
+  const title = String(row.title || "Freelance project").slice(0, 220);
+  const brief = String(row.description || "").replace(/Email outreach permitted[^\n]*|Contact email \(found on source page\):[^\n]*|Application link \(found on source page\):[^\n]*/gi, " ").replace(/\s+/g, " ").trim().slice(0, 650);
+  const text = (title + " " + brief).toLowerCase();
+  const focus = text.includes("wordpress") ? "I can help with the WordPress work, confirm the required pages or fixes, and test the result." :
+    text.includes("seo") ? "I can review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report." :
+    text.includes("video") || text.includes("editor") ? "I can prepare polished video and social-media assets and revise the result against your feedback." :
+    text.includes("canva") || text.includes("graphic") || text.includes("thumbnail") ? "I can create clean, on-brand visual assets in the agreed formats." :
+    text.includes("excel") || text.includes("data") ? "I can organize and validate the data and check the finished spreadsheet for consistency." :
+    text.includes("article") || text.includes("writing") ? "I can prepare clear, audience-focused written content following your topic and tone." :
+    "I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
+  return {
+    subject: "Proposal: " + title,
+    body: "Hello there,\n\nI reviewed your project listing" + (brief ? ", including: " + brief : "") + ".\n\n" + focus +
+      "\n\nMy proposed approach:\n1. Confirm the scope, deliverables and acceptance criteria.\n2. Agree on the price, milestones and deadline before work starts.\n3. Complete the work and share a review version.\n4. Make the agreed revisions and deliver the final files.\n\nCould you share the expected deliverables, deadline and any reference examples? I can then confirm a fair quote and delivery schedule.\n\nBest regards\nSanjiv Sinha"
+  };
+}
+
+
+async function ensureAutomationTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS automation_settings (id TEXT PRIMARY KEY, skills_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS automation_runs (id TEXT PRIMARY KEY, status TEXT NOT NULL, summary_json TEXT, started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, finished_at TEXT)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_automation_runs_started ON automation_runs(started_at DESC)").run();
+  await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+}
+
+async function ensureProjectExecutionTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_artifacts_project ON project_artifacts(project_id, created_at DESC)").run();
+}
+
+function buildProjectTaskPlan(project) {
+  const scope = String(project.scope || "").slice(0, 10000);
+  const text = (String(project.name || "") + " " + scope).toLowerCase();
+  const tasks = [
+    ["Confirm requirements and acceptance criteria", "planning", "Break the agreed scope into measurable deliverables and confirm any missing inputs.", "Every deliverable, dependency and acceptance condition is recorded.", 1],
+    ["Prepare project workspace and assets", "setup", "Create an isolated work area for this client and organise supplied files, references and access details.", "Project materials are organised separately and access is limited to this project.", 2]
+  ];
+  if (/wordpress|website|web site|webpage|landing page|site\b/.test(text)) {
+    tasks.push(["Implement website structure and content", "development", "Build the agreed pages, navigation, layout and content using the approved brief.", "All agreed pages and sections are present and match the approved scope.", 2]);
+    tasks.push(["Test website functionality and responsiveness", "quality", "Check navigation, forms, links, mobile layout, desktop layout and supported browsers.", "No critical broken links, unusable forms or layout defects remain.", 1]);
+  }
+  if (/seo|search engine|keyword/.test(text)) {
+    tasks.push(["Complete SEO research and implementation", "production", "Review target keywords, page intent, metadata, content and technical SEO requirements.", "Target pages and keyword recommendations are documented and changes are validated.", 2]);
+    tasks.push(["Validate SEO deliverables", "quality", "Check titles, descriptions, headings, indexability signals, internal links and reporting.", "SEO checklist and before/after findings are recorded.", 1]);
+  }
+  if (/app\b|application|mobile app|software|dashboard|api/.test(text)) {
+    tasks.push(["Implement agreed application features", "development", "Build the approved features in a project-isolated environment.", "Each agreed feature works against its acceptance criteria.", 2]);
+    tasks.push(["Run application and integration tests", "quality", "Test core flows, validation, error handling, permissions and integrations.", "Critical flows pass and failures are documented or fixed.", 1]);
+  }
+  if (/social media|instagram|facebook|content calendar|reels|post/.test(text)) {
+    tasks.push(["Create social media content and assets", "production", "Prepare the agreed content, captions, designs and publishing schedule.", "Assets follow the approved brand, format, quantity and schedule.", 2]);
+    tasks.push(["Review content formats and links", "quality", "Check spelling, dimensions, platform requirements, links and brand consistency.", "All assets pass the agreed content and format checklist.", 1]);
+  }
+  if (/video|editing|youtube|thumbnail/.test(text)) {
+    tasks.push(["Produce video and visual deliverables", "production", "Create the agreed edits, graphics, thumbnails and export files.", "Exports match the requested duration, resolution, format and creative brief.", 2]);
+    tasks.push(["Review playback and export quality", "quality", "Check playback, audio, transitions, text, thumbnail legibility and final exports.", "Files open correctly and pass the visual/audio review.", 1]);
+  }
+  if (/article|writing|blog|copywriting|content/.test(text)) {
+    tasks.push(["Draft written content", "production", "Prepare the agreed copy using the client's topic, audience, tone and structure.", "Draft meets the agreed length, structure, tone and topic requirements.", 2]);
+    tasks.push(["Proofread and verify content", "quality", "Check grammar, factual claims, originality risks, links and formatting.", "Final copy is proofread and sources or claims needing client confirmation are flagged.", 1]);
+  }
+  if (/excel|spreadsheet|data entry|csv|data cleaning/.test(text)) {
+    tasks.push(["Process and organise project data", "production", "Prepare the agreed spreadsheet, data entry, cleanup or reporting output.", "Required rows, columns, formats and calculations are completed.", 2]);
+    tasks.push(["Validate data and spreadsheet outputs", "quality", "Check duplicates, missing values, formulas, totals and file readability.", "Validation checks pass and exceptions are documented.", 1]);
+  }
+  tasks.push(
+    ["Internal quality review and revisions", "quality", "Review every deliverable against the agreed scope and correct defects before client review.", "All required checks pass; unresolved issues are clearly recorded.", 1],
+    ["Prepare client review package", "review", "Package preview files, change notes and any questions requiring client input.", "Client receives a clear review package and outstanding decisions are identified.", 2],
+    ["Final delivery and handover", "delivery", "Prepare final files, access instructions and a concise handover after acceptance.", "Final deliverables and handover details are recorded against this project.", 1]
+  );
+  const unique = [];
+  const seen = new Set();
+  for (const task of tasks) { const key = task[0].toLowerCase(); if (!seen.has(key)) { seen.add(key); unique.push(task); } }
+  return unique.map((t, i) => ({ title:t[0], task_type:t[1], description:t[2], acceptance_criteria:t[3], priority:t[4], sort_order:i+1 }));
+}
+
+async function generateProjectTaskArtifact(env, taskId) {
+  if (!env.OPENAI_API_KEY && !env.AI) throw new Error("AI production is not configured. Enable the Cloudflare Workers AI binding or add OPENAI_API_KEY as a Worker secret.");
+  await ensureProjectExecutionTables(env);
+  const row = await env.DB.prepare("SELECT t.*, p.name AS project_name, p.client_name, p.scope AS project_scope, p.status AS project_status, p.due_date FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=? LIMIT 1").bind(taskId).first();
+  if (!row) throw new Error("Project task not found.");
+  if (!["Client approved", "In progress", "Review"].includes(String(row.project_status || ""))) throw new Error("Work can only be generated for an approved or active client project.");
+  if (row.status === "Completed") throw new Error("This task is already marked completed.");
+  const prompt = [
+    "You are a careful freelance production assistant. Create a useful first-draft work product for the task below.",
+    "Do not claim external websites, accounts, files, deployments, or integrations were changed unless the supplied information proves it.",
+    "Do not invent client facts, credentials, metrics, research findings, or source citations. Mark missing inputs clearly as [CLIENT INPUT REQUIRED].",
+    "Make the output practical, complete, well structured, and ready for owner review. Include a short QA checklist and list assumptions at the end.",
+    "Project: " + String(row.project_name || "").slice(0, 300),
+    "Client: " + String(row.client_name || "").slice(0, 200),
+    "Deadline: " + String(row.due_date || "Not specified"),
+    "Approved project scope:\n" + String(row.project_scope || "").slice(0, 12000),
+    "Task: " + String(row.title || "").slice(0, 300),
+    "Task description: " + String(row.description || "").slice(0, 5000),
+    "Acceptance criteria: " + String(row.acceptance_criteria || "").slice(0, 3000),
+    "Return the deliverable itself in Markdown. Avoid generic advice in place of the requested work."
+  ].join("\n\n");
+  let content = "";
+  if (env.OPENAI_API_KEY) {
+    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(String(payload.error?.message || "OpenAI could not generate the work output.").slice(0, 260));
+    content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
+  } else {
+    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
+    content = String(result?.response || result?.output || "").trim();
+  }
+  if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
+  const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
+  await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
+  await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(taskId).run();
+  await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
+  await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
+  return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
+}
+async function refreshScheduledOpportunityContacts(env, limit = 5) {
+  const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
+  if (!env.TAVILY_API_KEY) {
+    summary.errors.push("TAVILY_API_KEY is not configured; saved opportunities were not contact-refreshed.");
+    return summary;
+  }
+  const selected = await env.DB.prepare(
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-12 hours')) ORDER BY COALESCE(updated_at, created_at) ASC LIMIT ?"
+  ).bind(limit).all();
+  const rows = selected.results || [];
+  if (!rows.length) return summary;
+  let payload;
+  try {
+    const response = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+    });
+    if (!response.ok) throw new Error("Tavily contact refresh returned " + response.status);
+    payload = await response.json();
+  } catch (error) {
+    summary.errors.push(String(error?.message || error).slice(0, 220));
+    return summary;
+  }
+  const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+  for (const row of rows) {
+    const pageText = pageMap.get(row.source_url);
+    if (!pageText) {
+      summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100));
+      await env.DB.prepare("UPDATE opportunities SET updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(row.id).run();
+      continue;
+    }
+    summary.checked++;
+    const contact = extractContactDetails(pageText, row.source_url);
+    const email = contact.email || "";
+    const invitation = email && emailApplicationsInvited(pageText, email);
+    if (email) summary.emailsFound++;
+    if (invitation) summary.invitationsVerified++;
+    const contactBlock = [
+      email ? "Contact email (found on source page): " + email : "",
+      invitation ? "Email outreach permitted (public contact on source page): yes" : "",
+      contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+      contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+      contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+    ].filter(Boolean).join("\n");
+    const baseDescription = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "").slice(0, 10000);
+    const description = contactBlock ? (baseDescription + "\n\n" + contactBlock).slice(0, 12000) : baseDescription;
+    const oldNotes = String(row.notes || "").replace(/\n?Scheduled contact review[^\n]*/g, "");
+    const notes = [oldNotes, "Scheduled contact review " + new Date().toISOString() + (email ? " — source-page email extracted." : " — no source-page email found.")].filter(Boolean).join("\n").slice(0, 4000);
+    await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(description, notes, row.id).run();
+  }
+  return summary;
+}
+
+async function runScheduledAutopilot(env) {
+  if (!env.DB) return;
+  await ensureAutomationTables(env);
+  const active = await env.DB.prepare("SELECT id FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
+  if (active) return;
+  const runId = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
+  const summary = { discovery: null, contactRefresh: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
+  try {
+    if (!env.SESSION_SIGNING_KEY) throw new Error("SESSION_SIGNING_KEY is missing; scheduled email authentication is unavailable.");
+    let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
+    if (!settings) {
+      await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+      settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
+    }
+    if (!Number(settings.enabled)) {
+      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ reason: "Autopilot is paused." }), runId).run();
+      return;
+    }
+    let skills = [];
+    try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+    if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
+    summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+    summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
+
+    const eligible = await env.DB.prepare(
+      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
+    ).all();
+    for (const row of (eligible.results || [])) {
+      const emailMatch = String(row.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
+      if (!emailMatch || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailMatch[1])) continue;
+      let host = "";
+      try { host = new URL(row.source_url).hostname.toLowerCase(); } catch {}
+      if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(host)) continue;
+      const draft = buildScheduledProposal(row);
+      await env.DB.prepare("INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) VALUES (?, ?, ?, ?, ?, 'Draft — not sent')")
+        .bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body).run();
+      summary.proposalsCreated++;
+    }
+
+    const pending = await env.DB.prepare(
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND o.description LIKE '%' || p.client_email || '%' ORDER BY p.created_at ASC LIMIT 5"
+    ).all();
+    for (const item of (pending.results || [])) {
+      summary.sendAttempts++;
+      try {
+        const token = await createSession(env.SESSION_SIGNING_KEY);
+        const response = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/proposals/" + encodeURIComponent(item.id) + "/send", {
+          method: "POST",
+          headers: { "authorization": "Bearer " + token, "content-type": "application/json" },
+          body: JSON.stringify({ mode: "automatic" })
+        });
+        if (response.ok) summary.emailsSent++;
+        else summary.sendFailures++;
+      } catch { summary.sendFailures++; }
+    }
+    await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, summary, details) VALUES ('automation_run', 'automation', ?, ?)")
+      .bind("Scheduled autopilot completed: " + summary.emailsSent + " emails sent.", JSON.stringify(summary)).run();
+    await env.DB.prepare("UPDATE automation_runs SET status='completed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+  } catch (error) {
+    summary.error = String(error?.message || error).slice(0, 300);
+    await env.DB.prepare("UPDATE automation_runs SET status='failed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+  }
+}
+
+async function discoverProjects(env, skills) {
+  if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
+  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
+  if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
+
+  let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
+  const rejectedSamples = [];
+  let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
+  const errors = [];
+  for (const skill of uniqueSkills) {
+    const cleanSkill = skill.replace(/"/g, "");
+    const query = '"' + cleanSkill + '" ("client is looking for" OR "we are looking for" OR "project posted" OR "hiring a" OR "need a freelancer" OR "fixed price" OR "hourly rate") (freelance OR contract OR remote) -guide -blog -article -tutorial -directory';
+    const response = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({
+        query,
+        topic: "general",
+        search_depth: "basic",
+        max_results: 10,
+        time_range: "week",
+        include_raw_content: "markdown"
+      })
+    });
+    if (!response.ok) { errors.push("Tavily search returned " + response.status + " for " + skill); continue; }
+    const payload = await response.json();
+    const results = Array.isArray(payload.results) ? payload.results : [];
+    found += results.length;
+    extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
+
+    // Use search snippets first; extract full pages for likely individual listings.
+    const candidates = results.filter(item => {
+      const valid = item && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
+      if (!valid) invalidUrl++;
+      return valid;
+    });
+    candidateCount += candidates.length;
+    const extraction = new Map();
+    const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
+    // Extract every candidate's original project page during discovery, not just
+    // pages whose short search snippets appear to be missing contact details.
+    // Email addresses and application links are often omitted from search snippets.
+    const extractTargets = candidates;
+    if (extractTargets.length) {
+      try {
+        const extractResponse = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: extractTargets.map(item => item.url), extract_depth: "basic", format: "markdown" })
+        });
+        if (extractResponse.ok) {
+          const extractPayload = await extractResponse.json();
+          for (const item of (extractPayload.results || [])) {
+            if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
+          }
+          extracted += extraction.size;
+        } else {
+          errors.push("Tavily page extraction returned " + extractResponse.status + " for " + skill);
+        }
+      } catch {
+        errors.push("Could not extract full listing pages for " + skill);
+      }
+    }
+
+    for (const item of candidates) {
+      const title = String(item.title || "").trim().slice(0, 240);
+      const sourceUrl = String(item.url || "").trim();
+      const description = String(extraction.get(sourceUrl) || item.raw_content || item.content || "").trim().slice(0, 12000);
+      if (!title) { missingTitle++; continue; }
+      if (!sourceUrl) { invalidUrl++; continue; }
+      if (!description || description.length < 80) { missingDescription++; continue; }
+      const rejectionReason = getJobRejectionReason(sourceUrl, title, description);
+      if (rejectionReason) {
+        skippedCollections++;
+        if (rejectedSamples.length < 12) rejectedSamples.push({ title, url: sourceUrl, reason: rejectionReason });
+        continue;
+      }
+
+      const contact = extractContactDetails(description, sourceUrl);
+      const publicContact = !contact.email ? await findPublicContactEmail(env, title, sourceUrl) : { email: "", sourceUrl: "" };
+      const recipientEmail = contact.email || publicContact.email;
+      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
+      const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", emailInviteMarker, publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
+      const enrichedDescription = contactBlock && !description.includes(contactBlock) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
+      const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
+      if (existing) {
+        duplicates++;
+        const priorDescription = String(existing.description || "");
+        const combinedSource = [priorDescription, description].filter(Boolean).join("\n\n");
+        const priorContact = extractContactDetails(combinedSource, sourceUrl);
+        const priorEmailInviteMarker = priorContact.email && emailApplicationsInvited(combinedSource, priorContact.email)
+          ? "Email outreach permitted (public contact on source page): yes" : "";
+        const priorContactBlock = [
+          priorContact.email ? "Contact email (found on source page): " + priorContact.email : "",
+          priorEmailInviteMarker,
+          priorContact.applicationUrl ? "Application link (found on source page): " + priorContact.applicationUrl : "",
+          priorContact.contactMethod ? "Contact method (from source page): " + priorContact.contactMethod : "",
+          priorContact.locationRestriction ? "Eligibility review: " + priorContact.locationRestriction : ""
+        ].filter(Boolean).join("\n");
+        const mergedParts = [priorDescription, description, priorContactBlock].filter(Boolean);
+        const mergedDescription = [...new Set(mergedParts)].join("\n\n").slice(0, 12000);
+        if (mergedDescription !== priorDescription) {
+          await env.DB.prepare("UPDATE opportunities SET description = ? WHERE id = ?").bind(mergedDescription, existing.id).run();
+        }
+        continue;
+      }
+      const hasPublicContactRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
+      const notes = "Automatically discovered via Tavily. Skill: " + skill +
+        (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
+        " · Contact review completed during discovery — " +
+        (hasPublicContactRoute ? "public contact details extracted from the project page." : "no public email/application route was present on the project page; review source instructions.") +
+        " Review source and confirm client requirements before applying.";
+      contactChecked++;
+      if (hasPublicContactRoute) contactEnriched++;
+      try {
+        const inserted = await env.DB.prepare("INSERT INTO opportunities (title, source_url, status, description, notes) VALUES (?, ?, 'New', ?, ?) RETURNING id")
+          .bind(title, sourceUrl, enrichedDescription, notes).first();
+        if (inserted) saved++;
+        else insertErrors++;
+      } catch (error) {
+        insertErrors++;
+        errors.push("Could not save a result for " + skill + ": " + String(error?.message || error).slice(0, 160));
+      }
+    }
+  }
+  // Also revisit previously saved public project pages that have not had a contact check.
+  try {
+    const pending = await env.DB.prepare(
+      "SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (notes IS NULL OR notes NOT LIKE '%Contact review completed%' OR updated_at <= datetime('now', '-7 days')) ORDER BY CASE WHEN notes IS NULL OR notes NOT LIKE '%Contact review completed%' THEN 0 ELSE 1 END, updated_at ASC LIMIT 5"
+    ).all();
+    const rows = Array.isArray(pending.results) ? pending.results : [];
+    if (rows.length) {
+      const pageResponse = await fetch("https://api.tavily.com/extract", {
+        method: "POST",
+        headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+        body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "basic", format: "markdown" })
+      });
+      if (pageResponse.ok) {
+        const pagePayload = await pageResponse.json();
+        const pageMap = new Map((pagePayload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+        for (const row of rows) {
+          const pageText = pageMap.get(row.source_url);
+          if (!pageText) { contactReviewFailed++; continue; }
+          contactChecked++;
+          const contact = extractContactDetails(pageText, row.source_url);
+          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
+          const contactBlock = [
+            contact.email ? "Contact email (found on source page): " + contact.email : "",
+            emailInviteMarker,
+            contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+            contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+            contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+          ].filter(Boolean).join("\n");
+          let description = String(row.description || "");
+          if (contactBlock && !description.includes(contactBlock)) {
+            description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+          }
+          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
+          const noteMarker = hasRoute
+            ? "Contact review completed — public contact route extracted."
+            : "Contact review completed — no public email or application route found; review original source instructions.";
+          const oldNotes = String(row.notes || "");
+          const notes = oldNotes.includes("Contact review completed") ? oldNotes : (oldNotes ? oldNotes + "\n" : "") + noteMarker;
+          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(description, notes, row.id).run();
+          if (hasRoute) contactEnriched++;
+        }
+      } else {
+        errors.push("Tavily contact enrichment returned " + pageResponse.status);
+      }
+    }
+  } catch (error) {
+    errors.push("Contact enrichment could not complete: " + String(error?.message || error).slice(0, 140));
+  }
+  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, rejectedSamples, missingTitle, missingDescription, invalidUrl, insertErrors, contactChecked, contactEnriched, contactReviewFailed, errors };
+}
+
+const encoder = new TextEncoder();
+
+const GOOGLE_REDIRECT_URI = "https://freelancepilot-api.qtx1356.workers.dev/oauth/google/callback";
+const APP_RETURN_URL = "https://freelancepilot-api.qtx1356.workers.dev/freelancing.html";
+function randomState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return base64urlEncode(bytes);
+}
+async function tokenEncryptionKey(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(secret));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function encryptToken(value, secret) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await tokenEncryptionKey(secret), encoder.encode(value));
+  return base64urlEncode(new Uint8Array(iv)) + "." + base64urlEncode(new Uint8Array(encrypted));
+}
+async function decryptToken(value, secret) {
+  const [iv, data] = String(value).split(".");
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64urlDecode(iv) }, await tokenEncryptionKey(secret), base64urlDecode(data));
+  return new TextDecoder().decode(plain);
+}
+function encodeMimeHeader(value) {
+  const bytes = encoder.encode(String(value || ""));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return "=?UTF-8?B?" + btoa(binary) + "?=";
+}
+function makeRawEmail(to, subject, body) {
+  const safeTo = String(to || "").replace(/[\r\n<>]/g, "");
+  const safeSubject = encodeMimeHeader(String(subject || "").replace(/[\r\n]/g, " ").slice(0, 240));
+  const safeBody = String(body || "").replace(/\r?\n/g, "\r\n");
+  const mime = "To: " + safeTo + "\r\n" +
+    "Subject: " + safeSubject + "\r\n" +
+    "MIME-Version: 1.0\r\n" +
+    "Content-Type: text/plain; charset=UTF-8\r\n" +
+    "Content-Transfer-Encoding: 8bit\r\n\r\n" + safeBody;
+  return base64urlEncode(encoder.encode(mime));
+}
+function redirectToApp(result) {
+  return Response.redirect(APP_RETURN_URL + "?gmail=" + encodeURIComponent(result), 302);
+}
+
+const DEFAULT_ALLOWED_ORIGINS = [
+  "https://digital-product-autopilot.pages.dev",
+  "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
+  "https://cc5d1e5f.digital-product-autopilot.pages.dev",
+  "https://freelancepilot-api.qtx1356.workers.dev"
+];
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store"
+  }
+});
+
+function withCors(response, origin, allowedOrigins) {
+  const headers = new Headers(response.headers);
+  if (origin && allowedOrigins.has(origin)) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-methods", "GET,POST,PATCH,DELETE,OPTIONS");
+    headers.set("access-control-allow-headers", "Authorization,Content-Type");
+    headers.set("vary", "Origin");
+  }
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function base64urlEncode(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64urlDecode(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+async function hmacKey(secret) {
+  return crypto.subtle.importKey(
+    "raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]
+  );
+}
+
+async function createSession(secret) {
+  const payload = base64urlEncode(encoder.encode(JSON.stringify({
+    sub: "owner",
+    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS
+  })));
+  const signature = await crypto.subtle.sign("HMAC", await hmacKey(secret), encoder.encode(payload));
+  return payload + "." + base64urlEncode(new Uint8Array(signature));
+}
+
+async function verifySession(token, secret) {
+  if (typeof token !== "string" || token.length > 2048) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  try {
+    const valid = await crypto.subtle.verify(
+      "HMAC", await hmacKey(secret), base64urlDecode(parts[1]), encoder.encode(parts[0])
+    );
+    if (!valid) return false;
+    const payload = JSON.parse(new TextDecoder().decode(base64urlDecode(parts[0])));
+    return payload.sub === "owner" && Number.isInteger(payload.exp) && payload.exp > Math.floor(Date.now() / 1000);
+  } catch {
+    return false;
+  }
+}
+
+async function sameSecret(candidate, expected) {
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected))
+  ]);
+  const left = new Uint8Array(a);
+  const right = new Uint8Array(b);
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left[i] ^ right[i];
+  return difference === 0;
+}
+
+function cleanRecord(input, fields) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const output = {};
+  for (const field of fields) {
+    if (Object.prototype.hasOwnProperty.call(input, field)) {
+      const value = input[field];
+      if (value === null || ["string","number"].includes(typeof value)) output[field] = value;
+    }
+  }
+  return output;
+}
+
+export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduledAutopilot(env));
+  },
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("Origin") || "";
+    const allowedOrigins = new Set([...DEFAULT_ALLOWED_ORIGINS, env.ALLOWED_ORIGIN].filter(Boolean));
+
+    if (request.method === "OPTIONS") {
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      return withCors(new Response(null, { status: 204 }), origin, allowedOrigins);
+    }
+
+
+    if (url.pathname === "/oauth/google/callback" && request.method === "GET") {
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return redirectToApp("config_missing");
+      const code = url.searchParams.get("code") || "";
+      const state = url.searchParams.get("state") || "";
+      if (!code || !state) return redirectToApp("failed");
+      const pending = await env.DB.prepare("SELECT state, expires_at FROM oauth_states WHERE state = ? LIMIT 1").bind(state).first();
+      if (!pending || Number(pending.expires_at) < Date.now()) return redirectToApp("state_expired");
+      await env.DB.prepare("DELETE FROM oauth_states WHERE state = ?").bind(state).run();
+      try {
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ code, client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, redirect_uri: GOOGLE_REDIRECT_URI, grant_type: "authorization_code" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.refresh_token) return redirectToApp("token_failed");
+        const userResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: "Bearer " + tokenData.access_token } });
+        const user = await userResponse.json();
+        if (!userResponse.ok || !user.email) return redirectToApp("identity_failed");
+        const encrypted = await encryptToken(tokenData.refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        await env.DB.prepare("INSERT INTO gmail_connection (id, email, encrypted_refresh_token, connected_at) VALUES ('owner', ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET email=excluded.email, encrypted_refresh_token=excluded.encrypted_refresh_token, connected_at=CURRENT_TIMESTAMP")
+          .bind(user.email, encrypted).run();
+        return redirectToApp("connected");
+      } catch {
+        return redirectToApp("failed");
+      }
+    }
+
+    if (url.pathname === "/health" && request.method === "GET") {
+      return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/auth/login" && request.method === "POST") {
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      if (!env.APP_LOGIN_PASSWORD || !env.SESSION_SIGNING_KEY) {
+        return withCors(json({ error: "Authentication secrets are not configured." }, 503), origin, allowedOrigins);
+      }
+      try {
+        const body = await request.json();
+        const password = typeof body?.password === "string" ? body.password : "";
+        if (password.length < 1 || password.length > 256 || !(await sameSecret(password, env.APP_LOGIN_PASSWORD))) {
+          return withCors(json({ error: "Invalid login details." }, 401), origin, allowedOrigins);
+        }
+        const token = await createSession(env.SESSION_SIGNING_KEY);
+        return withCors(json({ token, expiresIn: SESSION_TTL_SECONDS }), origin, allowedOrigins);
+      } catch {
+        return withCors(json({ error: "Invalid request." }, 400), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/auth/session" && request.method === "GET") {
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const authenticated = !!env.SESSION_SIGNING_KEY && await verifySession(token, env.SESSION_SIGNING_KEY);
+      return withCors(json({ authenticated }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/auth/logout" && request.method === "POST") {
+      return withCors(json({ loggedOut: true }), origin, allowedOrigins);
+    }
+
+    // Public dashboard files are served without requiring an API session.
+    if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
+
+
+
+    if (url.pathname === "/api/activity" && request.method === "GET") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      const rows = await env.DB.prepare("SELECT id, event_type, entity_type, entity_id, summary, details, created_at FROM activity_log ORDER BY created_at DESC LIMIT 100").all();
+      return withCors(json(rows.results || []), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/razorpay/webhook" && request.method === "POST") {
+      try {
+        if (!env.RAZORPAY_WEBHOOK_SECRET) return withCors(json({ error: "Webhook secret is not configured." }, 503), origin, allowedOrigins);
+        const raw = await request.text();
+        const signature = request.headers.get("x-razorpay-signature") || "";
+        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw));
+        const expected = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
+        if (signature.length !== expected.length) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
+        let mismatch = 0;
+        for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
+        if (mismatch) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
+        const event = JSON.parse(raw);
+        const eventId = request.headers.get("x-razorpay-event-id") || "";
+        if (!eventId) return withCors(json({ error: "Missing webhook event ID." }, 400), origin, allowedOrigins);
+        const prior = await env.DB.prepare("SELECT event_id FROM razorpay_webhook_events WHERE event_id = ?").bind(eventId).first();
+        if (prior) return withCors(json({ received: true, duplicate: true }), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO razorpay_webhook_events (event_id, event_type) VALUES (?, ?)").bind(eventId, String(event.event || "unknown")).run();
+        if (event.event === "payment_link.paid") {
+          const linkId = event.payload?.payment_link?.entity?.id;
+          if (linkId) {
+            const p = await env.DB.prepare("UPDATE payments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE razorpay_payment_link_id = ? RETURNING id, client_name, amount").bind("Paid", linkId).first();
+            if (p) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("payment_received", "payment", p.id, "Razorpay payment received", JSON.stringify({ client: p.client_name, amount: p.amount, eventId })).run();
+          }
+        }
+        return withCors(json({ received: true }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Webhook processing failed.").slice(0, 200) }, 400), origin, allowedOrigins);
+      }
+    }
+
+    const razorpayLinkMatch = url.pathname.match(/^\/api\/payments\/([A-Za-z0-9_-]+)\/razorpay-link$/);
+    if (razorpayLinkMatch && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return withCors(json({ error: "Razorpay API credentials are not configured in Worker secrets." }, 503), origin, allowedOrigins);
+      try {
+        const payment = await env.DB.prepare("SELECT * FROM payments WHERE id = ? LIMIT 1").bind(razorpayLinkMatch[1]).first();
+        if (!payment) return withCors(json({ error: "Payment record not found." }, 404), origin, allowedOrigins);
+        if (payment.razorpay_payment_link_id && payment.payment_link_url) return withCors(json({ id: payment.razorpay_payment_link_id, short_url: payment.payment_link_url, reused: true }), origin, allowedOrigins);
+        if (!(Number(payment.amount) > 0)) return withCors(json({ error: "Enter a payment amount greater than zero." }, 400), origin, allowedOrigins);
+        const response = await fetch("https://api.razorpay.com/v1/payment_links", {
+          method: "POST",
+          headers: { authorization: "Basic " + btoa(env.RAZORPAY_KEY_ID + ":" + env.RAZORPAY_KEY_SECRET), "content-type": "application/json" },
+          body: JSON.stringify({ amount: Math.round(Number(payment.amount) * 100), currency: "INR", description: String(payment.project_id || payment.client_name || "FreelancePilot payment").slice(0, 255), reference_id: String(payment.id).slice(0, 40), reminder_enable: true, notes: { freelancepilot_payment_id: payment.id } })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data.id || !data.short_url) return withCors(json({ error: String(data.error?.description || "Razorpay could not create the payment link.").slice(0, 220) }, 502), origin, allowedOrigins);
+        await env.DB.prepare("UPDATE payments SET razorpay_payment_link_id = ?, payment_link_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(data.id, data.short_url, payment.id).run();
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("payment_link_created", "payment", payment.id, "Razorpay payment link created", JSON.stringify({ linkId: data.id })).run();
+        return withCors(json({ id: data.id, short_url: data.short_url, reused: false }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not create Razorpay payment link.").slice(0, 220) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const sendProposalMatch = url.pathname.match(/^\/api\/proposals\/([A-Za-z0-9_-]+)\/send$/);
+    if (sendProposalMatch && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Gmail sending is not configured." }, 503), origin, allowedOrigins);
+      if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
+      try {
+        const body = await request.json();
+        const proposalId = sendProposalMatch[1];
+        const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id = ? LIMIT 1").bind(proposalId).first();
+        if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
+        if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
+        const automatic = body?.mode === "automatic";
+        if (!automatic && body?.approved !== true) return withCors(json({ error: "Automatic mode or explicit approval is required." }, 400), origin, allowedOrigins);
+        const opportunity = proposal.opportunity_id ? await env.DB.prepare("SELECT source_url, description FROM opportunities WHERE id = ? LIMIT 1").bind(proposal.opportunity_id).first() : null;
+        if (automatic) {
+          const savedEmail = String(proposal.client_email || "").trim();
+          const sourceEmailLine = String(opportunity?.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
+          const inviteMarker = /Email outreach permitted \(public contact on source page\):\s*yes/i.test(String(opportunity?.description || ""));
+          if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
+            return withCors(json({ error: "Not sent automatically: the original project page does not verify this as a published client contact address." }, 409), origin, allowedOrigins);
+          }
+          let sourceHost = "";
+          try { sourceHost = new URL(opportunity.source_url).hostname.toLowerCase(); } catch {}
+          if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(sourceHost)) {
+            return withCors(json({ error: "This listing belongs to a marketplace or job platform. Use its official application or messaging process instead of off-platform email." }, 409), origin, allowedOrigins);
+          }
+          const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM proposals WHERE sent_at IS NOT NULL").first();
+          if (Number(sendCounts?.sent_day || 0) >= 5 || Number(sendCounts?.sent_hour || 0) >= 2) {
+            return withCors(json({ error: "Automatic sending limit reached. FreelancePilot limits outreach to 5 emails per 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
+          }
+        }
+        const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
+        const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
+        const message = automatic ? String(proposal.body || "").trim() : String(body.body || proposal.body || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return withCors(json({ error: "Enter a valid client email address before sending." }, 400), origin, allowedOrigins);
+        if (!subject || subject.length > 240 || !message || message.length > 20000) return withCors(json({ error: "Check the email subject and message. The message must be under 20,000 characters." }, 400), origin, allowedOrigins);
+        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+        if (!connection) return withCors(json({ error: "Connect Gmail before sending a proposal." }, 409), origin, allowedOrigins);
+        if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "FreelancePilot is configured to send from sanjivsinha06@gmail.com. Reconnect that Gmail account before sending." }, 409), origin, allowedOrigins);
+        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Google could not refresh the Gmail connection. Reconnect Gmail and try again." }, 502), origin, allowedOrigins);
+        const gmailResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+          method: "POST", headers: { authorization: "Bearer " + tokenData.access_token, "content-type": "application/json" },
+          body: JSON.stringify({ raw: makeRawEmail(to, subject, message) })
+        });
+        const gmailData = await gmailResponse.json().catch(() => ({}));
+        if (!gmailResponse.ok || !gmailData.id) {
+          const detail = gmailData?.error?.message || "Google rejected the email.";
+          return withCors(json({ error: String(detail).slice(0, 240) }, 502), origin, allowedOrigins);
+        }
+        const sentAt = new Date().toISOString();
+        await env.DB.prepare("UPDATE proposals SET client_email = ?, subject = ?, body = ?, status = 'Sent', gmail_message_id = ?, sent_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .bind(to, subject, message, gmailData.id, sentAt, proposalId).run();
+        return withCors(json({ sent: true, to, from: connection.email, messageId: gmailData.id, sentAt }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Email sending failed.").slice(0, 240) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/api/gmail/check-replies" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      try {
+        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+        if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
+        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
+        const headers = { authorization: "Bearer " + tokenData.access_token };
+        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
+        let checked = 0, repliesFound = 0, bouncesFound = 0;
+        const results = [];
+        for (const proposal of proposals.results || []) {
+          checked++;
+          const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
+          if (!sentResponse.ok) continue;
+          const sentMessage = await sentResponse.json();
+          if (!sentMessage.threadId) continue;
+          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
+          if (!threadResponse.ok) continue;
+          const thread = await threadResponse.json();
+          const messages = thread.messages || [];
+          const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
+          if (sentIndex < 0) continue;
+          const laterMessages = messages.slice(sentIndex + 1);
+          const bounceMessage = laterMessages.find(message => {
+            const messageHeaders = message.payload?.headers || [];
+            const fromHeader = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const subjectHeader = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "";
+            const sender = fromHeader.toLowerCase();
+            const subject = subjectHeader.toLowerCase();
+            return (/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(sender) &&
+              /(delivery status notification|undeliver|delivery failure|address not found|mail delivery failed)/i.test(subject + " " + String(message.snippet || "")));
+          });
+          if (bounceMessage) {
+            const bounceHeaders = bounceMessage.payload?.headers || [];
+            const bounceSubject = bounceHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
+            const bounceSnippet = String(bounceMessage.snippet || "The recipient mail server reported a delivery failure.").slice(0, 500);
+            const checkedAt = new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
+            await env.DB.prepare("UPDATE proposals SET status = 'Failed', delivery_status = 'bounced', delivery_error = ?, delivery_checked_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+              .bind(bounceSnippet, checkedAt, proposal.id).run();
+            results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", type: "bounce", subject: bounceSubject, snippet: bounceSnippet, receivedAt: checkedAt });
+            bouncesFound++;
+            continue;
+          }
+          const inbound = laterMessages.filter(message => {
+            const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+            const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
+            return sender && sender !== String(connection.email).toLowerCase();
+          });
+          if (!inbound.length) continue;
+          const latest = inbound[inbound.length - 1];
+          const messageHeaders = latest.payload?.headers || [];
+          const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || proposal.client_email || "Client";
+          const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
+          const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
+          const snippet = String(latest.snippet || "").slice(0, 500);
+          const replyText = (replySubject + " " + snippet).toLowerCase();
+          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
+            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
+            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
+            : "needs_review";
+          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
+          repliesFound++;
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate });
+        }
+        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/api/gmail/status" && request.method === "GET") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      const connected = await env.DB.prepare("SELECT email, connected_at FROM gmail_connection WHERE id='owner'").first();
+      return withCors(json({ connected: !!connected, email: connected?.email || "", connectedAt: connected?.connected_at || "" }), origin, allowedOrigins);
+    }
+    if (url.pathname === "/api/gmail/connect" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Google OAuth secrets are not configured in the Worker yet." }, 503), origin, allowedOrigins);
+      const state = randomState();
+      await env.DB.prepare("INSERT INTO oauth_states (state, expires_at) VALUES (?, ?)").bind(state, Date.now() + 10 * 60 * 1000).run();
+      const params = new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, redirect_uri: GOOGLE_REDIRECT_URI, response_type: "code", scope: "openid email https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly", access_type: "offline", prompt: "consent", state });
+      return withCors(json({ authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() }), origin, allowedOrigins);
+    }
+    if (url.pathname === "/api/gmail/disconnect" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      await env.DB.prepare("DELETE FROM gmail_connection WHERE id='owner'").run();
+      return withCors(json({ disconnected: true }), origin, allowedOrigins);
+    }
+
+    if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
+    if (!env.SESSION_SIGNING_KEY) return withCors(json({ error: "Authentication is not configured." }, 503), origin, allowedOrigins);
+
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!(await verifySession(token, env.SESSION_SIGNING_KEY))) {
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+
+    if (url.pathname === "/api/automation/status" && request.method === "GET") {
+      await ensureAutomationTables(env);
+      let settings = await env.DB.prepare("SELECT skills_json, enabled, updated_at FROM automation_settings WHERE id='owner'").first();
+      if (!settings) {
+        await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+        settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
+      }
+      const latest = await env.DB.prepare("SELECT status, summary_json, started_at, finished_at FROM automation_runs ORDER BY started_at DESC LIMIT 1").first();
+      let skills = []; try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+      let lastSummary = {}; try { lastSummary = JSON.parse(latest?.summary_json || "{}"); } catch {}
+      return withCors(json({ enabled: Boolean(settings.enabled), skills, updatedAt: settings.updated_at || null, latestRun: latest ? { status: latest.status, startedAt: latest.started_at, finishedAt: latest.finished_at, summary: lastSummary } : null }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/automation/settings" && request.method === "POST") {
+      await ensureAutomationTables(env);
+      const body = await request.json().catch(() => ({}));
+      const skills = [...new Set((Array.isArray(body.skills) ? body.skills : []).map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
+      if (!skills.length) return withCors(json({ error: "Add at least one skill keyword." }, 400), origin, allowedOrigins);
+      const enabled = body.enabled === false ? 0 : 1;
+      await env.DB.prepare("INSERT INTO automation_settings (id, skills_json, enabled, updated_at) VALUES ('owner', ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET skills_json=excluded.skills_json, enabled=excluded.enabled, updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify(skills), enabled).run();
+      return withCors(json({ saved: true, enabled: Boolean(enabled), skills }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/execution/prepare" && request.method === "POST") {
+      await ensureProjectExecutionTables(env);
+      const projects = await env.DB.prepare("SELECT id, name, scope, status FROM projects WHERE status IN ('Client approved','In progress','Review') ORDER BY due_date ASC").all();
+      let prepared = 0;
+      for (const project of (projects.results || [])) {
+        const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id = ?").bind(project.id).first();
+        await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id, project_id, status) VALUES (?, ?, 'planning')").bind(crypto.randomUUID(), project.id).run();
+        if (Number(existing?.total || 0) === 0) {
+          for (const task of buildProjectTaskPlan(project)) {
+            await env.DB.prepare("INSERT INTO project_tasks (id, project_id, title, description, task_type, acceptance_criteria, priority, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), project.id, task.title, task.description, task.task_type, task.acceptance_criteria, task.priority, task.sort_order).run();
+            prepared++;
+          }
+        }
+      }
+      if (prepared) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('execution_queue_prepared', 'workspace', 'owner', ?, ?)")
+        .bind("Execution plans prepared for approved projects", JSON.stringify({ tasksCreated: prepared, projectsChecked: (projects.results || []).length })).run();
+      return withCors(json({ projectsChecked: (projects.results || []).length, tasksCreated: prepared }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/execution/queue" && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const result = await env.DB.prepare("SELECT p.id, p.name, p.client_name, p.due_date, p.status, COUNT(t.id) AS total_tasks, SUM(CASE WHEN t.status='Completed' THEN 1 ELSE 0 END) AS completed_tasks, SUM(CASE WHEN t.status='In progress' THEN 1 ELSE 0 END) AS active_tasks, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked_tasks FROM projects p LEFT JOIN project_tasks t ON t.project_id=p.id WHERE p.status IN ('Client approved','In progress','Review') GROUP BY p.id ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC").all();
+      const projects = (result.results || []).map(p => ({ ...p, total_tasks: Number(p.total_tasks || 0), completed_tasks: Number(p.completed_tasks || 0), active_tasks: Number(p.active_tasks || 0), blocked_tasks: Number(p.blocked_tasks || 0) }));
+      return withCors(json({ projects, activeProjects: projects.length, totalTasks: projects.reduce((n,p)=>n+p.total_tasks,0), blockedTasks: projects.reduce((n,p)=>n+p.blocked_tasks,0) }), origin, allowedOrigins);
+    }
+
+    const projectPlanMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/plan$/);
+    if (projectPlanMatch && request.method === "POST") {
+      try {
+        await ensureProjectExecutionTables(env);
+        const project = await env.DB.prepare("SELECT id, name, scope, status FROM projects WHERE id = ? LIMIT 1").bind(projectPlanMatch[1]).first();
+        if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
+        if (!["Client approved", "In progress", "Review"].includes(String(project.status || ""))) return withCors(json({ error: "Only an approved or active client project can receive an execution plan." }, 409), origin, allowedOrigins);
+        await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id, project_id, status) VALUES (?, ?, 'planning')").bind(crypto.randomUUID(), project.id).run();
+        const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id = ?").bind(project.id).first();
+        let created = 0;
+        if (!Number(existing?.total || 0)) {
+          for (const task of buildProjectTaskPlan(project)) {
+            await env.DB.prepare("INSERT INTO project_tasks (id, project_id, title, description, task_type, acceptance_criteria, priority, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+              .bind(crypto.randomUUID(), project.id, task.title, task.description, task.task_type, task.acceptance_criteria, task.priority, task.sort_order).run();
+            created++;
+          }
+          await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_plan_created', 'project', ?, ?, ?)")
+            .bind(project.id, "Project execution plan created", JSON.stringify({ taskCount: created, isolatedWorkspace: true })).run();
+        }
+        const rows = await env.DB.prepare("SELECT * FROM project_tasks WHERE project_id = ? ORDER BY sort_order ASC").bind(project.id).all();
+        const workspace = await env.DB.prepare("SELECT * FROM project_workspaces WHERE project_id = ?").bind(project.id).first();
+        return withCors(json({ projectId: project.id, workspace, tasks: rows.results || [], created }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not create project plan.").slice(0, 240) }, 500), origin, allowedOrigins);
+      }
+    }
+    const projectTasksMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/tasks$/);
+    if (projectTasksMatch && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const project = await env.DB.prepare("SELECT id FROM projects WHERE id = ? LIMIT 1").bind(projectTasksMatch[1]).first();
+      if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
+      const rows = await env.DB.prepare("SELECT * FROM project_tasks WHERE project_id = ? ORDER BY sort_order ASC").bind(project.id).all();
+      return withCors(json({ tasks: rows.results || [] }), origin, allowedOrigins);
+    }
+    const projectArtifactsMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/artifacts$/);
+    if (projectArtifactsMatch && request.method === "GET") {
+      await ensureProjectExecutionTables(env);
+      const rows = await env.DB.prepare("SELECT id, project_id, task_id, title, artifact_type, content, status, created_at FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC LIMIT 50").bind(projectArtifactsMatch[1]).all();
+      return withCors(json({ artifacts: rows.results || [] }), origin, allowedOrigins);
+    }
+    const generateTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)\/generate$/);
+    if (generateTaskMatch && request.method === "POST") {
+      try { return withCors(json(await generateProjectTaskArtifact(env, generateTaskMatch[1])), origin, allowedOrigins); }
+      catch (error) {
+        const message = String(error?.message || "Could not generate project deliverable.").slice(0, 300);
+        return withCors(json({ error: message }, /not found/i.test(message) ? 404 : /not configured/i.test(message) ? 503 : 502), origin, allowedOrigins);
+      }
+    }
+    const projectTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)$/);
+    if (projectTaskMatch && request.method === "PATCH") {
+      await ensureProjectExecutionTables(env);
+      const body = await request.json().catch(() => ({}));
+      const allowed = ["Planned", "In progress", "Blocked", "Review", "Completed"];
+      const status = String(body.status || "");
+      if (!allowed.includes(status)) return withCors(json({ error: "Invalid task status." }, 400), origin, allowedOrigins);
+      const task = await env.DB.prepare("UPDATE project_tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *").bind(status, projectTaskMatch[1]).first();
+      if (!task) return withCors(json({ error: "Task not found." }, 404), origin, allowedOrigins);
+      await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_task_updated', 'project_task', ?, ?, ?)")
+        .bind(task.id, "Project task status changed", JSON.stringify({ projectId: task.project_id, status })).run();
+      return withCors(json(task), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/discovery/run" && request.method === "POST") {
+      try {
+        const body = await request.json();
+        const result = await discoverProjects(env, Array.isArray(body?.skills) ? body.skills : []);
+        if (result.status) return withCors(json({ error: result.error }, result.status), origin, allowedOrigins);
+        return withCors(json(result), origin, allowedOrigins);
+      } catch {
+        return withCors(json({ error: "Discovery request failed." }, 502), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/api/opportunities/contact-refresh-batch" && request.method === "POST") {
+      try {
+        if (!env.TAVILY_API_KEY) return withCors(json({ error: "Contact discovery is not configured." }, 503), origin, allowedOrigins);
+        const body = await request.json().catch(() => ({}));
+        const offset = Math.max(0, Math.min(200, Number(body?.offset) || 0));
+        const batchSize = 5;
+        const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM opportunities WHERE source_url IS NOT NULL AND source_url != ''").first();
+        const total = Number(totalRow?.total || 0);
+        const rowsResult = await env.DB.prepare("SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY created_at ASC LIMIT ? OFFSET ?").bind(batchSize, offset).all();
+        const rows = Array.isArray(rowsResult.results) ? rowsResult.results : [];
+        if (!rows.length) return withCors(json({ checked: 0, found: 0, total, nextOffset: offset, done: true, results: [] }), origin, allowedOrigins);
+        const response = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+        });
+        if (!response.ok) return withCors(json({ error: "Contact refresh service returned " + response.status + "." }, 502), origin, allowedOrigins);
+        const payload = await response.json();
+        const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+        const results = [];
+        let found = 0;
+        for (const row of rows) {
+          const pageText = pageMap.get(row.source_url);
+          if (!pageText) { results.push({ id: row.id, found: false, error: "Source page was not readable." }); continue; }
+          const contact = extractContactDetails(pageText, row.source_url);
+          const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
+          const recipientEmail = contact.email || publicContact.email;
+          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
+          const contactBlock = [
+            recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
+            emailInviteMarker,
+            publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "",
+            contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+            contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+            contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+          ].filter(Boolean).join("\n");
+          let description = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
+          if (contactBlock) description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+          const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
+          const note = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+          const notes = [oldNotes, note].filter(Boolean).join("\n").slice(0, 4000);
+          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
+          const hasRoute = Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod);
+          if (hasRoute) found++;
+          results.push({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: hasRoute });
+        }
+        const nextOffset = offset + rows.length;
+        return withCors(json({ checked: rows.length, found, total, nextOffset, done: nextOffset >= total, results }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Bulk contact refresh failed.").slice(0, 220) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const contactReviewMatch = url.pathname.match(/^\/api\/opportunities\/([A-Za-z0-9_-]+)\/contact-review$/);
+    if (contactReviewMatch && request.method === "POST") {
+      try {
+        const row = await env.DB.prepare("SELECT id, title, source_url, description, notes FROM opportunities WHERE id = ? LIMIT 1").bind(contactReviewMatch[1]).first();
+        if (!row) return withCors(json({ error: "Opportunity not found." }, 404), origin, allowedOrigins);
+        if (!row.source_url) return withCors(json({ error: "This opportunity has no original source URL to review." }, 400), origin, allowedOrigins);
+        if (!env.TAVILY_API_KEY) return withCors(json({ error: "Contact discovery is not configured." }, 503), origin, allowedOrigins);
+        const response = await fetch("https://api.tavily.com/extract", {
+          method: "POST",
+          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+          body: JSON.stringify({ urls: [row.source_url], extract_depth: "advanced", format: "markdown" })
+        });
+        if (!response.ok) return withCors(json({ error: "The source page could not be reviewed right now (extract service returned " + response.status + ")." }, 502), origin, allowedOrigins);
+        const payload = await response.json();
+        const page = (payload.results || []).find(item => item.url && item.raw_content);
+        if (!page) return withCors(json({ error: "No readable public page content was returned. Open the original listing and check its contact instructions." }, 404), origin, allowedOrigins);
+        const pageText = String(page.raw_content || "");
+        const contact = extractContactDetails(pageText, row.source_url);
+        const publicContact = !contact.email ? await findPublicContactEmail(env, row.title || row.source_url, row.source_url) : { email: "", sourceUrl: "" };
+        const recipientEmail = contact.email || publicContact.email;
+        const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
+        const contactBlock = [
+          recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "",
+          emailInviteMarker,
+          publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "",
+          contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+          contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+          contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+        ].filter(Boolean).join("\n");
+        let description = String(row.description || "");
+        if (contactBlock) {
+          description = description.replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
+          description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
+        }
+        const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
+        const resultNote = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+        const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
+        await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
+        return withCors(json({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Contact review failed.").slice(0, 220) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const match = url.pathname.match(/^\/api\/(opportunities|proposals|clients|projects|payments)(?:\/([A-Za-z0-9_-]+))?$/);
+    if (!match) {
+      if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
+      return withCors(json({ error: "Not found" }, 404), origin, allowedOrigins);
+    }
+    const [, resource, id] = match;
+    const config = RESOURCE_CONFIG[resource];
+
+    try {
+      if (request.method === "GET") {
+        const result = id
+          ? await env.DB.prepare(`SELECT * FROM ${config.table} WHERE id = ?`).bind(id).first()
+          : await env.DB.prepare(`SELECT * FROM ${config.table} ORDER BY created_at DESC LIMIT 200`).all();
+        if (id && !result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        return withCors(json(id ? result : result.results), origin, allowedOrigins);
+      }
+
+      if (request.method === "POST") {
+        if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
+        const record = cleanRecord(await request.json(), config.fields);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
+        const keys = Object.keys(record);
+        const placeholders = keys.map(() => "?").join(", ");
+        const result = await env.DB.prepare(
+          `INSERT INTO ${config.table} (${keys.join(", ")}) VALUES (${placeholders}) RETURNING *`
+        ).bind(...keys.map(key => record[key])).first();
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("record_created", resource, result.id, resource + " record created", JSON.stringify({ fields: keys })).run();
+        return withCors(json(result, 201), origin, allowedOrigins);
+      }
+
+      if (request.method === "PATCH" && id) {
+        const record = cleanRecord(await request.json(), config.fields);
+        if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide fields to update" }, 400), origin, allowedOrigins);
+        const keys = Object.keys(record);
+        const assignments = keys.map(key => `${key} = ?`).join(", ");
+        const result = await env.DB.prepare(
+          `UPDATE ${config.table} SET ${assignments}, updated_at = CURRENT_TIMESTAMP WHERE id = ? RETURNING *`
+        ).bind(...keys.map(key => record[key]), id).first();
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("record_updated", resource, id, resource + " record updated", JSON.stringify({ fields: keys })).run();
+        return withCors(json(result), origin, allowedOrigins);
+      }
+
+      if (request.method === "DELETE" && id) {
+        const result = await env.DB.prepare(`DELETE FROM ${config.table} WHERE id = ? RETURNING id`).bind(id).first();
+        if (!result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary) VALUES (?, ?, ?, ?)").bind("record_deleted", resource, id, resource + " record deleted").run();
+        return withCors(json({ deleted: true, id: result.id }), origin, allowedOrigins);
+      }
+
+      return withCors(json({ error: "Method not allowed" }, 405), origin, allowedOrigins);
+    } catch {
+      return withCors(json({ error: "Request failed" }, 500), origin, allowedOrigins);
+    }
+  }
+};

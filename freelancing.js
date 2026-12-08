@@ -1,0 +1,417 @@
+const KEY="freelancepilot.workspace.v1";
+const TOKEN_KEY="freelancepilot.session";
+const API_BASE="https://freelancepilot-api.qtx1356.workers.dev";
+let sessionToken=null, cloudMode=false;
+const $=id=>document.getElementById(id);
+const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
+const authGate=$("auth-gate");
+let db=load(),toastTimer;
+const resourceKeys={opportunity:"opportunities",client:"clients",project:"projects",payment:"payments"};
+const apiNames={opportunities:"opportunities",proposals:"proposals",clients:"clients",projects:"projects",payments:"payments"};
+function load(){try{return {...blank(),...JSON.parse(localStorage.getItem(KEY)||"{}")}}catch{return blank()}}
+function save(){if(!cloudMode)localStorage.setItem(KEY,JSON.stringify(db));render()}
+function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function money(v){return "₹"+Number(v||0).toLocaleString("en-IN")}
+function date(v){return v?new Date(v).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Not set"}
+function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())}
+function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
+async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
+function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
+ if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
+ if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
+ if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||"",createdAt:r.created_at};
+ return{id:r.id,name:r.invoice_number||r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",paymentLinkId:r.razorpay_payment_link_id||"",paymentLinkUrl:r.payment_link_url||"",invoiceNumber:r.invoice_number||"",invoiceUrl:r.invoice_url||"",createdAt:r.created_at};
+}
+function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_name:r.client||"",source_url:r.url||"",budget:r.budget===""?null:Number(r.budget)||null,status:r.status||"New",description:r.description||"",notes:r.notes||""};
+ if(kind==="proposals")return{opportunity_id:r.opportunityId||null,client_email:r.clientEmail||"",application_url:r.applicationUrl||"",contact_method:r.contactMethod||"",subject:r.title,body:r.body,status:r.status||"Draft"};
+ if(kind==="clients")return{name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||""};
+ if(kind==="projects")return{name:r.name,client_name:r.client||"",agreed_amount:r.amount===""?null:Number(r.amount)||null,due_date:r.due||null,status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||""};
+ return{project_id:r.projectId||null,client_name:r.client||"",amount:Number(r.amount)||0,due_date:r.due||null,status:r.status||"Pending",invoice_number:r.invoiceNumber||r.name||"",invoice_url:r.invoiceUrl||"",razorpay_payment_link_id:r.paymentLinkId||"",payment_link_url:r.paymentLinkUrl||""};
+}
+
+function inferContactDetails(source, existingMethod="", existingEmail="", existingApplicationUrl=""){
+ const text=String(source||"");
+ const sourceEmail=text.match(/Contact email \(found on source page\):\s*([^\s]+)/i)?.[1]||"";
+ const email=sourceEmail||[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
+ const appLine=text.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
+ const allLinks=[...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));
+ const applicationUrl=existingApplicationUrl||appLine?.[1]||allLinks.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v))||"";
+ const commentRequest=/\b(portfolio|sample work|work samples|samples)\b[\s\S]{0,240}\b(comment|comments)\b|\b(comment|comments)\b[\s\S]{0,240}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b[\s\S]{0,120}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
+ const privateMessageRequest=/\b(send|message|dm|pm|contact)\b[\s\S]{0,120}\b(private message|inbox|pm|dm)\b|\b(shortlisted|selected|successful)\b[\s\S]{0,120}\b(private message|message|dm|pm|inbox)\b/i.test(text);
+ const contactMethod=commentRequest?"Share portfolio or samples in the original post comments":privateMessageRequest?"Client will contact shortlisted applicants by private message":email?"Email address found on source page":applicationUrl?"Application link found on source page":(existingMethod&&!/no contact method detected/i.test(existingMethod)?existingMethod:"");
+ const eligibilityNote=/\bPhilippines\s+only\b/i.test(text)?"Group or listing appears restricted to Philippines-based applicants — confirm eligibility":/\b(preferably based in|preferred location|ideally based in)\b/i.test(text)?"Client states a preferred location — confirm whether remote applicants are accepted":"";
+ return {email,applicationUrl,contactMethod,eligibilityNote};
+}
+function hydrateProposalContacts(){
+ for(const p of db.proposals){
+  const opp=db.opportunities.find(o=>o.id===p.opportunityId);
+  const inferred=inferContactDetails([opp?.description,opp?.notes].filter(Boolean).join("\n"),p.contactMethod,p.clientEmail,p.applicationUrl);
+  p.clientEmail=inferred.email;p.applicationUrl=inferred.applicationUrl;p.contactMethod=inferred.contactMethod;
+ }
+}
+
+async function refreshGmailStatus(){
+ if(!cloudMode)return;
+ try{
+  const status=await api("/api/gmail/status");
+  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Automatic sending is enabled for verified listings that invite email proposals.":"Gmail is not connected yet.";
+  $("gmail-connect").hidden=!!status.connected;
+  $("gmail-disconnect").hidden=!status.connected;
+ }catch(error){$("gmail-status").textContent=error.message;}
+}
+$("gmail-connect")?.addEventListener("click",async()=>{
+ const button=$("gmail-connect");button.disabled=true;button.textContent="Opening Google…";
+ try{const result=await api("/api/gmail/connect",{method:"POST",body:"{}"});window.location.href=result.authorizationUrl;}
+ catch(error){toast(error.message);button.disabled=false;button.textContent="Connect Gmail";}
+});
+$("gmail-disconnect")?.addEventListener("click",async()=>{
+ if(!confirm("Disconnect Gmail from FreelancePilot?"))return;
+ try{await api("/api/gmail/disconnect",{method:"POST",body:"{}"});await refreshGmailStatus();toast("Gmail disconnected.");}catch(error){toast(error.message);}
+});
+async function syncEmailDeliveryOnLoad(){if(!cloudMode)return;try{await api("/api/gmail/check-replies",{method:"POST",body:"{}"});const latest=await api("/api/proposals");db.proposals=latest.map(row=>fromCloud("proposals",row));render();}catch(error){console.warn("Automatic Gmail delivery sync skipped:",error?.message||error);}}
+async function refreshActivity(){
+ if(!cloudMode)return;
+ try{
+  const rows=await api("/api/activity");
+  const target=$("overview-activity");if(!target)return;
+  target.innerHTML=rows.length?rows.map(item=>card(item.summary,item.entity_type+" · "+(item.details||""),date(item.created_at),"",item.event_type)).join(""):'<div class="empty">No activity has been recorded yet.</div>';
+ }catch(error){console.warn("Activity refresh failed:",error.message);}
+}
+async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();await refreshActivity();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
+$("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
+$("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.textContent=error.message+" Your existing local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";$("login-password").value="";}});
+async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
+const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
+document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.view)));
+document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
+document.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>openForm(b.dataset.add)));
+const discoverySources=[
+ {name:"Upwork",domain:"upwork.com/jobs",detail:"Website, SEO, design, writing and virtual-assistant projects"},
+ {name:"Freelancer",domain:"freelancer.com/projects",detail:"Fixed-price and hourly projects across many categories"},
+ {name:"PeoplePerHour",domain:"peopleperhour.com/freelance-jobs",detail:"Client projects for creative, marketing and development work"},
+ {name:"Guru",domain:"guru.com/d/jobs",detail:"Freelance jobs across business and technical services"},
+ {name:"Workana",domain:"workana.com/jobs",detail:"Remote projects in development, design and marketing"}
+];
+function renderDiscovery(){
+ const field=$("discovery-keywords");
+ if(!field||!$("discovery-results"))return;
+ const skills=(field.value||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const searches=skills.length?skills:["freelance projects"];
+ $("discovery-results").innerHTML=discoverySources.map(source=>{
+   const links=searches.map(skill=>{
+     const query=source.name+" "+skill+" freelance jobs";
+     const url="https://www.google.com/search?q="+encodeURIComponent(query)+"&tbs=qdr:w";
+     return '<a class="secondary-btn discovery-skill-link" href="'+url+'" target="_blank" rel="noopener noreferrer"> '+esc(skill)+' ↗</a>';
+   }).join("");
+   return '<article class="discovery-card"><div class="tag">Individual skill searches · Last week</div><h3>'+esc(source.name)+'</h3><p>'+esc(source.detail)+'</p><div class="discovery-skill-links">'+links+'</div></article>';
+ }).join("");
+}
+
+function renderRejectedDiscovery(samples){
+  const panel=$("discovery-rejections");
+  if(!panel)return;
+  const items=Array.isArray(samples)?samples.slice(0,12):[];
+  if(!items.length){panel.hidden=true;panel.innerHTML="";return;}
+  panel.hidden=false;
+  panel.innerHTML='<div class="rejection-heading"><div><strong>Why these results were skipped</strong><p>Review these examples to help us improve project matching.</p></div><span>'+items.length+' examples</span></div><div class="rejection-list">'+items.map(item=>{
+    const title=String(item.title||"Untitled result");
+    let safeUrl="";
+    try{const parsed=new URL(String(item.url||""));if(parsed.protocol==="https:"||parsed.protocol==="http:")safeUrl=parsed.href;}catch{}
+    return '<article class="rejection-item"><div><strong>'+esc(title)+'</strong><small>'+esc(item.reason||"Did not pass project-detail quality filter")+'</small></div>'+(safeUrl?'<a href="'+esc(safeUrl)+'" target="_blank" rel="noopener noreferrer">Review source ↗</a>':'<span class="helper">No valid source link</span>')+'</article>';
+  }).join("")+'</div>';
+}
+async function autoCreateInvitedProposals(opportunities){
+  const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
+  const eligible=(opportunities||[]).filter(o=>{
+    const text=String(o.description||"");
+    return !existing.has(o.id) && /Email applications invited \(source page\):\s*yes/i.test(text) &&
+      /Contact email \(found on source page\):\s*[^\s]+/i.test(text) && !!o.url;
+  }).slice(0,5);
+  let created=0,sent=0;
+  for(const opportunity of eligible){
+    try{
+      const before=db.proposals.length;
+      await draftProposal(opportunity);
+      existing.add(opportunity.id);
+      if(db.proposals.length>before){created++;if(db.proposals.find(p=>p.opportunityId===opportunity.id)?.status==="Sent")sent++;}
+    }catch(error){console.warn("Automatic proposal preparation failed for "+opportunity.id,error);}
+  }
+  return {created,sent};
+}
+async function scanWebForProjects(){
+  const status=$("discovery-status");
+  const setStatus=(message)=>{if(status)status.textContent="Discovery status: "+message;};
+  if(!cloudMode || !sessionToken){setStatus("Please sign in to the cloud workspace before scanning.");toast("Sign in to the cloud workspace before running automatic discovery.");return;}
+  const skills=[...new Set(($("discovery-keywords")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,5);
+  if(!skills.length){setStatus("Enter at least one skill keyword.");toast("Enter at least one skill keyword.");return;}
+  const button=$("scan-discovery");
+  button.disabled=true;button.textContent="Scanning the web…";setStatus("Scanning the public web. Please wait…");
+  try{
+    const result=await api("/api/discovery/run",{method:"POST",body:JSON.stringify({skills})});
+    const records=await api("/api/opportunities");
+    db.opportunities=records.map(record=>fromCloud("opportunities",record));
+    render();
+    const outreach=await autoCreateInvitedProposals(db.opportunities);
+    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; contact pages checked "+(result.contactChecked||0)+"; contact routes found "+(result.contactEnriched||0)+"; contact extraction unavailable "+(result.contactReviewFailed||0)+"; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+". Automatic proposals created: "+outreach.created+"; sent: "+outreach.sent+".";
+    setStatus(message);
+    renderRejectedDiscovery(result.rejectedSamples||[]);
+    toast(message);
+    if(result.errors?.length){setStatus(message+" Warnings: "+result.errors.join("; "));console.warn("FreelancePilot discovery warnings:",result.errors);}
+  }catch(error){setStatus("Scan failed: "+error.message);toast(error.message);}
+  finally{button.disabled=false;button.textContent="Scan web & save projects";}
+}
+$("scan-discovery")?.addEventListener("click",scanWebForProjects);
+$("run-discovery")?.addEventListener("click",renderDiscovery);
+$("discovery-keywords")?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();renderDiscovery();}});
+$("discovery-keywords")?.addEventListener("input",()=>{if($("discovery-results")?.children.length)renderDiscovery();});
+renderDiscovery();
+function formFields(type){
+ const common=(label,name,placeholder="",kind="text",required=false)=>`<label>${label}${required?" *":""}<input name="${name}" type="${kind}" placeholder="${placeholder}" ${required?"required":""}></label>`;
+ const area=(label,name,placeholder="")=>`<label>${label}<textarea name="${name}" rows="3" placeholder="${placeholder}"></textarea></label>`;
+ const select=(label,name,opts)=>`<label>${label}<select name="${name}">${opts.map(o=>`<option>${o}</option>`).join("")}</select></label>`;
+ if(type==="opportunity")return common("Project / job title","title","e.g. WordPress website redesign","text",true)+common("Client / company","client","Client name")+common("Source URL","url","https://…","url")+common("Budget (₹)","budget","e.g. 15000","number")+select("Status","status",["New","Shortlisted","Proposal drafted","Won","Closed"])+area("Project description","description","What does the client need?")+area("Notes","notes","Why is this a good fit?");
+ if(type==="client")return common("Client / business name","name","Client name","text",true)+common("Contact email","email","name@example.com","email")+common("Website","website","https://…","url")+area("Notes","notes","Contact details or preferences");
+ if(type==="project")return common("Project name","name","Website redesign","text",true)+common("Client","client","Client / company")+common("Agreed amount (₹)","amount","e.g. 25000","number")+common("Due date","due","","date")+select("Status","status",["Not started","Client approved","In progress","Review","Delivered","Completed"])+area("Scope / deliverables","scope","Agreed work and milestones")+common("Delivery URL","deliverable_url","https://...","url")+area("Progress notes","progress_notes","Work completed, next steps and blockers");
+ return common("Invoice / milestone number","invoiceNumber","e.g. FP-2026-001","text",true)+common("Client","client","Client name")+common("Amount (₹)","amount","e.g. 10000","number")+common("Due date","due","","date")+select("Status","status",["Pending","Paid","Overdue"])+common("Invoice URL","invoiceUrl","https://...","url");
+}
+function openForm(type){const labels={opportunity:"Add opportunity",client:"Add client",project:"Add project",payment:"Add payment"};$("modal-body").innerHTML=`<div class="eyebrow">WORKSPACE ENTRY</div><h2 id="modal-title">${labels[type]}</h2><form id="entry-form" class="entry-form">${formFields(type)}<div class="form-actions"><button type="button" class="secondary-btn" id="cancel-form">Cancel</button><button class="primary-btn" type="submit">Save entry</button></div></form>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("cancel-form").onclick=closeModal;$("entry-form").onsubmit=async e=>{e.preventDefault();const button=e.currentTarget.querySelector('[type="submit"]');button.disabled=true;try{const d=Object.fromEntries(new FormData(e.currentTarget).entries());const kind=resourceKeys[type],record={id:id(),...d,createdAt:new Date().toISOString()};if(cloudMode){const saved=await api("/api/"+kind,{method:"POST",body:JSON.stringify(toCloud(kind,record))});db[kind].unshift(fromCloud(kind,saved));}else db[kind].unshift(record);save();closeModal();toast(cloudMode?"Saved to cloud database.":"Saved to this browser.");}catch(error){toast(error.message);button.disabled=false;}}}
+function closeModal(){$("modal").classList.remove("open");$("modal").setAttribute("aria-hidden","true")}
+$("modal-close").onclick=closeModal;$("modal").addEventListener("click",e=>{if(e.target===$("modal"))closeModal()});document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
+function card(title,sub,meta,actions="",tag=""){return `<article class="item-card"><div class="item-top"><span class="tag">${esc(tag||"Record")}</span><small>${esc(meta||"")}</small></div><h3>${esc(title||"Untitled")}</h3><p>${esc(sub||"")}</p><div class="item-actions">${actions}</div></article>`}
+function action(label,act,key,cls=""){return `<button class="small-btn ${cls}" data-action="${act}" data-id="${key}">${label}</button>`}
+function opportunityFitScore(opp){
+ const text=[opp.title,opp.client,opp.description,opp.notes].join(" ").toLowerCase();
+ const groups=[
+  {terms:["wordpress","website development","web developer","elementor","woocommerce"],weight:24},
+  {terms:["seo","keyword research","backlink","search engine optimization"],weight:22},
+  {terms:["canva","graphic design","graphic designer","thumbnail","photoshop","image editing"],weight:20},
+  {terms:["video editing","video editor","youtube video","reels","short-form video"],weight:20},
+  {terms:["social media","instagram","facebook","content creator","community manager"],weight:18},
+  {terms:["article writing","content writing","blog writing","copywriting"],weight:18},
+  {terms:["excel","data entry","spreadsheet","virtual assistant"],weight:16},
+  {terms:["freelance","freelancer","contract","remote","paid project","hiring","apply now"],weight:8}
+ ];
+ let score=0;
+ for(const group of groups) if(group.terms.some(term=>text.includes(term))) score+=group.weight;
+ if(/\b(unpaid|volunteer|internship|commission only|buy now|add to cart|product details)\b/i.test(text)) score-=25;
+ return Math.max(0,Math.min(100,score));
+}
+function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"Possible match":"Low match"}
+function isDemoRecord(record){
+ const label=[record.name,record.title,record.client,record.scope,record.description].filter(Boolean).join(" ");
+ return /\b(?:demo|test)\b/i.test(label);
+}
+function render(){
+ db.proposals.forEach(p=>{p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha")});
+ $("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=db.proposals.length;
+ $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=db.proposals.length;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent").length;$("stat-projects").textContent=db.projects.filter(p=>["In progress","Review"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length;$("stat-projects-won").textContent=db.projects.filter(p=>["Client approved","Won"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length;$("stat-client-replies").textContent=db.proposals.filter(p=>!!p.replyReceivedAt).length;
+ $("stat-due").textContent=money(db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/\b(?:demo|test)\b/i.test(String(p.client||"")+" "+String(p.name||""))).reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0));
+ const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
+ const sentProposals=db.proposals.filter(p=>p.sentAt||p.status==="Sent"||p.deliveryStatus==="bounced").sort((a,b)=>new Date(b.sentAt||b.createdAt||0)-new Date(a.sentAt||a.createdAt||0)).slice(0,8);$("overview-sent-proposals").innerHTML=sentProposals.length?sentProposals.map(p=>{const bounced=p.deliveryStatus==="bounced";const label=bounced?"BOUNCED — NOT DELIVERED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT — DELIVERY NOT CONFIRMED";const detail=bounced?(p.deliveryError||"Gmail reported that this address could not receive the email."):(p.clientEmail||"Recipient not recorded");return card(p.title,detail,date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),label);}).join(''):'<div class="empty">No proposal emails have been sent yet.</div>';
+ const emailAttempts=db.proposals.filter(p=>!!p.sentAt||p.deliveryStatus==="bounced");
+ const emailBounces=emailAttempts.filter(p=>p.deliveryStatus==="bounced");
+ const emailReplies=emailAttempts.filter(p=>!!p.replyReceivedAt);
+ const emailUnconfirmed=emailAttempts.filter(p=>p.deliveryStatus!=="bounced"&&p.deliveryStatus!=="delivered");
+ $("overview-email-delivery").innerHTML='<article class="stat-card"><div class="stat-label">Emails sent</div><div class="stat-number">'+emailAttempts.length+'</div><div class="stat-note">Accepted by Gmail</div></article><article class="stat-card"><div class="stat-label">Bounced</div><div class="stat-number">'+emailBounces.length+'</div><div class="stat-note">Delivery failure detected</div></article><article class="stat-card"><div class="stat-label">Replies received</div><div class="stat-number">'+emailReplies.length+'</div><div class="stat-note">Client replies detected</div></article><article class="stat-card"><div class="stat-label">Delivery unconfirmed</div><div class="stat-number">'+emailUnconfirmed.length+'</div><div class="stat-note">No bounce or delivery confirmation yet</div></article>';
+ $("overview-email-failures").innerHTML=emailBounces.length?emailBounces.map(p=>card(p.title,p.clientEmail+" · "+(p.deliveryError||"Delivery failed"),date(p.sentAt||p.createdAt),action("View details","view-proposal",p.id),"BOUNCED")).join(''):'<div class="empty">No email delivery failures have been detected.</div>';
+ const clientReplies=db.proposals.filter(p=>p.replyReceivedAt).sort((a,b)=>new Date(b.replyReceivedAt)-new Date(a.replyReceivedAt)).slice(0,8);$("overview-client-replies").innerHTML=clientReplies.length?clientReplies.map(p=>card(p.replySubject||p.title,p.replySnippet||"Client replied. Open Gmail to read the full message.",date(p.replyReceivedAt),action("View proposal","view-proposal",p.id)+(p.replyClassification==="positive"?action("Review & approve project","approve-project",p.id):""),"REPLIED · "+String(p.replyClassification||"needs_review").toUpperCase()+" · "+(p.replyFrom||p.clientEmail))).join(""):'<div class="empty">No client replies detected yet. Select “Check client replies” to scan Gmail threads.</div>';
+ const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
+ const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
+ $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
+ $("proposals-list").innerHTML=db.proposals.map(p=>card(p.title,p.body,date(p.createdAt),action("View draft","view-proposal",p.id)+(p.status!=="Sent"?action("Auto-send if eligible","auto-send",p.id):""),p.status+(p.sentAt?" · "+date(p.sentAt):""))).join("");$("proposals-empty").style.display=db.proposals.length?"none":"block";
+ $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
+ const visibleProjects=db.projects.filter(p=>!isDemoRecord(p));$("projects-list").innerHTML=visibleProjects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=visibleProjects.length?"none":"block";
+ const visiblePayments=db.payments.filter(p=>!isDemoRecord(p));$("payments-list").innerHTML=visiblePayments.map(p=>card(p.name,(p.client||"")+" · "+money(p.amount),(p.invoiceUrl?"Invoice attached · ":"")+date(p.due),(p.paymentLinkUrl?'<a class="small-btn" href="'+esc(p.paymentLinkUrl)+'" target="_blank" rel="noopener noreferrer">Open payment link</a>':action("Create Razorpay link","razorpay-link",p.id))+"",p.status)).join("");$("payments-empty").style.display=visiblePayments.length?"none":"block";
+}
+
+function openProjectApproval(proposal){
+ const opportunity=db.opportunities.find(o=>o.id===proposal.opportunityId);
+ const defaultName=opportunity?.title||proposal.title||"Client project";
+ const defaultClient=opportunity?.client||proposal.replyFrom||proposal.clientEmail||"";
+ const defaultScope=opportunity?.description||"";
+ $("modal-body").innerHTML='<div class="eyebrow">OWNER APPROVAL REQUIRED</div><h2 id="modal-title">Approve and start client project</h2><p class="helper">The reply looks positive, but this is only an AI hint. Review the client's message and confirm the agreed price, deadline and scope. No project is created until you approve below.</p><div class="notice"><strong>Client reply:</strong> '+esc(proposal.replySnippet||"Open Gmail to read the full reply.")+'</div><form id="approve-project-form" class="entry-form"><label>Project name *<input name="name" required value="'+esc(defaultName)+'"></label><label>Client name *<input name="client" required value="'+esc(defaultClient)+'"></label><label>Agreed amount (₹) *<input name="amount" type="number" min="1" step="1" required value="'+esc(opportunity?.budget||"")+'"></label><label>Delivery deadline *<input name="due" type="date" required></label><label>Agreed scope and deliverables *<textarea name="scope" rows="4" required>'+esc(defaultScope)+'</textarea></label><div class="form-actions"><button type="button" class="secondary-btn" id="cancel-project-approval">Cancel</button><button type="submit" class="primary-btn">Approve & create project</button></div></form>';
+ $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("cancel-project-approval").onclick=closeModal;
+ $("approve-project-form").onsubmit=async e=>{
+  e.preventDefault();const button=e.currentTarget.querySelector('[type="submit"]');button.disabled=true;
+  try{
+   const d=Object.fromEntries(new FormData(e.currentTarget).entries());
+   const clientEmail=proposal.clientEmail||((String(proposal.replyFrom||"").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)||[])[0]||"");
+   let client=db.clients.find(c=>clientEmail&&c.email.toLowerCase()===clientEmail.toLowerCase());
+   if(!client){const clientData={name:d.client,email:clientEmail,website:"",notes:"Created from approved FreelancePilot proposal "+proposal.id};const savedClient=await api("/api/clients",{method:"POST",body:JSON.stringify(toCloud("clients",clientData))});client=fromCloud("clients",savedClient);db.clients.unshift(client);}
+   const projectData={name:d.name,client:d.client,amount:d.amount,due:d.due,status:"Client approved",scope:d.scope};
+   const savedProject=await api("/api/projects",{method:"POST",body:JSON.stringify(toCloud("projects",projectData))});
+   db.projects.unshift(fromCloud("projects",savedProject));
+   if(opportunity)await patchRecord("opportunities",opportunity,{status:"Won"});
+   render();closeModal();await refreshActivity();toast("Project created after your approval. Work has not started automatically.");
+  }catch(error){toast("Could not create project: "+error.message);button.disabled=false;}
+ };
+}
+
+async function patchRecord(kind,record,changes){if(cloudMode){const saved=await api("/api/"+kind+"/"+record.id,{method:"PATCH",body:JSON.stringify(toCloud(kind,{...record,...changes}))});Object.assign(record,fromCloud(kind,saved));}else Object.assign(record,changes);save()}
+async function deleteRecord(kind,record){if(cloudMode)await api("/api/"+kind+"/"+record.id,{method:"DELETE"});db[kind]=db[kind].filter(x=>x.id!==record.id);save()}
+function cleanProposalBrief(value){
+ return String(value||"")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi," ")
+  .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi," ")
+  .replace(/<[^>]*>/g," ")
+  .replace(/!\[([^\]]*)\]\([^)]*\)/g," ")
+  .replace(/\[([^\]]+)\]\s*\([^)]*\)/g,"$1")
+  .replace(/\b(?:log\s*in|sign\s*up|login|signup|skip to navigation|skip to content)\b/gi," ")
+  .replace(/https?:\/\/[^\s)]+/gi," ")
+  .replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
+  .replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
+  .replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(Number(n)))
+  .replace(/&[a-z][a-z0-9]+;/gi," ")
+  .replace(/(^|\s)[#*_>]+/g," ").replace(/\s+/g," ").trim().slice(0,420);
+}
+async function draftProposal(opp){
+ const brief=cleanProposalBrief(opp.description);
+ const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";
+ const text=(String(opp.title||"")+" "+brief).toLowerCase();
+ const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
+ const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
+ const inferred=inferContactDetails(contactText,"");
+ const contactEmail=inferred.email, applicationUrl=inferred.applicationUrl, contactMethod=inferred.contactMethod, eligibilityNote=inferred.eligibilityNote;
+ const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
+
+${sourceLine}
+
+${focus}
+
+My proposed approach:
+1. Confirm the scope, deliverables, format and acceptance criteria.
+2. Agree on the price, milestones and deadline before work starts.
+3. Complete the work and share a review version for your feedback.
+4. Make the agreed revisions and deliver the final files.
+
+I can share relevant samples if helpful. I would be happy to confirm a fair quote and delivery schedule after reviewing the full requirements.
+
+Could you share the expected deliverables, deadline and any reference examples?
+
+Best regards
+Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
+ if(cloudMode){
+   const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});
+   db.proposals.unshift({...record,...fromCloud("proposals",saved),applicationUrl:record.applicationUrl,contactMethod:record.contactMethod});
+   save();
+   go("proposals");
+   toast("Proposal draft saved. Nothing was sent.");
+   try{await patchRecord("opportunities",opp,{status:"Proposal drafted"});}
+   catch(error){console.warn("Proposal saved, but opportunity status could not be updated:",error);toast("Draft saved. Opportunity status update failed; you can still view the proposal.");}
+    const savedProposal=db.proposals.find(p=>p.id===record.id);
+    if(contactEmail) await autoSendProposal(savedProposal);
+ }else{
+   db.proposals.unshift(record);opp.status="Proposal drafted";save();go("proposals");toast("Proposal draft created. Nothing was sent.");
+ }
+}
+async function autoSendProposal(p){
+  if(!cloudMode || !p?.id || p.status==="Sent" || !p.clientEmail) return false;
+  try{
+    const result=await api("/api/proposals/"+encodeURIComponent(p.id)+"/send",{method:"POST",body:JSON.stringify({mode:"automatic"})});
+    p.clientEmail=result.to;p.status="Sent";p.sentAt=result.sentAt;save();toast("Proposal automatically sent to "+result.to+".");return true;
+  }catch(error){
+    if(/does not verify|not sent automatically/i.test(String(error.message||""))) return false;
+    toast("Proposal saved but automatic email was not sent: "+error.message);return false;
+  }
+}
+function openSendProposal(p){
+ p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
+ if(!cloudMode){toast("Sign in to the cloud workspace before sending.");return;}
+ const recipient=String(p.clientEmail||"");
+ const subject=String(p.title||"Proposal for your project");
+ const body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
+ $("modal-body").innerHTML=`<div class="eyebrow">EMAIL APPROVAL</div><h2 id="modal-title">Review proposal email</h2><p class="helper">Check the recipient, subject and complete message. Nothing is sent until you press the final send button and confirm.</p><form id="send-proposal-form" class="entry-form"><label>Recipient email *<input id="send-to" type="email" required maxlength="254" value="${esc(recipient)}" placeholder="client@example.com"></label><label>Subject *<input id="send-subject" required maxlength="240" value="${esc(subject)}"></label><label>Email message *<textarea id="send-body" rows="12" required maxlength="20000">${esc(body)}</textarea></label><div class="notice">This will send one email from your connected Gmail account. Make sure the client address and all placeholders (portfolio link, price, timeline, and your name) are correct.</div><div class="form-actions"><button type="button" class="secondary-btn" id="cancel-send">Cancel</button><button type="submit" class="primary-btn" id="confirm-send">Send email now</button></div></form>`;
+ $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+ $("cancel-send").onclick=closeModal;
+ $("send-proposal-form").onsubmit=async e=>{
+  e.preventDefault();
+  const to=$("send-to").value.trim(),emailSubject=$("send-subject").value.trim(),emailBody=$("send-body").value;
+  if(!confirm("Send this proposal email to "+to+" from your connected Gmail account?"))return;
+  const button=$("confirm-send");button.disabled=true;button.textContent="Sending…";
+  try{
+   const result=await api("/api/proposals/"+encodeURIComponent(p.id)+"/send",{method:"POST",body:JSON.stringify({approved:true,to,subject:emailSubject,body:emailBody})});
+   p.clientEmail=result.to;p.title=emailSubject;p.body=emailBody;p.status="Sent";p.sentAt=result.sentAt;save();closeModal();toast("Proposal email sent to "+result.to+".");
+  }catch(error){toast(error.message);button.disabled=false;button.textContent="Send email now";}
+ };
+}
+document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
+ if(a==="refresh-activity"){await refreshActivity();toast("Activity refreshed.");}
+  if(a==="check-client-replies"){
+  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+  const original=b.textContent;b.textContent="Checking Gmail…";
+  try{
+   const result=await api("/api/gmail/check-replies",{method:"POST",body:"{}"});
+   const latest=await api("/api/proposals");
+   db.proposals=latest.map(row=>fromCloud("proposals",row));
+   render();
+   toast("Gmail checked: "+result.checked+" sent proposals scanned; "+result.repliesFound+" client replies; "+(result.bouncesFound||0)+" bounced emails.");
+  }catch(error){toast("Could not check replies: "+error.message);}
+  finally{b.textContent=original;b.disabled=false;}
+ }
+ if(a==="bulk-refresh-contacts"){
+  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+  if(!confirm("Recheck every saved opportunity that has an original source URL? This may take several minutes and use your web-extraction quota."))return;
+  const original=b.textContent;b.disabled=true;b.textContent="Refreshing…";
+  let offset=0,checked=0,found=0,sentNow=0,sendBlocked=0,done=false;
+  try{
+   while(!done){
+    const batch=await api("/api/opportunities/contact-refresh-batch",{method:"POST",body:JSON.stringify({offset})});
+    checked+=Number(batch.checked||0);found+=Number(batch.found||0);offset=Number(batch.nextOffset||offset);done=Boolean(batch.done);
+    for(const item of batch.results||[]){const opp=db.opportunities.find(o=>o.id===item.id);if(opp){if(item.description)opp.description=item.description;if(item.notes)opp.notes=item.notes;}}
+    b.textContent="Checked "+checked+"…";
+    if(!batch.checked&&!done)throw new Error("Refresh stopped before all opportunities were checked.");
+   }
+   save();
+    hydrateProposalContacts();
+    // Existing opportunities may gain a verified invitation email during refresh.
+    // Create their proposal automatically before attempting any sends.
+    const outreach=await autoCreateInvitedProposals(db.opportunities);
+    for(const proposal of db.proposals.filter(item=>item.status!=="Sent" && item.clientEmail)){
+      await patchRecord("proposals",proposal,{clientEmail:proposal.clientEmail,applicationUrl:proposal.applicationUrl,contactMethod:proposal.contactMethod});
+      const sent=await autoSendProposal(proposal);if(sent)sentNow++;else sendBlocked++;
+    }
+    render();
+    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+outreach.created+" invited proposals created; "+(sentNow+outreach.sent)+" emails sent; "+sendBlocked+" existing proposals not sent (eligibility, verification or sending limit).");
+  }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
+  finally{b.textContent=original;b.disabled=false;}
+ }
+ if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
+ if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
+  if(a==="refresh-contact"){const o=db.opportunities.find(x=>x.id===key);if(o){
+    let status=b.parentElement.querySelector("[data-contact-status]");
+    if(!status){status=document.createElement("span");status.dataset.contactStatus="";status.className="helper";b.insertAdjacentElement("afterend",status);}
+    b.textContent="Checking…";status.textContent="Reading the original project page…";
+    try{
+     const result=await api("/api/opportunities/"+encodeURIComponent(o.id)+"/contact-review",{method:"POST",body:"{}"});
+     o.description=result.description||o.description;o.notes=result.notes||o.notes;
+     for(const p of db.proposals.filter(item=>item.opportunityId===o.id)){
+      const details=inferContactDetails([o.description,o.notes].join("\n"),p.contactMethod,p.clientEmail,p.applicationUrl);
+      p.clientEmail=details.email;p.applicationUrl=details.applicationUrl;p.contactMethod=details.contactMethod;
+      if(cloudMode)await patchRecord("proposals",p,{clientEmail:p.clientEmail,applicationUrl:p.applicationUrl,contactMethod:p.contactMethod});
+     }
+     save();
+     for(const proposal of db.proposals.filter(item=>item.opportunityId===o.id && item.status!=="Sent" && item.clientEmail)){await autoSendProposal(proposal);}
+      const refreshedButton=[...document.querySelectorAll('[data-action="refresh-contact"]')].find(el=>el.dataset.id===o.id);
+     if(refreshedButton){status=refreshedButton.parentElement.querySelector("[data-contact-status]");if(!status){status=document.createElement("span");status.dataset.contactStatus="";status.className="helper";refreshedButton.insertAdjacentElement("afterend",status);}}
+     status.textContent=result.email?"Email found: "+result.email:result.applicationUrl?"Application link found. Open the original listing to apply.":"Page checked, but no public email or application link was available. The listing may require an on-platform application.";
+     toast(result.email?"Client email found and saved.":result.applicationUrl?"Application link found and saved.":"Page checked; no public email/application link was found.");
+    }catch(error){status.textContent="Contact check failed: "+error.message;toast("Contact check failed: "+error.message);}
+    finally{b.textContent="Refresh contact details";}
+   }}if(a==="delete-opportunity"||a==="delete-client"){const kind=a==="delete-opportunity"?"opportunities":"clients",x=db[kind].find(v=>v.id===key);if(x&&confirm("Delete this record?"))await deleteRecord(kind,x)}
+ if(a==="status"){const o=db.opportunities.find(x=>x.id===key);if(o){const opts=["New","Shortlisted","Proposal drafted","Won","Closed"];await patchRecord("opportunities",o,{status:opts[(opts.indexOf(o.status)+1)%opts.length]})}}
+ if(a==="send-proposal"){const p=db.proposals.find(x=>x.id===key);if(p)openSendProposal(p)}
+  if(a==="auto-send"){const p=db.proposals.find(x=>x.id===key);if(p){const sent=await autoSendProposal(p);if(!sent)toast("Not sent: the original listing must publish this email and invite proposals by email.");}}
+ if(a==="view-proposal"){const p=db.proposals.find(x=>x.id===key);if(p){const relatedOpp=db.opportunities.find(o=>o.id===p.opportunityId);const contactText=[relatedOpp?.description,relatedOpp?.notes].filter(Boolean).join("\n");const methodLine=contactText.match(/Contact method \(from source page\):\s*([^\n]+)/i);const eligibilityLine=contactText.match(/Eligibility review:\s*([^\n]+)/i);const plainCommentRequest=/\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(contactText);const plainPrivateRequest=/\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(contactText);const inferred=inferContactDetails(contactText,p.contactMethod,p.clientEmail,p.applicationUrl);const eligibilityNote=eligibilityLine?.[1]||inferred.eligibilityNote;const contactMethod=methodLine?.[1]||inferred.contactMethod;const outreachDraft=/comments?/.test(contactMethod.toLowerCase())?`Hello! I'm interested in helping with your project. I can share my portfolio and relevant sample work for your review: [Insert portfolio link]. I'd be happy to discuss the project scope, timeline and a budget-friendly rate. Thank you!`:/private message|\bpm\b|\bdm\b/i.test(contactMethod.toLowerCase())?`Hello! I saw your project listing and would be interested in discussing how I can help. I can share my portfolio and relevant sample work here: [Insert portfolio link]. Could you please share the project scope, expected timeline and budget range? Thank you!`:"";const applyLink=p.applicationUrl||[...contactText.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,"")).find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==relatedOpp?.url)||"";$("modal-body").innerHTML=`<div class="eyebrow">PROPOSAL DRAFT</div><h2 id="modal-title">${esc(p.title)}</h2><p class="helper">Status: ${esc(p.status)}. This draft has not been emailed.</p><div class="notice"><strong>Contact method:</strong> ${esc(contactMethod||"Not found in saved listing — open the original source and check its instructions")}<br><strong>Email:</strong> ${p.clientEmail?esc(p.clientEmail):"Not found in saved project details"}<br>${eligibilityNote?`<strong>Eligibility review:</strong> ${esc(eligibilityNote)}<br>`:""}<strong>Contact destination:</strong> ${p.clientEmail?esc(p.clientEmail):"No email address was found in the extracted project details."}<br><strong>Application page:</strong> ${applyLink?`<a href="${esc(applyLink)}" target="_blank" rel="noopener noreferrer">Open application page</a>`:relatedOpp?.url?`<a href="${esc(relatedOpp.url)}" target="_blank" rel="noopener noreferrer">Open original listing and check application instructions</a>`:"No application link was extracted; review the source listing."}</div>${outreachDraft?`<h3>Contact message draft</h3><p class="helper">Use this message only if it matches the client's instructions. Add your real portfolio link before posting or messaging.</p><pre class="proposal-text" id="outreach-draft">${esc(outreachDraft)}</pre>`:""}<h3>Project proposal</h3><pre class="proposal-text">${esc(p.body)}</pre><div class="form-actions">${outreachDraft?`<button class="secondary-btn" id="copy-outreach">Copy contact message</button>`:""}<button class="secondary-btn" id="copy-proposal">Copy proposal</button><button class="primary-btn" id="close-proposal">Close</button></div>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("close-proposal").onclick=closeModal;if(outreachDraft)$("copy-outreach").onclick=()=>navigator.clipboard?.writeText(outreachDraft).then(()=>toast("Copied contact message. Nothing was sent."),()=>toast("Copy unavailable in this browser."));$("copy-proposal").onclick=()=>navigator.clipboard?.writeText(p.body).then(()=>toast("Copied proposal text."),()=>toast("Copy unavailable in this browser."))}}
+ if(a==="project-status"){const p=db.projects.find(x=>x.id===key);if(p){const s=["Not started","Client approved","In progress","Review","Delivered","Completed"];await patchRecord("projects",p,{status:s[(s.indexOf(p.status)+1)%s.length]})}}
+ if(a==="approve-project"){const p=db.proposals.find(x=>x.id===key);if(p&&p.replyReceivedAt&&p.replyClassification==="positive"&&cloudMode)openProjectApproval(p);else toast("This reply is not classified as positive. Review the message manually first.");}
+  if(a==="razorpay-link"){
+   const p=db.payments.find(x=>x.id===key);if(!p||!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+   const original=b.textContent;b.textContent="Creating link…";
+   try{const result=await api("/api/payments/"+encodeURIComponent(p.id)+"/razorpay-link",{method:"POST",body:"{}"});p.paymentLinkId=result.id;p.paymentLinkUrl=result.short_url;save();await refreshActivity();toast("Razorpay payment link is ready. Use Open payment link in the payment record.");}
+   catch(error){toast(error.message);}finally{b.textContent=original;}
+  }
+  if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
+ }catch(error){toast(error.message)}finally{b.disabled=false}});
+$("opportunity-search").addEventListener("input",render);$("opportunity-filter").addEventListener("change",render);
+render();restoreSession();

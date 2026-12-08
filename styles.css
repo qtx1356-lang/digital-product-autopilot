@@ -28,3 +28,6 @@
   .form-actions { flex-wrap: wrap; }
   .form-actions button { flex: 1; }
 }
+
+/* FreelancePilot entry link */
+.freelance-link { text-decoration: none; }
