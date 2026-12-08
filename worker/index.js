@@ -294,7 +294,7 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
       contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
       contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
     ].filter(Boolean).join("\n");
-    const baseDescription = String(row.description || "").replace(/\n\nContact email \\(found on source page\\):[^\n]*(?:\n[^\n]*)*/g, "").slice(0, 10000);
+    const baseDescription = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "").slice(0, 10000);
     const description = contactBlock ? (baseDescription + "\n\n" + contactBlock).slice(0, 12000) : baseDescription;
     const oldNotes = String(row.notes || "").replace(/\n?Scheduled contact review[^\n]*/g, "");
     const notes = [oldNotes, "Scheduled contact review " + new Date().toISOString() + (email ? " — source-page email extracted." : " — no source-page email found.")].filter(Boolean).join("\n").slice(0, 4000);
