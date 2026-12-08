@@ -330,7 +330,7 @@ async function runScheduledAutopilot(env) {
     summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
 
     const eligible = await env.DB.prepare(
-      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
+      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
     ).all();
     for (const row of (eligible.results || [])) {
       const emailMatch = String(row.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
@@ -345,7 +345,7 @@ async function runScheduledAutopilot(env) {
     }
 
     const pending = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND o.description LIKE '%' || p.client_email || '%' ORDER BY p.created_at ASC LIMIT 5"
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 5"
     ).all();
     for (const item of (pending.results || [])) {
       summary.sendAttempts++;
