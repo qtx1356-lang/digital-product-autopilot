@@ -249,15 +249,67 @@ async function generateProjectTaskArtifact(env, taskId) {
   await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
   return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
 }
+async function refreshScheduledOpportunityContacts(env, limit = 5) {
+  const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
+  if (!env.TAVILY_API_KEY) {
+    summary.errors.push("TAVILY_API_KEY is not configured; saved opportunities were not contact-refreshed.");
+    return summary;
+  }
+  const selected = await env.DB.prepare(
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (updated_at IS NULL OR updated_at <= datetime('now','-12 hours')) ORDER BY COALESCE(updated_at, created_at) ASC LIMIT ?"
+  ).bind(limit).all();
+  const rows = selected.results || [];
+  if (!rows.length) return summary;
+  let payload;
+  try {
+    const response = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+    });
+    if (!response.ok) throw new Error("Tavily contact refresh returned " + response.status);
+    payload = await response.json();
+  } catch (error) {
+    summary.errors.push(String(error?.message || error).slice(0, 220));
+    return summary;
+  }
+  const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+  for (const row of rows) {
+    const pageText = pageMap.get(row.source_url);
+    if (!pageText) { summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100)); continue; }
+    summary.checked++;
+    const contact = extractContactDetails(pageText, row.source_url);
+    const email = contact.email || "";
+    const invitation = email && emailApplicationsInvited(pageText, email);
+    if (email) summary.emailsFound++;
+    if (invitation) summary.invitationsVerified++;
+    const contactBlock = [
+      email ? "Contact email (found on source page): " + email : "",
+      invitation ? "Email outreach permitted (public contact on source page): yes" : "",
+      contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+      contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+      contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+    ].filter(Boolean).join("\\n");
+    const baseDescription = String(row.description || "").replace(/\\n\\nContact email \\(found on source page\\):[^\\n]*(?:\\n[^\\n]*)*/g, "").slice(0, 10000);
+    const description = contactBlock ? (baseDescription + "\\n\\n" + contactBlock).slice(0, 12000) : baseDescription;
+    const oldNotes = String(row.notes || "").replace(/\\n?Scheduled contact review[^\\n]*/g, "");
+    const notes = [oldNotes, "Scheduled contact review " + new Date().toISOString() + (email ? " — source-page email extracted." : " — no source-page email found.")].filter(Boolean).join("\\n").slice(0, 4000);
+    await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+      .bind(description, notes, row.id).run();
+  }
+  return summary;
+}
+
 async function runScheduledAutopilot(env) {
-  if (!env.DB || !env.SESSION_SIGNING_KEY) return;
+  if (!env.DB) return;
   await ensureAutomationTables(env);
   const active = await env.DB.prepare("SELECT id FROM automation_runs WHERE status='running' AND started_at > datetime('now','-2 hours') LIMIT 1").first();
   if (active) return;
   const runId = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
-  const summary = { discovery: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
+  const summary = { discovery: null, contactRefresh: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
   try {
+    if (!env.SESSION_SIGNING_KEY) throw new Error("SESSION_SIGNING_KEY is missing; scheduled email authentication is unavailable.");
     let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
     if (!settings) {
       await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
@@ -271,9 +323,10 @@ async function runScheduledAutopilot(env) {
     try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
     if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
     summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+    summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
 
     const eligible = await env.DB.prepare(
-      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY o.created_at DESC LIMIT 5"
+      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
     ).all();
     for (const row of (eligible.results || [])) {
       const emailMatch = String(row.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
@@ -288,7 +341,7 @@ async function runScheduledAutopilot(env) {
     }
 
     const pending = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND p.client_email IS NOT NULL AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND o.description LIKE '%' || p.client_email || '%' ORDER BY p.created_at ASC LIMIT 5"
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND o.description LIKE '%Email outreach permitted (public contact on source page): yes%' AND o.description LIKE '%' || p.client_email || '%' ORDER BY p.created_at ASC LIMIT 5"
     ).all();
     for (const item of (pending.results || [])) {
       summary.sendAttempts++;
