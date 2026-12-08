@@ -453,77 +453,68 @@ async function runScheduledAutopilot(env) {
 }
 
 async function discoverProjects(env, skills) {
+  const allSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
+  if (!allSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
-  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
-  if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
+  // A scheduled invocation has a hard external-request budget. Rotate two skill groups
+  // per two-hour slot instead of trying all eight skills in one Worker execution.
+  const batchCount = Math.ceil(allSkills.length / 2);
+  const slot = Math.floor(Date.now() / (2 * 60 * 60 * 1000)) % batchCount;
+  const offset = slot * 2;
+  const skillsThisRun = allSkills.slice(offset, offset + 2);
+  const skillQueries = {
+    "WordPress website": '"WordPress developer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
+    "SEO": '"SEO specialist" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
+    "Canva graphic design": '"graphic designer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide -blog',
+    "YouTube thumbnails": '"YouTube thumbnail designer" (hiring OR "looking for" OR "need a") (freelance OR contract) -tutorial -guide',
+    "video editing": '"video editor" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
+    "social media marketing": '"social media manager" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
+    "article writing": '"content writer" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide',
+    "Excel data entry": '"Excel data entry" (hiring OR "looking for" OR "need a") (freelance OR contract OR remote) -tutorial -guide'
+  };
 
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
   const rejectedSamples = [];
   let candidateCount = 0, missingTitle = 0, missingDescription = 0, invalidUrl = 0, insertErrors = 0;
   const errors = [];
-  for (const skill of uniqueSkills) {
-    const cleanSkill = skill.replace(/"/g, "");
-    const query = '"' + cleanSkill + '" ("hiring" OR "looking for" OR "seeking" OR "need a freelancer" OR "freelance job" OR "paid project") -guide -blog -article -tutorial -directory -course -definition';
-    let results = [];
-    if (env.TAVILY_API_KEY) {
-      try {
-        const response = await fetch("https://api.tavily.com/search", {
-          method: "POST",
-          headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-          body: JSON.stringify({ query, topic: "general", search_depth: "advanced", max_results: 10, time_range: "month", include_raw_content: "markdown" })
-        });
-        if (!response.ok) throw new Error("Tavily search returned " + response.status);
-        const payload = await response.json();
-        results = Array.isArray(payload.results) ? payload.results : [];
-      } catch (error) {
-        errors.push(String(error?.message || error).slice(0, 160) + " — using public search fallback.");
-      }
-    }
-    if (!results.length) results = await searchPublicWebFallback(query, 10);
-    if (!results.length) { errors.push("Public search fallback returned no results for " + skill); continue; }
-    found += results.length;
-    extracted += results.filter(item => String(item.raw_content || "").trim().length > 0).length;
 
-    // Use search snippets first; extract full pages for likely individual listings.
+  for (const skill of skillsThisRun) {
+    const query = skillQueries[skill] || '"' + skill.replace(/"/g, "") + '" (hiring OR "looking for" OR "need a") freelance -tutorial -guide -blog';
+    // Tavily has returned HTTP 432 (usage limit exceeded) repeatedly. Do not call it
+    // on every scheduled cycle; use the no-key public fallback until the provider is healthy.
+    const results = await searchPublicWebFallback(query, 6);
+    if (!results.length) {
+      errors.push("Public search fallback returned no results for " + skill);
+      continue;
+    }
+    found += results.length;
     const candidates = results.filter(item => {
       const valid = item && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
       if (!valid) invalidUrl++;
       return valid;
     });
     candidateCount += candidates.length;
-    const extraction = new Map();
-    const needsExtraction = candidates.filter(item => !String(item.raw_content || "").trim()).slice(0, 10);
-    // Extract every candidate's original project page during discovery, not just
-    // pages whose short search snippets appear to be missing contact details.
-    // Email addresses and application links are often omitted from search snippets.
-    // Bound page extraction across all skill searches to avoid exhausting the Worker subrequest budget.
-    const extractTargets = candidates.slice(0, 2);
-    if (extractTargets.length) {
-      if (env.TAVILY_API_KEY) {
-        try {
-          const extractResponse = await fetch("https://api.tavily.com/extract", {
-            method: "POST",
-            headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-            body: JSON.stringify({ urls: extractTargets.map(item => item.url), extract_depth: "basic", format: "markdown" })
-          });
-          if (!extractResponse.ok) throw new Error("Tavily page extraction returned " + extractResponse.status);
-          const extractPayload = await extractResponse.json();
-          for (const item of (extractPayload.results || [])) if (item.url && item.raw_content) extraction.set(item.url, String(item.raw_content));
-          extracted += extraction.size;
-        } catch (error) { errors.push(String(error?.message || error).slice(0, 150) + " — using direct page extraction."); }
+
+    // Fetch at most two individual listing pages per skill, sequentially.
+    // Never fan out page requests or run a second contact-search request per result.
+    const pageTextByUrl = new Map();
+    for (const item of candidates.slice(0, 2)) {
+      const pageText = await fetchPublicPageText(item.url);
+      if (pageText) {
+        pageTextByUrl.set(item.url, pageText);
+        extracted++;
       }
-      const missingTargets = extractTargets.filter(item => !extraction.has(item.url));
-      const directPages = await Promise.all(missingTargets.map(async item => ({ url: item.url, text: await fetchPublicPageText(item.url) })));
-      for (const page of directPages) if (page.text) extraction.set(page.url, page.text);
     }
 
     for (const item of candidates) {
       const title = String(item.title || "").trim().slice(0, 240);
       const sourceUrl = String(item.url || "").trim();
-      const description = String(extraction.get(sourceUrl) || item.raw_content || item.content || "").trim().slice(0, 12000);
       if (!title) { missingTitle++; continue; }
       if (!sourceUrl) { invalidUrl++; continue; }
+      const pageText = pageTextByUrl.get(sourceUrl) || "";
+      const description = String(pageText || item.raw_content || item.content || "").trim().slice(0, 12000);
       if (!description || description.length < 80) { missingDescription++; continue; }
+
       const rejectionReason = getJobRejectionReason(sourceUrl, title, description);
       if (rejectionReason) {
         skippedCollections++;
@@ -532,35 +523,33 @@ async function discoverProjects(env, skills) {
       }
 
       const contact = extractContactDetails(description, sourceUrl);
-      const publicContact = !contact.email ? await findPublicContactEmail(env, title, sourceUrl) : { email: "", sourceUrl: "" };
-      const recipientEmail = contact.email || publicContact.email;
-      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
-      const contactBlock = [recipientEmail ? (contact.email ? "Contact email (found on source page): " : "Possible client email (found in public search; verify recipient): ") + recipientEmail : "", emailInviteMarker, publicContact.sourceUrl ? "Public contact source: " + publicContact.sourceUrl : "", contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "", contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "", contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""].filter(Boolean).join("\n");
-      const enrichedDescription = contactBlock && !description.includes(contactBlock) ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
+      // Only contact details and application instructions present on the actual listing
+      // are recorded. A separate web search must never manufacture client permission.
+      const emailInviteMarker = contact.email && emailApplicationsInvited(description, contact.email)
+        ? "Email outreach permitted (public contact on source page): yes" : "";
+      const contactBlock = [
+        contact.email ? "Contact email (found on source page): " + contact.email : "",
+        emailInviteMarker,
+        contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+        contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+        contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+      ].filter(Boolean).join("\n");
+      const enrichedDescription = contactBlock && !description.includes(contactBlock)
+        ? (description + "\n\n" + contactBlock).slice(0, 12000) : description;
+
       const existing = await env.DB.prepare("SELECT id, description FROM opportunities WHERE source_url = ? LIMIT 1").bind(sourceUrl).first();
       if (existing) {
         duplicates++;
         const priorDescription = String(existing.description || "");
-        const combinedSource = [priorDescription, description].filter(Boolean).join("\n\n");
-        const priorContact = extractContactDetails(combinedSource, sourceUrl);
-        const priorEmailInviteMarker = priorContact.email && emailApplicationsInvited(combinedSource, priorContact.email)
-          ? "Email outreach permitted (public contact on source page): yes" : "";
-        const priorContactBlock = [
-          priorContact.email ? "Contact email (found on source page): " + priorContact.email : "",
-          priorEmailInviteMarker,
-          priorContact.applicationUrl ? "Application link (found on source page): " + priorContact.applicationUrl : "",
-          priorContact.contactMethod ? "Contact method (from source page): " + priorContact.contactMethod : "",
-          priorContact.locationRestriction ? "Eligibility review: " + priorContact.locationRestriction : ""
-        ].filter(Boolean).join("\n");
-        const mergedParts = [priorDescription, description, priorContactBlock].filter(Boolean);
-        const mergedDescription = [...new Set(mergedParts)].join("\n\n").slice(0, 12000);
+        const mergedDescription = [...new Set([priorDescription, description, contactBlock].filter(Boolean))].join("\n\n").slice(0, 12000);
         if (mergedDescription !== priorDescription) {
           await env.DB.prepare("UPDATE opportunities SET description = ? WHERE id = ?").bind(mergedDescription, existing.id).run();
         }
         continue;
       }
+
       const hasPublicContactRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
-      const notes = "Automatically discovered via Tavily. Skill: " + skill +
+      const notes = "Automatically discovered via public search fallback. Skill: " + skill +
         (item.published_date ? " · Published: " + String(item.published_date).slice(0, 40) : "") +
         " · Contact review completed during discovery — " +
         (hasPublicContactRoute ? "public contact details extracted from the project page." : "no public email/application route was present on the project page; review source instructions.") +
@@ -578,56 +567,26 @@ async function discoverProjects(env, skills) {
       }
     }
   }
-  // Also revisit previously saved public project pages that have not had a contact check.
-  try {
-    const pending = await env.DB.prepare(
-      "SELECT id, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' AND (notes IS NULL OR notes NOT LIKE '%Contact review completed%' OR updated_at <= datetime('now', '-7 days')) ORDER BY CASE WHEN notes IS NULL OR notes NOT LIKE '%Contact review completed%' THEN 0 ELSE 1 END, updated_at ASC LIMIT 5"
-    ).all();
-    const rows = Array.isArray(pending.results) ? pending.results : [];
-    if (rows.length) {
-      const pageResponse = await fetch("https://api.tavily.com/extract", {
-        method: "POST",
-        headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-        body: JSON.stringify({ urls: rows.map(row => row.source_url), extract_depth: "basic", format: "markdown" })
-      });
-      if (pageResponse.ok) {
-        const pagePayload = await pageResponse.json();
-        const pageMap = new Map((pagePayload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
-        for (const row of rows) {
-          const pageText = pageMap.get(row.source_url);
-          if (!pageText) { contactReviewFailed++; continue; }
-          contactChecked++;
-          const contact = extractContactDetails(pageText, row.source_url);
-          const emailInviteMarker = contact.email && emailApplicationsInvited(pageText, contact.email) ? "Email outreach permitted (public contact on source page): yes" : "";
-          const contactBlock = [
-            contact.email ? "Contact email (found on source page): " + contact.email : "",
-            emailInviteMarker,
-            contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
-            contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
-            contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
-          ].filter(Boolean).join("\n");
-          let description = String(row.description || "");
-          if (contactBlock && !description.includes(contactBlock)) {
-            description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
-          }
-          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
-          const noteMarker = hasRoute
-            ? "Contact review completed — public contact route extracted."
-            : "Contact review completed — no public email or application route found; review original source instructions.";
-          const oldNotes = String(row.notes || "");
-          const notes = oldNotes.includes("Contact review completed") ? oldNotes : (oldNotes ? oldNotes + "\n" : "") + noteMarker;
-          await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-            .bind(description, notes, row.id).run();
-          if (hasRoute) contactEnriched++;
-        }
-      } else {
-        errors.push("Tavily contact enrichment returned " + pageResponse.status);
-      }
-    }
-  } catch (error) {
-    errors.push("Contact enrichment could not complete: " + String(error?.message || error).slice(0, 140));
-  }
-  return { skillsSearched: uniqueSkills, resultsFound: found, extracted, candidateCount, saved, duplicates, skippedCollections, rejectedSamples, missingTitle, missingDescription, invalidUrl, insertErrors, contactChecked, contactEnriched, contactReviewFailed, errors };
+
+  return {
+    skillsSearched: skillsThisRun,
+    skillsDeferred: allSkills.length - skillsThisRun.length,
+    resultsFound: found,
+    extracted,
+    candidateCount,
+    saved,
+    duplicates,
+    skippedCollections,
+    rejectedSamples,
+    missingTitle,
+    missingDescription,
+    invalidUrl,
+    insertErrors,
+    contactChecked,
+    contactEnriched,
+    contactReviewFailed,
+    errors
+  };
 }
 
 const encoder = new TextEncoder();
