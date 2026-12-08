@@ -66,7 +66,7 @@ function emailApplicationsInvited(content, email) {
     /\b(?:contact|write to|reach out to)\b.{0,140}\b(?:to apply|for (?:the )?application|with your (?:proposal|resume|cv))\b/i,
     /\b(?:send|submit)\s+(?:it|your details|your application)\s+to\b/i
   ];
-  if (invitationPatterns.some(pattern => pattern.test(text))) return !genericMailbox;
+  if (invitationPatterns.some(pattern => pattern.test(nearby))) return !genericMailbox;
   const contactContext = /\b(project contact|contact person|contact for this (?:job|project)|interested (?:applicants|freelancers)|for (?:this )?(?:project|role|position)|questions about (?:this )?(?:project|role)|email (?:the )?(?:client|poster|hiring manager)|reach out to)\b/i.test(nearby);
   return contactContext && !genericMailbox;
 }
@@ -397,7 +397,7 @@ async function discoverProjects(env, skills) {
   const errors = [];
   for (const skill of uniqueSkills) {
     const cleanSkill = skill.replace(/"/g, "");
-    const query = '"' + cleanSkill + '" ("client is looking for" OR "we are looking for" OR "project posted" OR "hiring a" OR "need a freelancer" OR "fixed price" OR "hourly rate") (freelance OR contract OR remote) -guide -blog -article -tutorial -directory';
+    const query = '"' + cleanSkill + '" ("freelance project" OR "looking for a freelancer" OR "seeking a freelancer" OR "hiring a" OR "need help with" OR "project posted" OR "fixed price" OR "hourly rate") (client OR business OR startup OR remote) -guide -blog -article -tutorial -directory';
     const response = await fetch("https://api.tavily.com/search", {
       method: "POST",
       headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
