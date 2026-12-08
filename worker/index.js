@@ -766,13 +766,29 @@ export default {
         const addManualRun = () => {
           const panel = document.getElementById("autopilot-panel");
           const controls = panel && panel.querySelector(".discovery-controls");
-          if (!controls || document.getElementById("run-autopilot-now")) return;
-          const button = document.createElement("button");
-          button.type = "button";
-          button.id = "run-autopilot-now";
-          button.className = "secondary-btn";
-          button.textContent = "Run scheduler now";
-          controls.appendChild(button);
+          if (!panel) return;
+          let button = document.getElementById("run-autopilot-now");
+          if (!button) {
+            button = document.createElement("button");
+            button.type = "button";
+            button.id = "run-autopilot-now";
+            button.className = "secondary-btn";
+            button.textContent = "Run scheduler now";
+            (controls || panel).appendChild(button);
+          }
+          button.style.display = "inline-flex";
+          button.style.visibility = "visible";
+          button.style.opacity = "1";
+          button.style.position = "relative";
+          button.style.zIndex = "2";
+          button.style.marginTop = "12px";
+          button.style.minHeight = "44px";
+          button.style.padding = "12px 18px";
+          button.style.background = "#6556cb";
+          button.style.color = "#ffffff";
+          button.style.border = "0";
+          button.style.borderRadius = "8px";
+          button.style.cursor = "pointer";
           button.addEventListener("click", async () => {
             const token = sessionStorage.getItem("freelancepilot.session");
             if (!token) { alert("Please sign in to your cloud workspace first."); return; }
@@ -809,7 +825,7 @@ export default {
         else addManualRun();
       })();
       </script>`;
-      if (!page.includes('id="run-autopilot-now"')) page = page.replace("</body>", controlScript + "</body>");
+      page = page.replace("</body>", controlScript + "</body>");
       const headers = new Headers(assetResponse.headers);
       headers.delete("content-length");
       headers.delete("etag");
