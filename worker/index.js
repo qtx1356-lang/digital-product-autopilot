@@ -278,15 +278,41 @@ async function fetchPublicPageText(url) {
 }
 
 async function searchPublicWebFallback(query, limit = 10) {
+  const headers = { "user-agent": "Mozilla/5.0 (compatible; FreelancePilot/1.0)", "accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8" };
+  // Try DuckDuckGo HTML first, then Bing RSS. Neither requires an API key.
+  try {
+    const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
+      headers, redirect: "follow", signal: AbortSignal.timeout(12000)
+    });
+    if (response.ok) {
+      const html = (await response.text()).slice(0, 220000);
+      const items = [...html.matchAll(/<a\b[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map(match => {
+        let target = match[1].replace(/&amp;/g, "&");
+        try {
+          const parsed = new URL(target, "https://duckduckgo.com");
+          const redirected = parsed.searchParams.get("uddg");
+          if (redirected) target = redirected;
+        } catch {}
+        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+        const nearby = html.slice(match.index || 0, (match.index || 0) + 1800);
+        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim() : "";
+        let valid = false;
+        try { const parsed = new URL(target); valid = /^https?:$/.test(parsed.protocol) && !/duckduckgo\.com$/i.test(parsed.hostname); } catch {}
+        return { title, url: target, content, raw_content: "" , _valid: valid };
+      }).filter(item => item.title && item._valid).map(({_valid, ...item}) => item);
+      if (items.length) return items.slice(0, limit);
+    }
+  } catch {}
   try {
     const url = "https://www.bing.com/search?format=rss&count=" + Math.min(10, limit) + "&q=" + encodeURIComponent(query);
-    const response = await fetch(url, { headers: { "accept": "application/rss+xml,application/xml,text/xml" }, signal: AbortSignal.timeout(9000) });
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
     if (!response.ok) return [];
     const xml = (await response.text()).slice(0, 180000);
     const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\s\S]*?)<\/" + name + ">", "i"));
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
@@ -294,7 +320,6 @@ async function searchPublicWebFallback(query, limit = 10) {
     return items.slice(0, limit);
   } catch { return []; }
 }
-
 async function refreshScheduledOpportunityContacts(env, limit = 5) {
   const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
   const selected = await env.DB.prepare(
