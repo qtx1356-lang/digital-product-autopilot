@@ -317,12 +317,9 @@ async function refreshScheduledOpportunityContacts(env, limit = 5) {
       summary.errors.push(String(error?.message || error).slice(0, 180));
     }
   }
-  for (const row of rows) {
-    if (!pageMap.has(row.source_url)) {
-      const directText = await fetchPublicPageText(row.source_url);
-      if (directText) pageMap.set(row.source_url, directText);
-    }
-  }
+  const missingPages = rows.filter(row => !pageMap.has(row.source_url));
+  const directPages = await Promise.all(missingPages.map(async row => ({ url: row.source_url, text: await fetchPublicPageText(row.source_url) })));
+  for (const page of directPages) if (page.text) pageMap.set(page.url, page.text);
   for (const row of rows) {
     const pageText = pageMap.get(row.source_url);
     if (!pageText) {
@@ -497,12 +494,9 @@ async function discoverProjects(env, skills) {
           extracted += extraction.size;
         } catch (error) { errors.push(String(error?.message || error).slice(0, 150) + " — using direct page extraction."); }
       }
-      for (const item of extractTargets) {
-        if (!extraction.has(item.url)) {
-          const directText = await fetchPublicPageText(item.url);
-          if (directText) extraction.set(item.url, directText);
-        }
-      }
+      const missingTargets = extractTargets.filter(item => !extraction.has(item.url));
+      const directPages = await Promise.all(missingTargets.map(async item => ({ url: item.url, text: await fetchPublicPageText(item.url) })));
+      for (const page of directPages) if (page.text) extraction.set(page.url, page.text);
     }
 
     for (const item of candidates) {
