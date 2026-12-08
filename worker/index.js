@@ -331,11 +331,20 @@ async function runScheduledAutopilot(env) {
       "SELECT o.id FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) LIMIT 1"
     ).first();
     if (!existingSendable && !existingEligibleOpportunity) {
-      let skills = [];
-      try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
-      if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
-      summary.discovery = await discoverProjects(env, skills.slice(0, 8));
-      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
+      const recentDiscovery = await env.DB.prepare(
+        "SELECT id FROM automation_runs WHERE status='completed' AND started_at > datetime('now','-12 hours') AND json_valid(summary_json) AND json_extract(summary_json, '$.discoveryExecutedAt') IS NOT NULL LIMIT 1"
+      ).first();
+      if (!recentDiscovery) {
+        let skills = [];
+        try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+        if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
+        summary.discoveryExecutedAt = new Date().toISOString();
+        summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+        summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
+      } else {
+        summary.discovery = { skipped: true, reason: "No eligible recipients remain, but discovery ran within the last 12 hours." };
+        summary.contactRefresh = { skipped: true, reason: "Contact extraction is limited to the discovery refresh cycle." };
+      }
     } else {
       summary.discovery = { skipped: true, reason: "Existing verified opportunities or proposals are available." };
       summary.contactRefresh = { skipped: true, reason: "Using existing verified contacts first." };
@@ -357,7 +366,7 @@ async function runScheduledAutopilot(env) {
     }
 
     const pending = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 5"
+      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 3"
     ).all();
     for (const item of (pending.results || [])) {
       summary.sendAttempts++;
@@ -962,8 +971,8 @@ export default {
             return withCors(json({ error: "This listing belongs to a marketplace or job platform. Use its official application or messaging process instead of off-platform email." }, 409), origin, allowedOrigins);
           }
           const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM proposals WHERE sent_at IS NOT NULL").first();
-          if (Number(sendCounts?.sent_day || 0) >= 5 || Number(sendCounts?.sent_hour || 0) >= 2) {
-            return withCors(json({ error: "Automatic sending limit reached. FreelancePilot limits outreach to 5 emails per 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
+          if (Number(sendCounts?.sent_day || 0) >= 15 || Number(sendCounts?.sent_hour || 0) >= 3) {
+            return withCors(json({ error: "Automatic sending limit reached. FreelancePilot limits outreach to 15 emails per 24 hours and 3 per hour." }, 429), origin, allowedOrigins);
           }
         }
         const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
