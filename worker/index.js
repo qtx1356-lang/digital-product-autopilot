@@ -253,7 +253,7 @@ async function fetchPublicPageText(url) {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) return "";
     const host = parsed.hostname.toLowerCase();
-    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || /^(127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.)/.test(host)) return "";
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return "";
     const response = await fetch(parsed.toString(), {
       headers: { "user-agent": "FreelancePilot/1.0 (+public project-page contact review)", "accept": "text/html,text/plain,application/xhtml+xml" },
       redirect: "follow",
@@ -261,19 +261,19 @@ async function fetchPublicPageText(url) {
     });
     if (!response.ok) return "";
     const type = response.headers.get("content-type") || "";
-    if (!/text\\/html|text\\/plain|application\\/xhtml\\+xml/i.test(type)) return "";
+    if (!/text\/html|text\/plain|application\/xhtml\+xml/i.test(type)) return "";
     const html = (await response.text()).slice(0, 350000);
     return html
-      .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-      .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
-      .replace(/<noscript\\b[^>]*>[\\s\\S]*?<\\/noscript>/gi, " ")
-      .replace(/<\\/(p|div|li|br|h[1-6]|tr|section|article)>/gi, "\\n")
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ")
+      .replace(/<\/(p|div|li|br|h[1-6]|tr|section|article)>/gi, "\n")
       .replace(/<[^>]+>/g, " ")
       .replace(/&nbsp;|&#160;/gi, " ")
       .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
       .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
-      .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-      .replace(/\\s+/g, " ").trim().slice(0, 12000);
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/\s+/g, " ").trim().slice(0, 12000);
   } catch { return ""; }
 }
 
@@ -283,14 +283,14 @@ async function searchPublicWebFallback(query, limit = 10) {
     const response = await fetch(url, { headers: { "accept": "application/rss+xml,application/xml,text/xml" }, signal: AbortSignal.timeout(9000) });
     if (!response.ok) return [];
     const xml = (await response.text()).slice(0, 180000);
-    const items = [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
-        return found ? found[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\s\S]*?)<\/" + name + ">", "i"));
+        return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
-    }).filter(item => item.title && /^https?:\\/\\//i.test(item.url));
+    }).filter(item => item.title && /^https?:\/\//i.test(item.url));
     return items.slice(0, limit);
   } catch { return []; }
 }
