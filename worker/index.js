@@ -53,10 +53,10 @@ function emailApplicationsInvited(content, email) {
   const address = String(email || "").trim();
   if (!address || !text.toLowerCase().includes(address.toLowerCase())) return false;
   if (/^(?:no-?reply|do-?not-?reply|notifications?|mailer-daemon)@/i.test(address)) return false;
-
-  // Permit outreach when the original project page publishes a genuine contact
-  // address in a contact/inquiry context, even if it does not literally say
-  // "apply by email". An address buried in an unrelated footer is not enough.
+  const localPart = address.split("@")[0].toLowerCase();
+  const genericMailbox = /^(?:info|support|help|sales|press|media|admin|webmaster|billing|privacy|abuse|security)$/i.test(localPart);
+  const addressIndex = text.toLowerCase().indexOf(address.toLowerCase());
+  const nearby = text.slice(Math.max(0, addressIndex - 260), Math.min(text.length, addressIndex + address.length + 260));
   const invitationPatterns = [
     /\bapply\s+(?:by|via|through)\s+(?:e-?mail|email address)\b/i,
     /\b(?:send|submit|email)\s+(?:(?:your|their|the)\s+)?(?:proposal|application|resume|cv|portfolio)\b.{0,180}\b(?:to|at|via)\b/i,
@@ -66,11 +66,9 @@ function emailApplicationsInvited(content, email) {
     /\b(?:contact|write to|reach out to)\b.{0,140}\b(?:to apply|for (?:the )?application|with your (?:proposal|resume|cv))\b/i,
     /\b(?:send|submit)\s+(?:it|your details|your application)\s+to\b/i
   ];
-  if (invitationPatterns.some(pattern => pattern.test(text))) return true;
-
-  // A generic public contact address is not an invitation to apply.
-  // Automatic outreach requires one of the explicit application/proposal patterns above.
-  return false;
+  if (invitationPatterns.some(pattern => pattern.test(text))) return !genericMailbox;
+  const contactContext = /\b(project contact|contact person|contact for this (?:job|project)|interested (?:applicants|freelancers)|for (?:this )?(?:project|role|position)|questions about (?:this )?(?:project|role)|email (?:the )?(?:client|poster|hiring manager)|reach out to)\b/i.test(nearby);
+  return contactContext && !genericMailbox;
 }
 
 function extractContactDetails(content, sourceUrl) {
@@ -331,20 +329,13 @@ async function runScheduledAutopilot(env) {
       "SELECT o.id FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) LIMIT 1"
     ).first();
     if (!existingSendable && !existingEligibleOpportunity) {
-      const recentDiscovery = await env.DB.prepare(
-        "SELECT id FROM automation_runs WHERE status='completed' AND started_at > datetime('now','-12 hours') AND json_valid(summary_json) AND json_extract(summary_json, '$.discoveryExecutedAt') IS NOT NULL LIMIT 1"
-      ).first();
-      if (!recentDiscovery) {
-        let skills = [];
-        try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
-        if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
-        summary.discoveryExecutedAt = new Date().toISOString();
-        summary.discovery = await discoverProjects(env, skills.slice(0, 8));
-        summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 5);
-      } else {
-        summary.discovery = { skipped: true, reason: "No eligible recipients remain, but discovery ran within the last 12 hours." };
-        summary.contactRefresh = { skipped: true, reason: "Contact extraction is limited to the discovery refresh cycle." };
-      }
+      let skills = [];
+      try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
+      if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
+      // Search on every scheduled cycle when no verified recipient is waiting.
+      summary.discoveryExecutedAt = new Date().toISOString();
+      summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 10);
     } else {
       summary.discovery = { skipped: true, reason: "Existing verified opportunities or proposals are available." };
       summary.contactRefresh = { skipped: true, reason: "Using existing verified contacts first." };
@@ -378,8 +369,13 @@ async function runScheduledAutopilot(env) {
           body: JSON.stringify({ mode: "automatic" })
         });
         if (response.ok) summary.emailsSent++;
-        else summary.sendFailures++;
-      } catch { summary.sendFailures++; }
+        else { summary.sendFailures++; const failure = await response.json().catch(() => ({})); (summary.sendFailureDetails ||= []).push(String(failure.error || "Email send request failed").slice(0, 180)); }
+      } catch (error) { summary.sendFailures++; (summary.sendFailureDetails ||= []).push(String(error?.message || error).slice(0, 180)); }
+    }
+    if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
+      summary.noEmailReason = "No eligible proposal was ready. FreelancePilot only sends when a specific project page verifies the client's email address and permits email proposals; no address is guessed.";
+    } else if (summary.emailsSent === 0 && summary.sendFailures > 0) {
+      summary.noEmailReason = "A verified proposal was available, but Gmail or the sending endpoint rejected the send attempt.";
     }
     await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, summary, details) VALUES ('automation_run', 'automation', ?, ?)")
       .bind("Scheduled autopilot completed: " + summary.emailsSent + " emails sent.", JSON.stringify(summary)).run();
@@ -392,7 +388,7 @@ async function runScheduledAutopilot(env) {
 
 async function discoverProjects(env, skills) {
   if (!env.TAVILY_API_KEY) return { error: "Web search is not configured. Add TAVILY_API_KEY as a Worker secret.", status: 503 };
-  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 5);
+  const uniqueSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
   if (!uniqueSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
 
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
@@ -408,9 +404,9 @@ async function discoverProjects(env, skills) {
       body: JSON.stringify({
         query,
         topic: "general",
-        search_depth: "basic",
+        search_depth: "advanced",
         max_results: 10,
-        time_range: "week",
+        time_range: "month",
         include_raw_content: "markdown"
       })
     });
@@ -432,7 +428,7 @@ async function discoverProjects(env, skills) {
     // Extract every candidate's original project page during discovery, not just
     // pages whose short search snippets appear to be missing contact details.
     // Email addresses and application links are often omitted from search snippets.
-    const extractTargets = candidates;
+    const extractTargets = candidates.slice(0, 10);
     if (extractTargets.length) {
       try {
         const extractResponse = await fetch("https://api.tavily.com/extract", {
