@@ -94,7 +94,7 @@ async function refreshAutopilotStatus(){
    if(!run)target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Scheduled search runs every 12 hours. No background run has completed yet.";
    else{
     const d=run.summary?.discovery||{};
-    target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(run.summary?.proposalsCreated||0)+" proposals prepared · "+(run.summary?.emailsSent||0)+" emails sent"+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"");
+    const contacts=run.summary?.contactRefresh||{};target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(contacts.checked||0)+" saved projects contact-checked · "+(contacts.invitationsVerified||0)+" email invitations verified · "+(run.summary?.proposalsCreated||0)+" proposals prepared · "+(run.summary?.sendAttempts||0)+" send attempts · "+(run.summary?.emailsSent||0)+" emails sent"+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"")+(contacts.errors?.length?" · Contact refresh issue: "+contacts.errors[0]:"");
    }
   }
  }catch(error){const target=$("autopilot-run-status");if(target)target.textContent="Automation status unavailable: "+error.message;}
