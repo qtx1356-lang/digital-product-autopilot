@@ -576,7 +576,7 @@ async function discoverProjects(env, skills) {
     if (!mergedResults.length) {
       const directListings = await searchFreelancerCategory(skill, 4);
       for (const item of directListings) {
-        const key = String(item.url || "").toLowerCase().replace(/[?#].*$/, "").replace(/\\/$/, "");
+        const key = String(item.url || "").toLowerCase().replace(/[?#].*$/, "").replace(/\/$/, "");
         if (!key || seenUrls.has(key)) continue;
         seenUrls.add(key);
         mergedResults.push(item);
