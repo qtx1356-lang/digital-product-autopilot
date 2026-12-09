@@ -570,7 +570,11 @@ function skillMatchesJob(skill, text) {
     "article writing": /content writer|article writer|copywriter|blog writer|content writing|technical writing/i,
     "Excel data entry": /\bexcel\b|spreadsheet|data entry|data processing|virtual assistant/i
   };
-  return Boolean(patterns[skill] && patterns[skill].test(String(text || "")));
+  const source = String(text || "");
+  const pattern = patterns[skill];
+  if (pattern) return pattern.test(source);
+  const customSkill = String(skill || "").trim().toLowerCase();
+  return Boolean(customSkill && source.toLowerCase().includes(customSkill));
 }
 function feedJobIsCurrent(dateValue, maxAgeDays = 60) {
   if (!dateValue) return true;
@@ -584,6 +588,8 @@ function feedJobIsIndiaEligible(location, description) {
   const text = String(description || "");
   if (/\b(?:US|USA|United States|Canada|UK|United Kingdom|Europe|Germany|France|Australia) only\b|\bonly applicants? (?:based|located|resident) in\b/i.test(text) &&
       !/\b(india|asia|apac|worldwide|anywhere)\b/i.test(text)) return false;
+  const restriction = text.match(/\b(?:must be (?:based|living|located) in|residency in|resident in|residents? of|based in|located in)\s+([a-z][a-z .'-]{1,40})/i);
+  if (restriction && !/\b(india|asia|apac|worldwide|anywhere|global)\b/i.test(restriction[1])) return false;
   return true;
 }
 async function fetchPublicJobFeed(url, format) {
