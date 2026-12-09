@@ -486,9 +486,12 @@ async function runScheduledAutopilot(env) {
       try { host = new URL(row.source_url).hostname.toLowerCase(); } catch {}
       if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(host)) continue;
       const draft = buildScheduledProposal(row);
-      await env.DB.prepare("INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) VALUES (?, ?, ?, ?, ?, 'Draft — not sent')")
-        .bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body).run();
-      summary.proposalsCreated++;
+      // A project may have only one outreach record. Never recreate a draft when
+      // a draft, scheduled, sent, or failed proposal already exists for it.
+      const created = await env.DB.prepare(
+        "INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) SELECT ?, ?, ?, ?, ?, 'Draft — not sent' WHERE NOT EXISTS (SELECT 1 FROM proposals WHERE opportunity_id = ?)"
+      ).bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body, row.id).run();
+      if (Number(created.meta?.changes || 0) > 0) summary.proposalsCreated++;
     }
 
     const pending = await env.DB.prepare(
@@ -1786,6 +1789,10 @@ export default {
         const record = cleanRecord(await request.json(), config.fields);
         if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
         if (resource === "proposals" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim())) return withCors(json({ error: "A valid client recipient email is required before a proposal can be created." }, 400), origin, allowedOrigins);
+        if (resource === "proposals" && record.opportunity_id) {
+          const existing = await env.DB.prepare("SELECT * FROM proposals WHERE opportunity_id = ? LIMIT 1").bind(record.opportunity_id).first();
+          if (existing) return withCors(json({ error: "A proposal already exists for this opportunity. Open the existing proposal instead of creating another.", existingProposal: existing }, 409), origin, allowedOrigins);
+        }
         const keys = Object.keys(record);
         const placeholders = keys.map(() => "?").join(", ");
         const result = await env.DB.prepare(
