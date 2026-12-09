@@ -157,8 +157,7 @@ async function ensureEmailScheduleTables(env) {
 async function processScheduledProposalEmails(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureEmailScheduleTables(env);
-  const now = new Date(), ist = new Date(now.getTime() + 330 * 60000), weekday = ist.getUTCDay(), hour = ist.getUTCHours();
-  if (weekday === 0 || weekday === 6 || hour < 10 || hour >= 17) return;
+  const now = new Date();
   const counts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
   if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 2 || (counts?.last_sent && now.getTime() - Date.parse(counts.last_sent) < 30 * 60000)) return;
   const item = await env.DB.prepare("SELECT * FROM proposal_email_schedule WHERE status='queued' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT 1").bind(now.toISOString()).first();
@@ -1390,8 +1389,6 @@ export default {
         }
         const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
         if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 2) return withCors(json({ error: "Daily safety limit reached: at most 10 emails in 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
-        const sendIst = new Date(Date.now() + 330 * 60000);
-        if (sendIst.getUTCDay() === 0 || sendIst.getUTCDay() === 6 || sendIst.getUTCHours() < 10 || sendIst.getUTCHours() >= 17) return withCors(json({ error: "Proposal emails can only be sent on weekdays between 10:00 AM and 5:00 PM India time. Schedule the email for the next safe window." }, 429), origin, allowedOrigins);
         if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 30 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
         const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
         const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
