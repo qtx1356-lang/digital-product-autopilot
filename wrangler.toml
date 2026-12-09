@@ -25,3 +25,7 @@ crons = ["30 4-22/2 * * *"]
 # Cloudflare-hosted model inference for approved project deliverable drafts
 [ai]
 binding = "AI"
+
+# Keep Worker Previews isolated from the production D1 database.
+# A dedicated staging database can be added here when preview data testing is required.
+[previews]
