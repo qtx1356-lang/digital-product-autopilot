@@ -291,11 +291,11 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     if (response.ok) {
       const html = (await response.text()).slice(0, 220000);
       // Attribute order varies; parse anchor attributes independently.
-      const items = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)].map(match => {
+      const items = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
         const attrs = match[1] || "";
-        const classMatch = attrs.match(/\\bclass\\s*=\\s*(["'])(.*?)\\1/i);
-        if (!classMatch || !/\\bresult__a\\b/i.test(classMatch[2])) return null;
-        const hrefMatch = attrs.match(/\\bhref\\s*=\\s*(["'])(.*?)\\1/i);
+        const classMatch = attrs.match(/\bclass\s*=\s*(["'])(.*?)\1/i);
+        if (!classMatch || !/\bresult__a\b/i.test(classMatch[2])) return null;
+        const hrefMatch = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
         if (!hrefMatch) return null;
         let target = hrefMatch[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
         try {
@@ -303,18 +303,18 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
           const redirected = parsed.searchParams.get("uddg");
           if (redirected) target = redirected;
         } catch {}
-        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
         const nearby = html.slice(match.index || 0, (match.index || 0) + 2200);
-        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
-        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\\s+/g, " ").trim() : "";
+        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim() : "";
         let valid = false;
-        try { const parsed = new URL(target); valid = /^https?:$/.test(parsed.protocol) && !/duckduckgo\\.com$/i.test(parsed.hostname); } catch {}
+        try { const parsed = new URL(target); valid = /^https?:$/.test(parsed.protocol) && !/duckduckgo\.com$/i.test(parsed.hostname); } catch {}
         return { title, url: target, content, raw_content: "", _valid: valid };
       }).filter(item => {
         if (!item || !item.title || !item._valid) return false;
         if (!allowedHost) return true;
         try {
-          const host = new URL(item.url).hostname.toLowerCase().replace(/^www\\./, "");
+          const host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
           return host === allowedHost || host.endsWith("." + allowedHost);
         } catch { return false; }
       }).map(({_valid, ...item}) => item);
