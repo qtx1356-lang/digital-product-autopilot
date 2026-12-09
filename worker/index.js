@@ -363,18 +363,36 @@ async function refreshScheduledOpportunityContacts(env, limit = 3) {
     } catch (error) {
       summary.errors.push("Source page fetch failed: " + String(error?.message || error).slice(0, 140));
     }
-    if (!pageText) {
-      summary.errors.push("Source page could not be extracted: " + String(row.title || row.source_url).slice(0, 100));
+    // Feeds may provide a separate application route even when the listing page blocks reads.
+    const feedApplyMatch = String(row.description || "").match(/Application link from job feed:\s*(https?:\/\/[^\s<>"']+)/i);
+    let feedApplyUrl = "";
+    if (feedApplyMatch) {
+      try {
+        const parsedApply = new URL(feedApplyMatch[1].replace(/[.,;]+$/, ""));
+        if (/^https?:$/.test(parsedApply.protocol) && !parsedApply.username && !parsedApply.password &&
+            parsedApply.href !== row.source_url) feedApplyUrl = parsedApply.href;
+      } catch {}
+    }
+    let applicationPageText = "";
+    if (feedApplyUrl) {
+      try { applicationPageText = await fetchPublicPageText(feedApplyUrl); }
+      catch (error) { summary.errors.push("Application page fetch failed: " + String(error?.message || error).slice(0, 120)); }
+    }
+    const combinedPageText = [pageText, applicationPageText].filter(Boolean).join("\n");
+    if (!combinedPageText) {
+      summary.errors.push("Listing and application pages could not be extracted: " + String(row.title || row.source_url).slice(0, 100));
       const oldNotes = String(row.notes || "").replace(/\n?Scheduled contact review[^\n]*/g, "");
-      const notes = [oldNotes, "Scheduled contact review " + reviewedAt + " — source page could not be extracted; moved to next review slot."].filter(Boolean).join("\n").slice(0, 4000);
+      const notes = [oldNotes, "Scheduled contact review " + reviewedAt + " — listing and application pages could not be extracted; moved to next review slot."].filter(Boolean).join("\n").slice(0, 4000);
       await env.DB.prepare("UPDATE opportunities SET notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
         .bind(notes, row.id).run();
       continue;
     }
     summary.pageExtracted++;
-    const contact = extractContactDetails(pageText, row.source_url);
+    const contact = extractContactDetails(combinedPageText, row.source_url);
+    if (!contact.applicationUrl && feedApplyUrl) contact.applicationUrl = feedApplyUrl;
+    if (!contact.contactMethod && feedApplyUrl) contact.contactMethod = "Application link supplied by the original public job feed";
     const email = contact.email || "";
-    const invitation = email && emailApplicationsInvited(pageText, email);
+    const invitation = email && emailApplicationsInvited(combinedPageText, email);
     if (email) summary.emailsFound++;
     if (invitation) summary.invitationsVerified++;
     if (contact.applicationUrl || contact.contactMethod) summary.contactRoutesFound++;
