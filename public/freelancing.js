@@ -372,7 +372,7 @@ async function draftProposal(opp){
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
  const contactEmail=inferred.email, applicationUrl=inferred.applicationUrl, contactMethod=inferred.contactMethod, eligibilityNote=inferred.eligibilityNote;
- if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(contactEmail||"").trim())){toast("No proposal created: this project has no valid recipient email address.");return;}
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contactEmail||"").trim())){toast("No proposal created: this project has no valid recipient email address.");return;}
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
