@@ -492,20 +492,20 @@ async function searchFreelancerCategory(skill, limit = 4) {
       });
       if (!response.ok) continue;
       const html = (await response.text()).slice(0, 350000);
-      const items = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)].map(match => {
+      const items = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
         const attrs = match[1] || "";
-        const hrefMatch = attrs.match(/\\bhref\\s*=\\s*(["'])(.*?)\\1/i);
+        const hrefMatch = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
         if (!hrefMatch) return null;
         let target = hrefMatch[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
         try { target = new URL(target, "https://" + host).toString(); } catch { return null; }
-        const labelMatch = attrs.match(/\\btitle\\s*=\\s*(["'])(.*?)\\1/i);
+        const labelMatch = attrs.match(/\btitle\s*=\s*(["'])(.*?)\1/i);
         const title = (labelMatch ? labelMatch[2] : match[2])
           .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
-          .replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+          .replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
         let parsed;
         try { parsed = new URL(target); } catch { return null; }
-        if (!/(^|\\.)freelancer\\.(in|com)$/i.test(parsed.hostname)) return null;
-        if (!/\\/projects\\/[^/?#]+\\.\\d+\\/?$/i.test(parsed.pathname)) return null;
+        if (!/(^|\.)freelancer\.(in|com)$/i.test(parsed.hostname)) return null;
+        if (!/\/projects\/[^/?#]+\.\d+\/?$/i.test(parsed.pathname)) return null;
         if (!title || title.length < 8 || /^(view|bid now|details)$/i.test(title)) return null;
         return { title: title.slice(0, 240), url: parsed.toString(), content: "", raw_content: "" };
       }).filter(Boolean);
