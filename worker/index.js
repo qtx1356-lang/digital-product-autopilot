@@ -644,7 +644,10 @@ async function discoverFromPublicJobFeeds(env, skills) {
         if (!allowedHost || !/^https?:$/.test(parsed.protocol)) { diagnostic.skipped++; continue; }
         const combined = [job.title, job.description, job.category, job.tags, job.company].filter(Boolean).join(" ");
         if (!feedJobIsCurrent(job.publishedAt, 60) || !feedJobIsIndiaEligible(job.location, combined)) { diagnostic.skipped++; continue; }
-        const matchedSkills = skills.filter(skill => skillMatchesJob(skill, combined));
+        // Match against the listing title and structured tags/category, not generic body text
+        // that may mention unrelated technologies in a "not your stack" section.
+        const skillContext = [job.title, job.category, job.tags].filter(Boolean).join(" ");
+        const matchedSkills = skills.filter(skill => skillMatchesJob(skill, skillContext));
         if (!matchedSkills.length) { diagnostic.skipped++; continue; }
         const isFreelanceType = /\b(freelance|freelancer|contract(?:or|ual)?|part[- ]time|project[- ]based|project posted|fixed[- ]price|hourly|temporary|independent contractor|gig)\b/i.test(combined);
         const isFullTime = /\bfull[- ]time\b/i.test(combined) && !/\b(part[- ]time|contract|freelance|project)\b/i.test(combined);
@@ -691,7 +694,7 @@ async function discoverFromPublicJobFeeds(env, skills) {
     try {
       const notes = "Discovered from " + job.source + " public feed. Matched skill: " + job.skill +
         (job.publishedAt ? " · Published: " + job.publishedAt : "") +
-        " · Apply using the original listing's application process. Email outreach is not assumed or authorized by a feed entry.";
+        " · Apply using the original listing's application process. Confirm country eligibility on the source listing. Email outreach is not assumed or authorized by a feed entry.";
       const inserted = await env.DB.prepare(
         "INSERT INTO opportunities (title, client_name, source_url, status, description, notes) VALUES (?, ?, ?, 'New', ?, ?) RETURNING id"
       ).bind(job.title, job.company || null, job.url, job.description, notes).first();
