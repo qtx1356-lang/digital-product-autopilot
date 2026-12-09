@@ -351,7 +351,7 @@ async function refreshScheduledOpportunityContacts(env, limit = 3) {
   // unextractable records stay at the head of the queue and starve every later opportunity.
   // Contact extraction remains bounded and sequential to stay within Worker subrequest limits.
   const selected = await env.DB.prepare(
-    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY CASE WHEN instr(notes, 'Scheduled contact review ') = 0 THEN 0 ELSE 1 END, CASE WHEN instr(notes, 'Scheduled contact review ') > 0 THEN substr(notes, instr(notes, 'Scheduled contact review ') + 25, 24) ELSE COALESCE(created_at, updated_at) END ASC, created_at ASC LIMIT ?"
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY CASE WHEN instr(notes, 'Scheduled contact review ') = 0 AND instr(notes, 'Contact review completed 20') = 0 THEN 0 ELSE 1 END, CASE WHEN instr(notes, 'Scheduled contact review ') > 0 THEN substr(notes, instr(notes, 'Scheduled contact review ') + 25, 24) WHEN instr(notes, 'Contact review completed 20') > 0 THEN substr(notes, instr(notes, 'Contact review completed ') + 25, 24) ELSE COALESCE(created_at, updated_at) END ASC, created_at ASC LIMIT ?"
   ).bind(Math.min(Math.max(Number(limit) || 3, 1), 3)).all();
   const rows = selected.results || [];
   for (const row of rows) {
