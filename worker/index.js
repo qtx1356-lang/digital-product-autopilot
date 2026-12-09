@@ -1175,10 +1175,12 @@ export default {
     // Serve the dashboard directly for the root, short alias, and canonical URL.
     // Avoid HTTP redirects here: some mobile browsers can retain a stale redirect and loop.
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/freelancing" || url.pathname === "/freelancing.html") && env.ASSETS) {
-      const dashboardUrl = new URL(request.url);
-      dashboardUrl.pathname = "/freelancing.html";
-      dashboardUrl.search = "";
-      const dashboardRequest = new Request(dashboardUrl.toString(), request);
+      // Use an isolated synthetic origin for the asset binding. Reusing the public
+      // workers.dev URL here can re-enter edge routing on some deployments.
+      const dashboardRequest = new Request("https://assets.local/freelancing.html", {
+        method: "GET",
+        headers: request.headers
+      });
       const assetResponse = await env.ASSETS.fetch(dashboardRequest);
       if (!assetResponse.ok) return assetResponse;
       let page = await assetResponse.text();
