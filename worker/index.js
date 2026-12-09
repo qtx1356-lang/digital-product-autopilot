@@ -1779,7 +1779,9 @@ export default {
       if (request.method === "GET") {
         const result = id
           ? await env.DB.prepare(`SELECT * FROM ${config.table} WHERE id = ?`).bind(id).first()
-          : await env.DB.prepare(`SELECT * FROM ${config.table} ORDER BY created_at DESC LIMIT 200`).all();
+          : resource === "proposals"
+            ? await env.DB.prepare("SELECT p.*, (SELECT MIN(s.scheduled_at) FROM proposal_email_schedule s WHERE s.proposal_id = p.id AND s.status = 'queued') AS scheduled_at FROM proposals p ORDER BY p.created_at DESC LIMIT 200").all()
+            : await env.DB.prepare(`SELECT * FROM ${config.table} ORDER BY created_at DESC LIMIT 200`).all();
         if (id && !result) return withCors(json({ error: "Record not found" }, 404), origin, allowedOrigins);
         return withCors(json(id ? result : result.results), origin, allowedOrigins);
       }
