@@ -472,6 +472,50 @@ async function runScheduledAutopilot(env) {
   }
 }
 
+async function searchFreelancerCategory(skill, limit = 4) {
+  const category = {
+    "WordPress website": "wordpress", "SEO": "seo",
+    "Canva graphic design": "canva", "YouTube thumbnails": "youtube",
+    "video editing": "video-editing", "social media marketing": "social-media-marketing",
+    "article writing": "content-writing", "Excel data entry": "data-entry"
+  }[skill] || "freelance";
+  const hosts = ["www.freelancer.in", "www.freelancer.com"];
+  for (const host of hosts) {
+    try {
+      const response = await fetch("https://" + host + "/jobs/" + category + "/", {
+        headers: {
+          "user-agent": "Mozilla/5.0 (compatible; FreelancePilot/1.0)",
+          "accept": "text/html,application/xhtml+xml"
+        },
+        redirect: "follow",
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) continue;
+      const html = (await response.text()).slice(0, 350000);
+      const items = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
+        const attrs = match[1] || "";
+        const hrefMatch = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
+        if (!hrefMatch) return null;
+        let target = hrefMatch[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+        try { target = new URL(target, "https://" + host).toString(); } catch { return null; }
+        const labelMatch = attrs.match(/\btitle\s*=\s*(["'])(.*?)\1/i);
+        const title = (labelMatch ? labelMatch[2] : match[2])
+          .replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"')
+          .replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+        let parsed;
+        try { parsed = new URL(target); } catch { return null; }
+        if (!/(^|\.)freelancer\.(in|com)$/i.test(parsed.hostname)) return null;
+        if (!/\/projects\/[^/?#]+\.\d+\/?$/i.test(parsed.pathname)) return null;
+        if (!title || title.length < 8 || /^(view|bid now|details)$/i.test(title)) return null;
+        return { title: title.slice(0, 240), url: parsed.toString(), content: "", raw_content: "" };
+      }).filter(Boolean);
+      const unique = [...new Map(items.map(item => [item.url, item])).values()];
+      if (unique.length) return unique.slice(0, limit);
+    } catch {}
+  }
+  return [];
+}
+
 async function discoverProjects(env, skills) {
   const allSkills = [...new Set(skills.map(value => String(value).trim()).filter(Boolean))].slice(0, 8);
   if (!allSkills.length) return { error: "Provide at least one skill keyword.", status: 400 };
@@ -527,8 +571,19 @@ async function discoverProjects(env, skills) {
         mergedResults.push(item);
       }
     }
+    // Search engines can return no results even while Freelancer has active jobs.
+    // In that case, read the public category listing directly and extract individual project URLs.
     if (!mergedResults.length) {
-      errors.push("No listing results from the two targeted sources for " + skill);
+      const directListings = await searchFreelancerCategory(skill, 4);
+      for (const item of directListings) {
+        const key = String(item.url || "").toLowerCase().replace(/[?#].*$/, "").replace(/\/$/, "");
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        mergedResults.push(item);
+      }
+    }
+    if (!mergedResults.length) {
+      errors.push("No listing results from search engines or direct Freelancer category pages for " + skill);
       continue;
     }
     found += mergedResults.length;
