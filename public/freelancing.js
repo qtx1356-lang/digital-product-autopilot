@@ -365,6 +365,12 @@ function cleanProposalBrief(value){
   .replace(/(^|\s)[#*_>]+/g," ").replace(/\s+/g," ").trim().slice(0,420);
 }
 async function draftProposal(opp){
+  const existingProposal=db.proposals.find(p=>p.opportunityId===opp.id);
+  if(existingProposal){
+    go("proposals");
+    toast("A proposal already exists for this project ("+String(existingProposal.status||"existing").toLowerCase()+"). Open it instead of creating a duplicate.");
+    return;
+  }
  const brief=cleanProposalBrief(opp.description);
  const sourceLine=brief?"I reviewed the project details, including: "+brief:"I reviewed your project listing and would like to clarify the exact scope before confirming the deliverables.";
  const text=(String(opp.title||"")+" "+brief).toLowerCase();
