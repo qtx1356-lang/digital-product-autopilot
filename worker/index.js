@@ -1172,14 +1172,14 @@ export default {
       return withCors(json({ loggedOut: true }), origin, allowedOrigins);
     }
 
-    // Keep common dashboard URLs as navigations, not file downloads.
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/freelancing")) {
-      return Response.redirect(new URL("/freelancing.html", url.origin).toString(), 302);
-    }
-
-    // Public dashboard files are served inline as HTML without requiring an API session.
-    if (url.pathname === "/freelancing.html" && request.method === "GET" && env.ASSETS) {
-      const assetResponse = await env.ASSETS.fetch(request);
+    // Serve the dashboard directly for the root, short alias, and canonical URL.
+    // Avoid HTTP redirects here: some mobile browsers can retain a stale redirect and loop.
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/freelancing" || url.pathname === "/freelancing.html") && env.ASSETS) {
+      const dashboardUrl = new URL(request.url);
+      dashboardUrl.pathname = "/freelancing.html";
+      dashboardUrl.search = "";
+      const dashboardRequest = new Request(dashboardUrl.toString(), request);
+      const assetResponse = await env.ASSETS.fetch(dashboardRequest);
       if (!assetResponse.ok) return assetResponse;
       let page = await assetResponse.text();
       // Render the manual scheduler control directly in the HTML response, above Overview counters.
