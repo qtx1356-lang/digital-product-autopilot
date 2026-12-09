@@ -350,7 +350,7 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\s\\S]*?)<\\/" + name + ">", "i"));
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
@@ -585,7 +585,7 @@ function cleanFeedMarkup(value) {
     .replace(/\s+/g, " ").trim().slice(0, 10000);
 }
 function readFeedTag(block, tag) {
-  const match = String(block || "").match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+  const match = String(block || "").match(new RegExp("<" + tag + "(?:\s[^>]*)?>([\s\\S]*?)</" + tag + ">", "i"));
   return match ? decodeFeedEntities(match[1]).trim() : "";
 }
 function parseRssJobFeed(xml) {
@@ -1788,7 +1788,7 @@ export default {
         if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
         const record = cleanRecord(await request.json(), config.fields);
         if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
-        if (resource === "proposals" && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(record.client_email || "").trim())) return withCors(json({ error: "A valid client recipient email is required before a proposal can be created." }, 400), origin, allowedOrigins);
+        if (resource === "proposals" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim())) return withCors(json({ error: "A valid client recipient email is required before a proposal can be created." }, 400), origin, allowedOrigins);
         const keys = Object.keys(record);
         const placeholders = keys.map(() => "?").join(", ");
         const result = await env.DB.prepare(
