@@ -1172,7 +1172,12 @@ export default {
       return withCors(json({ loggedOut: true }), origin, allowedOrigins);
     }
 
-    // Public dashboard files are served without requiring an API session.
+    // Keep common dashboard URLs as navigations, not file downloads.
+    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/freelancing")) {
+      return Response.redirect(new URL("/freelancing.html", url.origin).toString(), 302);
+    }
+
+    // Public dashboard files are served inline as HTML without requiring an API session.
     if (url.pathname === "/freelancing.html" && request.method === "GET" && env.ASSETS) {
       const assetResponse = await env.ASSETS.fetch(request);
       if (!assetResponse.ok) return assetResponse;
@@ -1268,6 +1273,10 @@ export default {
       const headers = new Headers(assetResponse.headers);
       headers.delete("content-length");
       headers.delete("etag");
+      headers.delete("content-disposition");
+      headers.set("content-type", "text/html; charset=utf-8");
+      headers.set("content-disposition", "inline");
+      headers.set("cache-control", "no-store, max-age=0");
       return new Response(page, { status: assetResponse.status, statusText: assetResponse.statusText, headers });
     }
     if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
