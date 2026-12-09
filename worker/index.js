@@ -1353,6 +1353,7 @@ export default {
         if(existing)return withCors(json({error:"This proposal already has a scheduled email."},409),origin,allowedOrigins);
         const id=crypto.randomUUID();
         await env.DB.prepare("INSERT INTO proposal_email_schedule (id,proposal_id,to_email,subject,body,scheduled_at,status) VALUES (?,?,?,?,?,?,'queued')").bind(id,proposalId,to,subject,message,scheduledAt.toISOString()).run();
+        await env.DB.prepare("UPDATE proposals SET client_email=?, subject=?, body=?, status='Scheduled', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(to,subject,message,proposalId).run();
         await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('email_scheduled','proposal',?,?,?)").bind(proposalId,"Proposal email scheduled",JSON.stringify({scheduledAt:scheduledAt.toISOString(),to})).run();
         return withCors(json({scheduled:true,id,scheduledAt:scheduledAt.toISOString(),to}),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message||"Could not schedule this email.").slice(0,220)},400),origin,allowedOrigins); }
@@ -1787,6 +1788,7 @@ export default {
         if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
         const record = cleanRecord(await request.json(), config.fields);
         if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
+        if (resource === "proposals" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim())) return withCors(json({ error: "A valid client recipient email is required before a proposal can be created." }, 400), origin, allowedOrigins);
         const keys = Object.keys(record);
         const placeholders = keys.map(() => "?").join(", ");
         const result = await env.DB.prepare(
