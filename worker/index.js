@@ -419,9 +419,10 @@ async function runScheduledAutopilot(env) {
       // Search on every scheduled cycle when no verified recipient is waiting.
       // Refresh saved opportunities before broad discovery so contact extraction gets its
       // own bounded subrequest budget and new leads are not held behind a cooldown.
-      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 3);
       summary.discoveryExecutedAt = new Date().toISOString();
-      summary.discovery = await discoverProjects(env, skills.slice(0, 8));
+      summary.discovery = await discoverFromPublicJobFeeds(env, skills.slice(0, 8));
+      // New feed entries are eligible for source-page contact review in the same run.
+      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 3);
     } else {
       summary.discovery = { skipped: true, reason: "Existing verified opportunities or proposals are available." };
       summary.contactRefresh = { skipped: true, reason: "Using existing verified contacts first." };
@@ -514,6 +515,224 @@ async function searchFreelancerCategory(skill, limit = 4) {
     } catch {}
   }
   return [];
+}
+
+
+function decodeFeedEntities(value) {
+  return String(value || "")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gi, "$1")
+    .replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+}
+function cleanFeedMarkup(value) {
+  return decodeFeedEntities(value)
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<\/(p|div|li|br|h[1-6]|tr|section|article)>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/\s+/g, " ").trim().slice(0, 10000);
+}
+function readFeedTag(block, tag) {
+  const match = String(block || "").match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+  return match ? decodeFeedEntities(match[1]).trim() : "";
+}
+function parseRssJobFeed(xml) {
+  return [...String(xml || "").matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)].map(match => {
+    const item = match[1];
+    const rawDescription = readFeedTag(item, "content:encoded") || readFeedTag(item, "description");
+    const link = readFeedTag(item, "link") || readFeedTag(item, "guid");
+    const applyLinkMatch = [...rawDescription.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+      .find(entry => /apply|application|submit|careers|contact/i.test(cleanFeedMarkup(entry[2])));
+    return {
+      title: cleanFeedMarkup(readFeedTag(item, "title")),
+      url: decodeFeedEntities(link).replace(/<!\[CDATA\[|\]\]>/g, "").trim(),
+      description: cleanFeedMarkup(rawDescription),
+      rawDescription,
+      company: cleanFeedMarkup(readFeedTag(item, "author") || readFeedTag(item, "dc:creator")),
+      category: cleanFeedMarkup(readFeedTag(item, "category")),
+      location: "",
+      publishedAt: readFeedTag(item, "pubDate") || readFeedTag(item, "dc:date"),
+      applyUrl: applyLinkMatch ? decodeFeedEntities(applyLinkMatch[1]).trim() : ""
+    };
+  }).filter(item => item.title && item.url);
+}
+function skillMatchesJob(skill, text) {
+  const patterns = {
+    "WordPress website": /\bwordpress\b|\bwoocommerce\b|\belementor\b|\bwp plugin\b|\bwp theme\b/i,
+    "SEO": /\bseo\b|search engine optimization|keyword research|technical seo/i,
+    "Canva graphic design": /\bcanva\b|graphic design|graphic designer|visual designer|brand designer/i,
+    "YouTube thumbnails": /\byoutube\b|thumbnail design|thumbnail designer/i,
+    "video editing": /video edit|video editor|motion graphics|video production/i,
+    "social media marketing": /social media|instagram marketing|facebook marketing|community manager|social media manager/i,
+    "article writing": /content writer|article writer|copywriter|blog writer|content writing|technical writing/i,
+    "Excel data entry": /\bexcel\b|spreadsheet|data entry|data processing|virtual assistant/i
+  };
+  const source = String(text || "");
+  const pattern = patterns[skill];
+  if (pattern) return pattern.test(source);
+  const customSkill = String(skill || "").trim().toLowerCase();
+  return Boolean(customSkill && source.toLowerCase().includes(customSkill));
+}
+function feedJobIsCurrent(dateValue, maxAgeDays = 60) {
+  if (!dateValue) return true;
+  const timestamp = Date.parse(dateValue);
+  if (!Number.isFinite(timestamp)) return true;
+  return Date.now() - timestamp <= maxAgeDays * 86400000 && timestamp <= Date.now() + 86400000;
+}
+function feedJobIsIndiaEligible(location, description) {
+  const place = String(location || "").trim();
+  if (place && !/\b(india|asia|apac|anywhere|worldwide|global|remote|multiple locations)\b/i.test(place)) return false;
+  const text = String(description || "");
+  if (/\b(?:US|USA|United States|Canada|UK|United Kingdom|Europe|Germany|France|Australia) only\b|\bonly applicants? (?:based|located|resident) in\b/i.test(text) &&
+      !/\b(india|asia|apac|worldwide|anywhere)\b/i.test(text)) return false;
+  const restriction = text.match(/\b(?:must be (?:based|living|located) in|residency in|resident in|residents? of|based in|located in)\s+([a-z][a-z .'-]{1,40})/i);
+  if (restriction && !/\b(india|asia|apac|worldwide|anywhere|global)\b/i.test(restriction[1])) return false;
+  return true;
+}
+async function fetchPublicJobFeed(url, format) {
+  const response = await fetch(url, {
+    headers: {
+      "user-agent": "FreelancePilot/1.0 (public job feed reader; source attribution retained)",
+      "accept": format === "json" ? "application/json" : "application/rss+xml,application/xml,text/xml"
+    },
+    redirect: "follow",
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  const body = (await response.text()).slice(0, 1800000);
+  if (format === "json") {
+    const payload = JSON.parse(body);
+    if (!Array.isArray(payload)) throw new Error("Feed did not return a job array");
+    return payload.slice(0, 500).map(job => {
+      const rawDescription = String(job.description || "");
+      const applyMatch = [...rawDescription.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
+        .find(entry => /apply|application|submit|careers|contact/i.test(cleanFeedMarkup(entry[2])));
+      return {
+        title: String(job.title || "").trim(),
+        url: String(job.url || "").trim(),
+        description: cleanFeedMarkup(rawDescription),
+        rawDescription,
+        company: String(job.company_name || "").trim(),
+        category: String(job.category_name || "").trim(),
+        tags: String(job.tags || "").trim(),
+        location: String(job.location || "").trim(),
+        publishedAt: String(job.pub_date || "").trim(),
+        applyUrl: applyMatch ? decodeFeedEntities(applyMatch[1]).trim() : ""
+      };
+    }).filter(job => job.title && job.url);
+  }
+  return parseRssJobFeed(body);
+}
+async function discoverFromPublicJobFeeds(env, skills) {
+  const sources = [
+    { id: "wordpress_jobs", name: "WordPress Jobs public RSS", url: "https://jobs.wordpress.net/feed/", format: "rss", wordpress: true },
+    { id: "working_nomads", name: "Working Nomads public jobs API", url: "https://www.workingnomads.com/api/exposed_jobs/", format: "json" },
+    { id: "we_work_remotely", name: "We Work Remotely public RSS", url: "https://weworkremotely.com/remote-jobs.rss", format: "rss" }
+  ];
+  const diagnostics = [];
+  const candidates = [];
+  for (const source of sources) {
+    const diagnostic = { source: source.name, url: source.url, ok: false, items: 0, matched: 0, saved: 0, skipped: 0, error: "" };
+    try {
+      const jobs = await fetchPublicJobFeed(source.url, source.format);
+      diagnostic.ok = true;
+      diagnostic.items = jobs.length;
+      for (const job of jobs) {
+        let parsed;
+        try { parsed = new URL(job.url); } catch { diagnostic.skipped++; continue; }
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+        const allowedHost = source.wordpress ? host === "jobs.wordpress.net"
+          : source.id === "working_nomads" ? host === "workingnomads.com"
+          : host === "weworkremotely.com";
+        if (!allowedHost || !/^https?:$/.test(parsed.protocol)) { diagnostic.skipped++; continue; }
+        const combined = [job.title, job.description, job.category, job.tags, job.company].filter(Boolean).join(" ");
+        if (!feedJobIsCurrent(job.publishedAt, 60) || !feedJobIsIndiaEligible(job.location, combined)) { diagnostic.skipped++; continue; }
+        // Match against the listing title and structured tags/category, not generic body text
+        // that may mention unrelated technologies in a "not your stack" section.
+        const skillContext = [job.title, job.category, job.tags].filter(Boolean).join(" ");
+        const matchedSkills = skills.filter(skill => skillMatchesJob(skill, skillContext));
+        if (!matchedSkills.length) { diagnostic.skipped++; continue; }
+        const isFreelanceType = /\b(freelance|freelancer|contract(?:or|ual)?|part[- ]time|project[- ]based|project posted|fixed[- ]price|hourly|temporary|independent contractor|gig)\b/i.test(combined);
+        const isFullTime = /\bfull[- ]time\b/i.test(combined) && !/\b(part[- ]time|contract|freelance|project)\b/i.test(combined);
+        if (isFullTime || (!source.wordpress && !isFreelanceType)) { diagnostic.skipped++; continue; }
+        const description = [
+          job.company ? "Company: " + job.company : "",
+          job.category ? "Category: " + job.category : "",
+          job.tags ? "Skills: " + job.tags : "",
+          job.location ? "Location: " + job.location : "",
+          job.publishedAt ? "Published: " + job.publishedAt : "",
+          job.description,
+          job.applyUrl ? "Application link from job feed: " + job.applyUrl : "",
+          "Source: " + source.name + " — original listing link retained."
+        ].filter(Boolean).join("\n").slice(0, 12000);
+        candidates.push({
+          title: job.title.slice(0, 240),
+          url: parsed.toString(),
+          description,
+          company: job.company.slice(0, 180),
+          skill: matchedSkills[0],
+          source: source.name,
+          publishedAt: job.publishedAt
+        });
+        diagnostic.matched++;
+      }
+    } catch (error) {
+      diagnostic.error = String(error?.message || error).slice(0, 180);
+    }
+    diagnostics.push(diagnostic);
+  }
+
+  const seen = new Set();
+  const unique = candidates.filter(job => {
+    const key = job.url.toLowerCase().replace(/[?#].*$/, "").replace(/\/$/, "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 18);
+  let saved = 0, duplicates = 0;
+  const rejectedSamples = [];
+  for (const job of unique) {
+    const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(job.url).first();
+    if (existing) { duplicates++; continue; }
+    try {
+      const notes = "Discovered from " + job.source + " public feed. Matched skill: " + job.skill +
+        (job.publishedAt ? " · Published: " + job.publishedAt : "") +
+        " · Apply using the original listing's application process. Confirm country eligibility on the source listing. Email outreach is not assumed or authorized by a feed entry.";
+      const inserted = await env.DB.prepare(
+        "INSERT INTO opportunities (title, client_name, source_url, status, description, notes) VALUES (?, ?, ?, 'New', ?, ?) RETURNING id"
+      ).bind(job.title, job.company || null, job.url, job.description, notes).first();
+      if (inserted) {
+        saved++;
+        const sourceDiagnostic = diagnostics.find(item => item.source === job.source);
+        if (sourceDiagnostic) sourceDiagnostic.saved++;
+      }
+    } catch (error) {
+      rejectedSamples.push({ title: job.title, url: job.url, reason: String(error?.message || error).slice(0, 140) });
+    }
+  }
+  return {
+    skillsSearched: skills,
+    skillsDeferred: 0,
+    resultsFound: candidates.length,
+    extracted: unique.length,
+    candidateCount: unique.length,
+    saved,
+    duplicates,
+    skippedCollections: diagnostics.reduce((sum, item) => sum + item.skipped, 0),
+    missingTitle: 0,
+    missingDescription: 0,
+    invalidUrl: 0,
+    insertErrors: rejectedSamples.length,
+    contactChecked: 0,
+    contactEnriched: 0,
+    contactReviewFailed: 0,
+    sources: diagnostics,
+    rejectedSamples,
+    errors: diagnostics.filter(item => !item.ok).map(item => item.source + ": " + (item.error || "feed unavailable"))
+  };
 }
 
 async function discoverProjects(env, skills) {
@@ -1367,7 +1586,7 @@ export default {
     if (url.pathname === "/api/discovery/run" && request.method === "POST") {
       try {
         const body = await request.json();
-        const result = await discoverProjects(env, Array.isArray(body?.skills) ? body.skills : []);
+        const result = await discoverFromPublicJobFeeds(env, Array.isArray(body?.skills) ? body.skills : DEFAULT_AUTOPILOT_SKILLS);
         if (result.status) return withCors(json({ error: result.error }, result.status), origin, allowedOrigins);
         return withCors(json(result), origin, allowedOrigins);
       } catch {

@@ -95,6 +95,9 @@ async function refreshAutopilotStatus(){
    else{
     const d=run.summary?.discovery||{};
     const contacts=run.summary?.contactRefresh||{};target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(contacts.checked||0)+" saved projects contact-checked · "+(contacts.invitationsVerified||0)+" email invitations verified · "+(run.summary?.proposalsCreated||0)+" proposals prepared · "+(run.summary?.sendAttempts||0)+" send attempts · "+(run.summary?.emailsSent||0)+" emails sent"+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"")+(contacts.errors?.length?" · Contact refresh issue: "+contacts.errors[0]:"");
+    const sourceTarget=$("autopilot-source-status");
+    const sources=Array.isArray(d.sources)?d.sources:[];
+    if(sourceTarget)sourceTarget.textContent=sources.length?sources.map(s=>s.source+": "+(s.ok?(s.items+" items, "+s.matched+" matched, "+s.saved+" saved"):"FAILED — "+(s.error||"feed unavailable"))).join(" · "):"Source diagnostics will appear after the next discovery run.";
    }
   }
  }catch(error){const target=$("autopilot-run-status");if(target)target.textContent="Automation status unavailable: "+error.message;}
@@ -224,7 +227,8 @@ async function scanWebForProjects(){
     db.opportunities=records.map(record=>fromCloud("opportunities",record));
     render();
     const outreach=await autoCreateInvitedProposals(db.opportunities);
-    const message="Found "+result.resultsFound+" results; extracted "+(result.extracted||0)+" pages; checked "+(result.candidateCount||0)+" URLs; saved "+result.saved+" projects; contact pages checked "+(result.contactChecked||0)+"; contact routes found "+(result.contactEnriched||0)+"; contact extraction unavailable "+(result.contactReviewFailed||0)+"; rejected by quality filter "+(result.skippedCollections||0)+"; duplicates "+result.duplicates+"; missing titles "+(result.missingTitle||0)+"; missing descriptions "+(result.missingDescription||0)+"; invalid URLs "+(result.invalidUrl||0)+"; save errors "+(result.insertErrors||0)+". Automatic proposals created: "+outreach.created+"; sent: "+outreach.sent+".";
+    const sourceSummary=(result.sources||[]).map(s=>s.source+": "+(s.ok?(s.items+" feed items, "+s.matched+" matched, "+s.saved+" saved"):"FAILED — "+(s.error||"feed unavailable"))).join(" | ");
+    const message="Found "+result.resultsFound+" matching feed records; saved "+result.saved+" projects; duplicates "+result.duplicates+". "+(sourceSummary?"Sources: "+sourceSummary+". ":"")+"Automatic proposals created: "+outreach.created+"; sent: "+outreach.sent+".";
     setStatus(message);
     renderRejectedDiscovery(result.rejectedSamples||[]);
     toast(message);
