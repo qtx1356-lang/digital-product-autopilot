@@ -350,7 +350,7 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\s\S]*?)<\/" + name + ">", "i"));
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
@@ -585,7 +585,7 @@ function cleanFeedMarkup(value) {
     .replace(/\s+/g, " ").trim().slice(0, 10000);
 }
 function readFeedTag(block, tag) {
-  const match = String(block || "").match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)</" + tag + ">", "i"));
+  const match = String(block || "").match(new RegExp("<" + tag + "(?:\s[^>]*)?>([\s\S]*?)</" + tag + ">", "i"));
   return match ? decodeFeedEntities(match[1]).trim() : "";
 }
 function parseRssJobFeed(xml) {
@@ -1335,18 +1335,19 @@ export default {
       }
     }
 
-    const scheduleProposalMatch = url.pathname.match(/^\\/api\\/proposals\\/([A-Za-z0-9_-]+)\\/schedule$/);
+    const scheduleProposalMatch = url.pathname.match(/^\/api\/proposals\/([A-Za-z0-9_-]+)\/schedule$/);
     if (scheduleProposalMatch && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
       await ensureEmailScheduleTables(env);
       try {
         const body = await request.json(), proposalId = scheduleProposalMatch[1];
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id=? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
-        if (proposal.gmail_message_id || /^sent\\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
+        if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
         const to=String(body.to||proposal.client_email||"").trim(), subject=String(body.subject||proposal.subject||"").trim(), message=String(body.body||proposal.body||"").trim(), scheduledAt=new Date(body.scheduledAt||"");
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to)||!subject||subject.length>240||!message||message.length>20000||!Number.isFinite(scheduledAt.getTime())) return withCors(json({error:"Enter a valid recipient, subject, message and schedule time."},400),origin,allowedOrigins);
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||!subject||subject.length>240||!message||message.length>20000||!Number.isFinite(scheduledAt.getTime())) return withCors(json({error:"Enter a valid recipient, subject, message and schedule time."},400),origin,allowedOrigins);
         if (scheduledAt.getTime()<Date.now()+10*60000||scheduledAt.getTime()>Date.now()+7*86400000) return withCors(json({error:"Choose a send time at least 10 minutes from now and within the next 7 days."},400),origin,allowedOrigins);
         const existing=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(proposalId).first();
         if(existing)return withCors(json({error:"This proposal already has a scheduled email."},409),origin,allowedOrigins);
@@ -1388,7 +1389,6 @@ export default {
         const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
         if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 2) return withCors(json({ error: "Daily safety limit reached: at most 10 emails in 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
         if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 30 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
-        }
         const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
         const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
         const message = automatic ? String(proposal.body || "").trim() : String(body.body || proposal.body || "").trim();
