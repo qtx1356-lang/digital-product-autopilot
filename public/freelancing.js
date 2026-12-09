@@ -13,11 +13,12 @@ function save(){if(!cloudMode)localStorage.setItem(KEY,JSON.stringify(db));rende
 function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function money(v){return "₹"+Number(v||0).toLocaleString("en-IN")}
 function date(v){return v?new Date(v).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Not set"}
+function dateTime(v){return v?new Date(v).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}):"Time not set"}
 function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())}
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
 async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
 function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
- if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
+ if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",scheduledAt:r.scheduled_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
  if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
  if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||"",createdAt:r.created_at};
  return{id:r.id,name:r.invoice_number||r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",paymentLinkId:r.razorpay_payment_link_id||"",paymentLinkUrl:r.payment_link_url||"",invoiceNumber:r.invoice_number||"",invoiceUrl:r.invoice_url||"",createdAt:r.created_at};
@@ -298,7 +299,7 @@ function render(){
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
  $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||"",date(p.createdAt),action("View draft","view-proposal",p.id)+action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id)+action("Auto-send if eligible","auto-send",p.id),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
- $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,p.clientEmail||"",date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
+ $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
  const visibleProjects=db.projects.filter(p=>!isDemoRecord(p));$("projects-list").innerHTML=visibleProjects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Create / view work plan","project-plan",p.id)+action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").style.display=visibleProjects.length?"none":"block";
@@ -364,7 +365,7 @@ function cleanProposalBrief(value){
   .replace(/&[a-z][a-z0-9]+;/gi," ")
   .replace(/(^|\s)[#*_>]+/g," ").replace(/\s+/g," ").trim().slice(0,420);
 }
-async function draftProposal(opp){
+async function draftProposal(opp,options={}){
   const existingProposal=db.proposals.find(p=>p.opportunityId===opp.id);
   if(existingProposal){
     go("proposals");
@@ -406,11 +407,30 @@ Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
    try{await patchRecord("opportunities",opp,{status:"Proposal drafted"});}
    catch(error){console.warn("Proposal saved, but opportunity status could not be updated:",error);toast("Draft saved. Opportunity status update failed; you can still view the proposal.");}
     const savedProposal=db.proposals.find(p=>p.id===record.id);
-    if(contactEmail) await autoSendProposal(savedProposal);
+    if(contactEmail&&!options.draftOnly) await autoSendProposal(savedProposal);
  }else{
    db.proposals.unshift(record);opp.status="Proposal drafted";save();go("proposals");toast("Proposal draft created. Nothing was sent.");
  }
 }
+async function generateEligibleDrafts(){
+ if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+ const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
+ const eligible=db.opportunities.filter(o=>{
+  const text=String(o.description||"");
+  return !existing.has(o.id)&&/Email outreach permitted \(public contact on source page\):\s*yes/i.test(text)&&/Contact email \(found on source page\):\s*[^\s]+/i.test(text);
+ }).slice(0,20);
+ if(!eligible.length){toast("No new opportunities currently have a verified public email invitation. Refresh contact details or discover more projects first.");return;}
+ const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
+ let created=0,failed=0;
+ for(const opportunity of eligible){
+  try{const before=db.proposals.length;await draftProposal(opportunity,{draftOnly:true});if(db.proposals.length>before){created++;existing.add(opportunity.id);}else failed++;}
+  catch(error){failed++;console.warn("Draft generation failed for "+opportunity.id,error);}
+ }
+ render();
+ if(button){button.disabled=false;button.textContent="Generate eligible drafts";}
+ toast("Draft generation finished: "+created+" created; "+failed+" skipped or failed. No emails were sent.");
+}
+$("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
 async function autoSendProposal(p){
   if(!cloudMode || !p?.id || p.status==="Sent" || !p.clientEmail) return false;
   try{
