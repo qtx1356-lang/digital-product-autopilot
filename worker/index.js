@@ -37,7 +37,7 @@ function getJobRejectionReason(urlValue, title, content) {
 
     if (genericTitle || directoryTitle || directoryPath || informationalTitle) return "Informational article, directory, roundup, or general job-search page";
     // Require hiring intent in the result title itself; article body text often contains incidental words like "hire" and "SEO".
-    const explicitProjectTitle = /\b(hiring|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|freelance job|paid project|project posted|job description|job opportunity|apply now|apply today|position available|contract role)\b/i.test(String(title || "")) ||
+    const explicitProjectTitle = /\b(hiring|looking for|seeking|need(?:s|ing)? (?:a|an|someone|freelancer|developer|designer|editor)|(?:developer|designer|editor|writer|freelancer|specialist|manager|assistant) (?:needed|wanted)|freelance job|paid project|project posted|job description|job opportunity|apply now|apply today|position available|contract role)\b/i.test(String(title || "")) ||
       /[$£€]\s?\d[\d,.]*(?:\s?(?:\/hr|per hour|fixed price|usd|inr))?/i.test(String(title || ""));
     if (!explicitProjectTitle) return "No explicit client hiring signal in the project title";
     if (!hiringSignals) return "No clear client hiring or paid-project language found";
@@ -281,7 +281,7 @@ async function fetchPublicPageText(url) {
   } catch { return ""; }
 }
 
-async function searchPublicWebFallback(query, limit = 10) {
+async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
   const headers = { "user-agent": "Mozilla/5.0 (compatible; FreelancePilot/1.0)", "accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8" };
   // Try DuckDuckGo HTML first, then Bing RSS. Neither requires an API key.
   try {
@@ -304,7 +304,14 @@ async function searchPublicWebFallback(query, limit = 10) {
         let valid = false;
         try { const parsed = new URL(target); valid = /^https?:$/.test(parsed.protocol) && !/duckduckgo\.com$/i.test(parsed.hostname); } catch {}
         return { title, url: target, content, raw_content: "" , _valid: valid };
-      }).filter(item => item.title && item._valid).map(({_valid, ...item}) => item);
+      }).filter(item => {
+        if (!item.title || !item._valid) return false;
+        if (!allowedHost) return true;
+        try {
+          const host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
+          return host === allowedHost || host.endsWith("." + allowedHost);
+        } catch { return false; }
+      }).map(({_valid, ...item}) => item);
       if (items.length) return items.slice(0, limit);
     }
   } catch {}
@@ -320,7 +327,14 @@ async function searchPublicWebFallback(query, limit = 10) {
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
-    }).filter(item => item.title && /^https?:\/\//i.test(item.url));
+    }).filter(item => {
+      if (!item.title || !/^https?:\/\//i.test(item.url)) return false;
+      if (!allowedHost) return true;
+      try {
+        const host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
+        return host === allowedHost || host.endsWith("." + allowedHost);
+      } catch { return false; }
+    });
     return items.slice(0, limit);
   } catch { return []; }
 }
@@ -462,18 +476,24 @@ async function discoverProjects(env, skills) {
   const slot = Math.floor(Date.now() / (2 * 60 * 60 * 1000)) % batchCount;
   const offset = slot * 2;
   const skillsThisRun = allSkills.slice(offset, offset + 2);
-  // Constrain public search to places where individual freelance briefs are posted.
-  // Broad skill-only queries repeatedly returned dictionaries, software homepages and guides.
-  const listingSites = '(site:freelancer.com/projects OR site:peopleperhour.com/freelance-jobs OR site:guru.com/d/jobs OR site:reddit.com/r/forhire OR site:reddit.com/r/DoneDirtCheap OR site:linkedin.com/posts OR site:facebook.com)';
-  const skillQueries = {
-    "WordPress website": listingSites + ' ("WordPress developer" OR "WordPress website") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "SEO": listingSites + ' ("SEO specialist" OR "SEO audit") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "Canva graphic design": listingSites + ' ("graphic designer" OR "Canva designer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "YouTube thumbnails": listingSites + ' ("YouTube thumbnail" OR "thumbnail designer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "video editing": listingSites + ' ("video editor" OR "video editing") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "social media marketing": listingSites + ' ("social media manager" OR "social media marketing") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "article writing": listingSites + ' ("content writer" OR "article writer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary',
-    "Excel data entry": listingSites + ' ("Excel data entry" OR "data entry freelancer") (hiring OR "looking for" OR "need a" OR "project posted") -tutorial -guide -blog -definition -dictionary'
+  // Search each freelance marketplace independently. A large OR/site expression
+  // was repeatedly ignored by public search engines and returned unrelated homepages.
+  const listingSources = [
+    { host: "freelancer.com", site: "site:freelancer.com/projects" },
+    { host: "peopleperhour.com", site: "site:peopleperhour.com/freelance-jobs" },
+    { host: "guru.com", site: "site:guru.com/d/jobs" },
+    { host: "reddit.com", site: "site:reddit.com/r/forhire" },
+    { host: "reddit.com", site: "site:reddit.com/r/DoneDirtCheap" }
+  ];
+  const skillTerms = {
+    "WordPress website": '"WordPress developer" OR "WordPress website"',
+    "SEO": '"SEO specialist" OR "SEO audit"',
+    "Canva graphic design": '"graphic designer" OR "Canva designer"',
+    "YouTube thumbnails": '"YouTube thumbnail" OR "thumbnail designer"',
+    "video editing": '"video editor" OR "video editing"',
+    "social media marketing": '"social media manager" OR "social media marketing"',
+    "article writing": '"content writer" OR "article writer"',
+    "Excel data entry": '"Excel data entry" OR "data entry freelancer"'
   };
 
   let found = 0, saved = 0, duplicates = 0, skippedCollections = 0, extracted = 0, contactChecked = 0, contactEnriched = 0, contactReviewFailed = 0;
@@ -482,16 +502,29 @@ async function discoverProjects(env, skills) {
   const errors = [];
 
   for (const skill of skillsThisRun) {
-    const query = skillQueries[skill] || '"' + skill.replace(/"/g, "") + '" (hiring OR "looking for" OR "need a") freelance -tutorial -guide -blog';
-    // Tavily has returned HTTP 432 (usage limit exceeded) repeatedly. Do not call it
-    // on every scheduled cycle; use the no-key public fallback until the provider is healthy.
-    const results = await searchPublicWebFallback(query, 6);
-    if (!results.length) {
-      errors.push("Public search fallback returned no results for " + skill);
+    const roleTerms = skillTerms[skill] || '"' + skill.replace(/"/g, "") + '"';
+    // Rotate two sources per skill per run. Each query is constrained to one domain,
+    // so search engines cannot satisfy it with unrelated software homepages or dictionaries.
+    const sourceOffset = (slot + skillsThisRun.indexOf(skill)) % listingSources.length;
+    const selectedSources = [listingSources[sourceOffset], listingSources[(sourceOffset + 1) % listingSources.length]];
+    const mergedResults = [];
+    const seenUrls = new Set();
+    for (const source of selectedSources) {
+      const query = source.site + ' (' + roleTerms + ') ("hiring" OR "looking for" OR "needed" OR "wanted" OR "seeking" OR "need a") -tutorial -guide -blog -definition -dictionary';
+      const results = await searchPublicWebFallback(query, 4, source.host);
+      for (const item of results) {
+        const key = String(item.url || "").toLowerCase().replace(/[?#].*$/, "").replace(/\/$/, "");
+        if (!key || seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        mergedResults.push(item);
+      }
+    }
+    if (!mergedResults.length) {
+      errors.push("No listing results from the two targeted sources for " + skill);
       continue;
     }
-    found += results.length;
-    const candidates = results.filter(item => {
+    found += mergedResults.length;
+    const candidates = mergedResults.filter(item => {
       const valid = item && typeof item.url === "string" && /^https?:\/\//i.test(item.url);
       if (!valid) invalidUrl++;
       return valid;
