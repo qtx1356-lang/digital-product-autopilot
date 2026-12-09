@@ -346,10 +346,12 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
 }
 async function refreshScheduledOpportunityContacts(env, limit = 3) {
   const summary = { checked: 0, emailsFound: 0, invitationsVerified: 0, errors: [] };
-  // Review newest opportunities immediately; do not wait for the two-hour updated_at cooldown.
-  // Contact extraction is deliberately bounded and sequential to stay within Worker subrequest limits.
+  // Review never-checked opportunities first, then rotate through the oldest review timestamps.
+  // Do not sort by updated_at: this function updates that field, which would repeatedly select
+  // the same three records and starve every other opportunity from contact verification.
+  // Contact extraction remains bounded and sequential to stay within Worker subrequest limits.
   const selected = await env.DB.prepare(
-    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY CASE WHEN instr(description, 'Email outreach permitted (public contact on source page): yes') = 0 THEN 0 ELSE 1 END, CASE WHEN instr(description, 'Contact email (found on source page):') = 0 THEN 0 ELSE 1 END, COALESCE(updated_at, created_at) DESC LIMIT ?"
+    "SELECT id, title, source_url, description, notes FROM opportunities WHERE source_url IS NOT NULL AND source_url != '' ORDER BY CASE WHEN instr(notes, 'Scheduled contact review ') = 0 THEN 0 ELSE 1 END, CASE WHEN instr(notes, 'Scheduled contact review ') > 0 THEN substr(notes, instr(notes, 'Scheduled contact review ') + 25, 24) ELSE COALESCE(created_at, updated_at) END ASC, created_at ASC LIMIT ?"
   ).bind(Math.min(Math.max(Number(limit) || 3, 1), 3)).all();
   const rows = selected.results || [];
   for (const row of rows) {
