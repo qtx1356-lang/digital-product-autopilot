@@ -518,6 +518,22 @@ async function runScheduledAutopilot(env) {
         else { summary.sendFailures++; const failure = await response.json().catch(() => ({})); (summary.sendFailureDetails ||= []).push(String(failure.error || "Email send request failed").slice(0, 180)); }
       } catch (error) { summary.sendFailures++; (summary.sendFailureDetails ||= []).push(String(error?.message || error).slice(0, 180)); }
     }
+    // Poll Gmail replies and bounces during every scheduled autopilot run.
+    // This records inbound client activity; it never sends an automatic reply or accepts a project.
+    try {
+      const replyToken = await createSession(env.SESSION_SIGNING_KEY);
+      const replyResponse = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/gmail/check-replies", {
+        method: "POST",
+        headers: { "authorization": "Bearer " + replyToken, "content-type": "application/json" },
+        body: "{}"
+      });
+      summary.replyCheck = replyResponse.ok
+        ? await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }))
+        : { error: String((await replyResponse.text()).slice(0, 180)) };
+    } catch (error) {
+      summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
+    }
+
     if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
       summary.noEmailReason = "No eligible proposal was ready. FreelancePilot only sends when a specific project page verifies the client's email address and permits email proposals; no address is guessed.";
     } else if (summary.emailsSent === 0 && summary.sendFailures > 0) {
