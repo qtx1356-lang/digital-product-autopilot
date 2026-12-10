@@ -463,7 +463,7 @@ async function generateEligibleDrafts(){
     /\b(only freelancers located in the U\.S\.|U\.S\. located freelancers only|Philippines only)\b/i.test(sourceText);
   return !existing.has(o.id) && (validEmail||hasRoute) && relevant && !excluded;
 }).slice(0,20);
- if(!eligible.length){toast("No new opportunities currently have a verified public email invitation. Refresh contact details or discover more projects first.");return;}
+ if(!eligible.length){toast("No new suitable opportunities with a public email or application route were found. Review source listings or discover more projects.");return;}
  const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
  let created=0,failed=0;
  for(const opportunity of eligible){
