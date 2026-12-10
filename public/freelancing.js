@@ -179,9 +179,65 @@ async function refreshExecutionQueue(){
  }catch(error){summary.textContent="Could not load execution queue: "+error.message;}
 }
 $("refresh-execution-queue")?.addEventListener("click",()=>refreshExecutionQueue());
-async function loadCloudWorkspace(){const names=Object.keys(apiNames);const results=await Promise.all(names.map(name=>api("/api/"+name)));const next=blank();for(const name of names)next[name]=results[names.indexOf(name)].map(r=>fromCloud(name,r));db=next;hydrateProposalContacts();cloudMode=true;render();$("mode-pill").innerHTML="<i></i> Cloud database";$("auth-gate").classList.add("hidden");document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";const notice=document.querySelector(".notice");if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";toast("Cloud workspace loaded.");await refreshGmailStatus();await syncEmailDeliveryOnLoad();await refreshActivity();await refreshAutopilotStatus();await refreshExecutionQueue();const gmailResult=new URLSearchParams(location.search).get("gmail");if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.": "Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}}
+async function loadCloudWorkspace(){
+ const names=Object.keys(apiNames);
+ const results=await Promise.all(names.map(async name=>{
+  try{return {name,rows:await api("/api/"+name)};}
+  catch(error){throw new Error("Could not load "+name+": "+(error?.message||"server request failed"));}
+ }));
+ const next=blank();
+ for(const result of results)next[result.name]=result.rows.map(row=>fromCloud(result.name,row));
+ db=next;hydrateProposalContacts();cloudMode=true;render();
+ $("mode-pill").innerHTML="<i></i> Cloud database";
+ $("auth-gate").classList.add("hidden");
+ document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";
+ document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";
+ const notice=document.querySelector(".notice");
+ if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";
+ toast("Cloud workspace loaded.");
+ // Secondary panels must never undo a successful login or hide its status.
+ const tasks=[
+  ["Gmail status",refreshGmailStatus],
+  ["Gmail sync",syncEmailDeliveryOnLoad],
+  ["Activity",refreshActivity],
+  ["Automation status",refreshAutopilotStatus],
+  ["Project queue",refreshExecutionQueue]
+ ];
+ const outcomes=await Promise.allSettled(tasks.map(([,run])=>run()));
+ const failed=outcomes.map((result,index)=>result.status==="rejected"?tasks[index][0]:null).filter(Boolean);
+ if(failed.length)console.warn("Some optional workspace panels could not refresh:",failed.join(", "));
+ const gmailResult=new URLSearchParams(location.search).get("gmail");
+ if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.":"Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}
+}
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
-$("login-form").addEventListener("submit",async e=>{e.preventDefault();const button=$("login-submit"),help=$("auth-help");button.disabled=true;button.textContent="Signing in…";help.dataset.state="working";help.textContent="Connecting securely to FreelancePilot…";try{const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});const data=await response.json();if(!response.ok||!data.token)throw new Error(data.error||"Sign-in is not available yet.");sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);await loadCloudWorkspace();}catch(error){sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);help.dataset.state="error";help.textContent="Sign-in failed: "+(error&&error.message?error.message:"Unexpected connection error")+". Your local browser data is unchanged.";toast("Could not load cloud workspace.");}finally{button.disabled=false;button.textContent="Sign in securely";}});
+$("login-form").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const button=$("login-submit"),help=$("auth-help");
+ button.disabled=true;button.textContent="Signing in…";
+ help.dataset.state="working";help.textContent="Checking password…";
+ try{
+  const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.token)throw new Error(data.error||"Login service returned HTTP "+response.status+".");
+  sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);
+  help.textContent="Password accepted. Loading your saved workspace…";
+  try{await loadCloudWorkspace();}
+  catch(error){
+   sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);
+   $("auth-gate").classList.remove("hidden");
+   help.dataset.state="error";
+   help.textContent="Password accepted, but workspace data could not load: "+(error?.message||"Unknown error")+". Your records have not been changed. Please retry.";
+   throw error;
+  }
+ }catch(error){
+  help.dataset.state="error";
+  if(!help.textContent.startsWith("Password accepted, but workspace data could not load:"))help.textContent="Sign-in failed: "+(error?.message||"Connection error")+". Check your connection and retry.";
+  $("auth-gate").classList.remove("hidden");
+  toast("FreelancePilot could not finish signing in.");
+ }finally{
+  button.disabled=false;button.textContent="Sign in securely";
+ }
+});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
 const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
