@@ -146,7 +146,7 @@ async function refreshExecutionQueue(){
  try{
   const prepared=await api("/api/execution/prepare",{method:"POST",body:"{}"});
   const data=await api("/api/execution/queue");
-  summary.textContent=data.activeProjects+" approved/active projects · "+data.totalTasks+" planned tasks · "+data.blockedTasks+" blocked tasks. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared automatically.":"Task plans are up to date.");
+  summary.textContent=data.activeProjects+" approved/active projects · "+(data.overdueProjects||0)+" overdue · "+(data.dueSoonProjects||0)+" due within 2 days · "+data.totalTasks+" tasks · "+data.blockedTasks+" blocked. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared.":"Task plans are up to date.");
   list.innerHTML=data.projects.length?data.projects.map(p=>'<article class="discovery-card"><div class="tag">'+esc(p.status)+' · '+(p.blocked_tasks?'BLOCKED: '+p.blocked_tasks:'NO BLOCKERS RECORDED')+'</div><h3>'+esc(p.name)+'</h3><p>'+esc(p.client_name||"Client not recorded")+' · Due '+esc(p.due_date||"Not set")+'</p><p class="helper">'+p.completed_tasks+'/'+p.total_tasks+' tasks completed · '+p.active_tasks+' in progress</p><button class="secondary-btn" data-open-project-plan="'+esc(p.id)+'" type="button">Open project workspace</button></article>').join(""):'<div class="empty">No approved or active projects yet. A workspace is prepared automatically after a project is approved.</div>';
   list.querySelectorAll("[data-open-project-plan]").forEach(b=>b.addEventListener("click",()=>{const p=db.projects.find(x=>x.id===b.dataset.openProjectPlan);if(p)openProjectPlan(p);}));
  }catch(error){summary.textContent="Could not load execution queue: "+error.message;}
