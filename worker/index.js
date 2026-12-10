@@ -1911,7 +1911,11 @@ export default {
         if (id) return withCors(json({ error: "Use collection URL to create records" }, 400), origin, allowedOrigins);
         const record = cleanRecord(await request.json(), config.fields);
         if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
-        if (resource === "proposals" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim())) return withCors(json({ error: "A valid client recipient email is required before a proposal can be created." }, 400), origin, allowedOrigins);
+        if (resource === "proposals") {
+          const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim());
+          const hasApplicationRoute = /^https?:\/\//i.test(String(record.application_url || "").trim());
+          if (!hasEmail && !hasApplicationRoute) return withCors(json({ error: "A proposal needs either a valid client email or a public application URL." }, 400), origin, allowedOrigins);
+        }
         if (resource === "proposals" && record.opportunity_id) {
           const existing = await env.DB.prepare("SELECT * FROM proposals WHERE opportunity_id = ? LIMIT 1").bind(record.opportunity_id).first();
           if (existing) return withCors(json({ error: "A proposal already exists for this opportunity. Open the existing proposal instead of creating another.", existingProposal: existing }, 409), origin, allowedOrigins);
