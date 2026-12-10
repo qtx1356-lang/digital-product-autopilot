@@ -416,8 +416,15 @@ async function generateEligibleDrafts(){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
  const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
  const eligible=db.opportunities.filter(o=>{
-  const text=String(o.description||"");
-  return !existing.has(o.id)&&/Email outreach permitted \(public contact on source page\):\s*yes/i.test(text)&&/Contact email \(found on source page\):\s*[^\s]+/i.test(text);
+  const sourceText=[o.description,o.notes].filter(Boolean).join("\n");
+  const invited=/Email applications invited \(source page\):\s*yes/i.test(sourceText) ||
+    /Email outreach permitted \(public contact on source page\):\s*yes/i.test(sourceText);
+  const contact=inferContactDetails(sourceText,"");
+  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
+  const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
+    /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor/i.test(sourceText) ||
+    /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText);
+  return !existing.has(o.id) && invited && validEmail && !excluded;
  }).slice(0,20);
  if(!eligible.length){toast("No new opportunities currently have a verified public email invitation. Refresh contact details or discover more projects first.");return;}
  const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
