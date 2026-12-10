@@ -30,13 +30,37 @@ function toCloud(kind,r){if(kind==="opportunities")return{title:r.title,client_n
  return{project_id:r.projectId||null,client_name:r.client||"",amount:Number(r.amount)||0,due_date:r.due||null,status:r.status||"Pending",invoice_number:r.invoiceNumber||r.name||"",invoice_url:r.invoiceUrl||"",razorpay_payment_link_id:r.paymentLinkId||"",payment_link_url:r.paymentLinkUrl||""};
 }
 
+function isUsableApplicationRoute(value){
+ try{
+  const u=new URL(String(value||""));
+  if(!/^https?:$/.test(u.protocol)||u.username||u.password)return false;
+  const host=u.hostname.toLowerCase().replace(/^www\\./,""),path=u.pathname.toLowerCase();
+  if(/\\/(blog|articles?|guides?|learn|courses?|academy|job-search|job-searches|search|promo|resume|categories|tags)(\\/|$)/i.test(path))return false;
+  if(host==="upwork.com")return /^\\/freelance-jobs\\/apply\\/[^/]+~\\d+\\/?$/i.test(path);
+  if(host==="jobs.wordpress.net")return /^\\/job\\/[^/]+\\/?$/i.test(path);
+  if(host==="weworkremotely.com")return /^\\/remote-jobs\\/[^/]+\\/?$/i.test(path);
+  if(host==="workingnomads.com")return /^\\/job\\/(go\\/)?\\d+\\/?$/i.test(path);
+  if(host==="twine.net")return /^\\/projects\\/[^/]+\\/?$/i.test(path);
+  if(host==="indeed.com")return /^\\/(viewjob|job)\\/?$/i.test(path)&&!!(u.searchParams.get("jk")||u.searchParams.get("vjk"));
+  if(host==="freelancer.com"||host==="freelancer.in")return /^\\/projects\\/[^/]+\\/[^/]+\\/?$/i.test(path);
+  if(/\\/(apply|application|submit|forms?)(\\/|$)/i.test(path))return true;
+  if(host==="docs.google.com"&&/^\\/forms\\//i.test(path))return true;
+  return false;
+ }catch{return false;}
+}
+function getOpportunityApplicationRoute(opp,inferred){
+ const sourceRoute=String(opp?.url||"");
+ if(isUsableApplicationRoute(sourceRoute))return sourceRoute;
+ const extracted=String(inferred?.applicationUrl||"");
+ return isUsableApplicationRoute(extracted)?extracted:"";
+}
 function inferContactDetails(source, existingMethod="", existingEmail="", existingApplicationUrl=""){
  const text=String(source||"");
  const sourceEmail=text.match(/Contact email \(found on source page\):\s*([^\s]+)/i)?.[1]||"";
  const email=sourceEmail||[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
- const appLine=text.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
- const allLinks=[...text.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,""));
- const applicationUrl=existingApplicationUrl||appLine?.[1]||allLinks.find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v))||"";
+ const appLine=text.match(/Application link \\(found on source page\\):\\s*(https?:\\/\\/[^\\s]+)/i);
+ const candidateApplication=appLine?.[1]||existingApplicationUrl||"";
+ const applicationUrl=isUsableApplicationRoute(candidateApplication)?candidateApplication:"";
  const commentRequest=/\b(portfolio|sample work|work samples|samples)\b[\s\S]{0,240}\b(comment|comments)\b|\b(comment|comments)\b[\s\S]{0,240}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b[\s\S]{0,120}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
  const privateMessageRequest=/\b(send|message|dm|pm|contact)\b[\s\S]{0,120}\b(private message|inbox|pm|dm)\b|\b(shortlisted|selected|successful)\b[\s\S]{0,120}\b(private message|message|dm|pm|inbox)\b/i.test(text);
  const contactMethod=commentRequest?"Share portfolio or samples in the original post comments":privateMessageRequest?"Client will contact shortlisted applicants by private message":email?"Email address found on source page":applicationUrl?"Application link found on source page":(existingMethod&&!/no contact method detected/i.test(existingMethod)?existingMethod:"");
@@ -47,7 +71,10 @@ function hydrateProposalContacts(){
  for(const p of db.proposals){
   const opp=db.opportunities.find(o=>o.id===p.opportunityId);
   const inferred=inferContactDetails([opp?.description,opp?.notes].filter(Boolean).join("\n"),p.contactMethod,p.clientEmail,p.applicationUrl);
-  p.clientEmail=inferred.email;p.applicationUrl=inferred.applicationUrl;p.contactMethod=inferred.contactMethod;
+  p.clientEmail=inferred.email;
+  const route=getOpportunityApplicationRoute(opp,inferred);
+  p.applicationUrl=route;
+  p.contactMethod=p.clientEmail?"Email address found on source page":route?"Apply through the verified original project listing; no public client email was found":"No verified contact route — not eligible";
  }
 }
 
@@ -295,10 +322,10 @@ function render(){
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
  $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
- const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt);
+ const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt&&!/^Not Eligible/i.test(String(p.status||"")));
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
- $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||p.contactMethod||p.applicationUrl||"Application route needs review",date(p.createdAt),action("View draft","view-proposal",p.id)+(p.clientEmail?action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id):""),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
+ $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||p.contactMethod||p.applicationUrl||"Application route needs review",date(p.createdAt),action("View draft","view-proposal",p.id)+(p.clientEmail?action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id):action("Open application page","application-route",p.id)),p.clientEmail?p.status:"PLATFORM APPLICATION — NO EMAIL")).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
  $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
@@ -413,8 +440,8 @@ async function draftProposal(opp,options={}){
  const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
- const contactEmail=inferred.email, applicationUrl=inferred.applicationUrl||opp.source_url||opp.url||"", contactMethod=inferred.contactMethod||(applicationUrl?"Apply through the original listing or platform; no public client email was found":""), eligibilityNote=inferred.eligibilityNote;
- if(!contactEmail&&!applicationUrl){toast("No proposal created: this opportunity has no usable application route.");return;}
+ const contactEmail=inferred.email, applicationUrl=getOpportunityApplicationRoute(opp,inferred), contactMethod=contactEmail?"Email address found on source page":applicationUrl?"Apply through the verified original project listing; no public client email was found":"", eligibilityNote=inferred.eligibilityNote;
+ if(!contactEmail&&!applicationUrl){toast("No proposal created: no verified client email or direct application page was found.");return;}
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
@@ -454,8 +481,8 @@ async function generateEligibleDrafts(){
   const sourceText=[o.title,o.description,o.notes].filter(Boolean).join("\n");
   const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
-  const applicationRoute=contact.applicationUrl||o.source_url||o.url||"";
-  const hasRoute=/^https?:\/\//i.test(String(applicationRoute));
+  const applicationRoute=getOpportunityApplicationRoute(o,contact);
+  const hasRoute=!!applicationRoute;
   const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
   const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
     /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText) ||
