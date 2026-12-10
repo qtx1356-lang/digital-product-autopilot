@@ -130,22 +130,6 @@ async function refreshAutopilotStatus(){
   }
  }catch(error){const target=$("autopilot-run-status");if(target)target.textContent="Automation status unavailable: "+error.message;}
 }
-async function runAutopilotNow(){
- if(!cloudMode){toast("Sign in to run the scheduler.");return;}
- const button=$("run-autopilot-now");if(!button)return;
- button.disabled=true;button.textContent="Starting…";
- try{
-  const result=await api("/api/automation/run",{method:"POST",body:"{}"});
-  const target=$("autopilot-run-status");
-  if(target)target.textContent=result.message||"Manual scheduler run accepted.";
-  toast("Scheduler started. Results will appear here when it finishes.");
-  setTimeout(()=>refreshAutopilotStatus(),5000);
- }catch(error){
-  toast("Could not start scheduler: "+error.message);
-  if(error.message.includes("already in progress"))await refreshAutopilotStatus();
- }finally{button.disabled=false;button.textContent="Run scheduler now";}
-}
-$("run-autopilot-now")?.addEventListener("click",runAutopilotNow);
 async function saveAutopilotSettings(){
  if(!cloudMode){toast("Sign in to save background automation settings.");return;}
  const skills=[...new Set(($("autopilot-skills")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,8);
