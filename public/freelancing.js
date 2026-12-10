@@ -18,7 +18,7 @@ function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Mat
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
 async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
 function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
- if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",scheduledAt:r.scheduled_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
+ if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",scheduledAt:r.scheduled_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",replyDraftSubject:r.reply_draft_subject||"",replyDraftBody:r.reply_draft_body||"",replyDraftMessageId:r.reply_draft_message_id||"",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
  if(kind==="clients")return{id:r.id,name:r.name,email:r.email||"",website:r.website||"",notes:r.notes||"",createdAt:r.created_at};
  if(kind==="projects")return{id:r.id,name:r.name,client:r.client_name||"",amount:r.agreed_amount??"",due:r.due_date||"",status:r.status||"Not started",scope:r.scope||"",deliverable_url:r.deliverable_url||"",progress_notes:r.progress_notes||"",createdAt:r.created_at};
  return{id:r.id,name:r.invoice_number||r.project_id||r.client_name||"Payment",client:r.client_name||"",amount:r.amount??"",due:r.due_date||"",status:r.status||"Pending",paymentLinkId:r.razorpay_payment_link_id||"",paymentLinkUrl:r.payment_link_url||"",invoiceNumber:r.invoice_number||"",invoiceUrl:r.invoice_url||"",createdAt:r.created_at};
@@ -55,7 +55,7 @@ async function refreshGmailStatus(){
  if(!cloudMode)return;
  try{
   const status=await api("/api/gmail/status");
-  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Automatic sending is enabled for verified listings that invite email proposals.":"Gmail is not connected yet.";
+  $("gmail-status").textContent=status.connected?"Connected as "+status.email+". Proposal and reply emails are sent only when you choose to send them.":"Gmail is not connected yet.";
   $("gmail-connect").hidden=!!status.connected;
   $("gmail-disconnect").hidden=!status.connected;
  }catch(error){$("gmail-status").textContent=error.message;}
@@ -146,7 +146,7 @@ async function refreshExecutionQueue(){
  try{
   const prepared=await api("/api/execution/prepare",{method:"POST",body:"{}"});
   const data=await api("/api/execution/queue");
-  summary.textContent=data.activeProjects+" approved/active projects · "+data.totalTasks+" planned tasks · "+data.blockedTasks+" blocked tasks. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared automatically.":"Task plans are up to date.");
+  summary.textContent=data.activeProjects+" approved/active projects · "+(data.overdueProjects||0)+" overdue · "+(data.dueSoonProjects||0)+" due within 2 days · "+data.totalTasks+" tasks · "+data.blockedTasks+" blocked. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared.":"Task plans are up to date.");
   list.innerHTML=data.projects.length?data.projects.map(p=>'<article class="discovery-card"><div class="tag">'+esc(p.status)+' · '+(p.blocked_tasks?'BLOCKED: '+p.blocked_tasks:'NO BLOCKERS RECORDED')+'</div><h3>'+esc(p.name)+'</h3><p>'+esc(p.client_name||"Client not recorded")+' · Due '+esc(p.due_date||"Not set")+'</p><p class="helper">'+p.completed_tasks+'/'+p.total_tasks+' tasks completed · '+p.active_tasks+' in progress</p><button class="secondary-btn" data-open-project-plan="'+esc(p.id)+'" type="button">Open project workspace</button></article>').join(""):'<div class="empty">No approved or active projects yet. A workspace is prepared automatically after a project is approved.</div>';
   list.querySelectorAll("[data-open-project-plan]").forEach(b=>b.addEventListener("click",()=>{const p=db.projects.find(x=>x.id===b.dataset.openProjectPlan);if(p)openProjectPlan(p);}));
  }catch(error){summary.textContent="Could not load execution queue: "+error.message;}
@@ -291,14 +291,14 @@ function render(){
  const emailUnconfirmed=emailAttempts.filter(p=>p.deliveryStatus!=="bounced"&&p.deliveryStatus!=="delivered");
  $("overview-email-delivery").innerHTML='<article class="stat-card"><div class="stat-label">Emails sent</div><div class="stat-number">'+emailAttempts.length+'</div><div class="stat-note">Accepted by Gmail</div></article><article class="stat-card"><div class="stat-label">Bounced</div><div class="stat-number">'+emailBounces.length+'</div><div class="stat-note">Delivery failure detected</div></article><article class="stat-card"><div class="stat-label">Replies received</div><div class="stat-number">'+emailReplies.length+'</div><div class="stat-note">Client replies detected</div></article><article class="stat-card"><div class="stat-label">Delivery unconfirmed</div><div class="stat-number">'+emailUnconfirmed.length+'</div><div class="stat-note">No bounce or delivery confirmation yet</div></article>';
  $("overview-email-failures").innerHTML=emailBounces.length?emailBounces.map(p=>card(p.title,p.clientEmail+" · "+(p.deliveryError||"Delivery failed"),date(p.sentAt||p.createdAt),action("View details","view-proposal",p.id),"BOUNCED")).join(''):'<div class="empty">No email delivery failures have been detected.</div>';
- const clientReplies=db.proposals.filter(p=>p.replyReceivedAt).sort((a,b)=>new Date(b.replyReceivedAt)-new Date(a.replyReceivedAt)).slice(0,8);$("overview-client-replies").innerHTML=clientReplies.length?clientReplies.map(p=>card(p.replySubject||p.title,p.replySnippet||"Client replied. Open Gmail to read the full message.",date(p.replyReceivedAt),action("View proposal","view-proposal",p.id)+(p.replyClassification==="positive"?action("Review & approve project","approve-project",p.id):""),"REPLIED · "+String(p.replyClassification||"needs_review").toUpperCase()+" · "+(p.replyFrom||p.clientEmail))).join(""):'<div class="empty">No client replies detected yet. Select “Check client replies” to scan Gmail threads.</div>';
+ const clientReplies=db.proposals.filter(p=>p.replyReceivedAt).sort((a,b)=>new Date(b.replyReceivedAt)-new Date(a.replyReceivedAt)).slice(0,8);$("overview-client-replies").innerHTML=clientReplies.length?clientReplies.map(p=>card(p.replySubject||p.title,p.replySnippet||"Client replied. Open Gmail to read the full message.",date(p.replyReceivedAt),action("View proposal","view-proposal",p.id)+(p.replyDraftBody?action("Copy reply draft","copy-reply-draft",p.id):"")+(p.replyClassification==="positive"?action("Review & approve project","approve-project",p.id):""),"REPLIED · "+String(p.replyClassification||"needs_review").toUpperCase()+" · "+(p.replyFrom||p.clientEmail))).join(""):'<div class="empty">No client replies detected yet. Select “Check client replies” to scan Gmail threads.</div>';
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
  $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
  const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt);
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
- $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||"",date(p.createdAt),action("View draft","view-proposal",p.id)+action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id)+action("Auto-send if eligible","auto-send",p.id),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
+ $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||"",date(p.createdAt),action("View draft","view-proposal",p.id)+action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
  $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
@@ -407,7 +407,7 @@ Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
    try{await patchRecord("opportunities",opp,{status:"Proposal drafted"});}
    catch(error){console.warn("Proposal saved, but opportunity status could not be updated:",error);toast("Draft saved. Opportunity status update failed; you can still view the proposal.");}
     const savedProposal=db.proposals.find(p=>p.id===record.id);
-    if(contactEmail&&!options.draftOnly) await autoSendProposal(savedProposal);
+    // Sending is always manual. Draft creation never triggers Gmail sending.
  }else{
    db.proposals.unshift(record);opp.status="Proposal drafted";save();go("proposals");toast("Proposal draft created. Nothing was sent.");
  }
@@ -438,16 +438,6 @@ async function generateEligibleDrafts(){
  toast("Draft generation finished: "+created+" created; "+failed+" skipped or failed. No emails were sent.");
 }
 $("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
-async function autoSendProposal(p){
-  if(!cloudMode || !p?.id || p.status==="Sent" || !p.clientEmail) return false;
-  try{
-    const result=await api("/api/proposals/"+encodeURIComponent(p.id)+"/send",{method:"POST",body:JSON.stringify({mode:"automatic"})});
-    p.clientEmail=result.to;p.status="Sent";p.sentAt=result.sentAt;save();toast("Proposal automatically sent to "+result.to+".");return true;
-  }catch(error){
-    if(/does not verify|not sent automatically/i.test(String(error.message||""))) return false;
-    toast("Proposal saved but automatic email was not sent: "+error.message);return false;
-  }
-}
 function openSendProposal(p){
  p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
  if(!cloudMode){toast("Sign in to the cloud workspace before sending.");return;}
@@ -508,16 +498,13 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
     // Existing opportunities may gain a verified invitation email during refresh.
     // Create their proposal automatically before attempting any sends.
     const outreach=await autoCreateInvitedProposals(db.opportunities);
-    for(const proposal of db.proposals.filter(item=>item.status!=="Sent" && item.clientEmail)){
-      await patchRecord("proposals",proposal,{clientEmail:proposal.clientEmail,applicationUrl:proposal.applicationUrl,contactMethod:proposal.contactMethod});
-      const sent=await autoSendProposal(proposal);if(sent)sentNow++;else sendBlocked++;
-    }
-    render();
-    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+outreach.created+" invited proposals created; "+(sentNow+outreach.sent)+" emails sent; "+sendBlocked+" existing proposals not sent (eligibility, verification or sending limit).");
+        render();
+    toast("Refresh complete: "+checked+" checked; "+found+" contacts found; "+outreach.created+" invited proposal drafts created. No emails were sent.");
   }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
   finally{b.textContent=original;b.disabled=false;}
  }
- if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
+ if(a==="copy-reply-draft"){const p=db.proposals.find(x=>x.id===key);if(p?.replyDraftBody){try{await navigator.clipboard.writeText(p.replyDraftBody);toast("Reply draft copied. Nothing was sent.");}catch{toast("Could not copy reply draft in this browser.");}}}
+  if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
  if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
   if(a==="refresh-contact"){const o=db.opportunities.find(x=>x.id===key);if(o){
     let status=b.parentElement.querySelector("[data-contact-status]");
@@ -532,7 +519,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
       if(cloudMode)await patchRecord("proposals",p,{clientEmail:p.clientEmail,applicationUrl:p.applicationUrl,contactMethod:p.contactMethod});
      }
      save();
-     for(const proposal of db.proposals.filter(item=>item.opportunityId===o.id && item.status!=="Sent" && item.clientEmail)){await autoSendProposal(proposal);}
+     // Contact refresh updates records only; it never sends email.
       const refreshedButton=[...document.querySelectorAll('[data-action="refresh-contact"]')].find(el=>el.dataset.id===o.id);
      if(refreshedButton){status=refreshedButton.parentElement.querySelector("[data-contact-status]");if(!status){status=document.createElement("span");status.dataset.contactStatus="";status.className="helper";refreshedButton.insertAdjacentElement("afterend",status);}}
      status.textContent=result.email?"Email found: "+result.email:result.applicationUrl?"Application link found. Open the original listing to apply.":"Page checked, but no public email or application link was available. The listing may require an on-platform application.";
@@ -543,7 +530,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
  if(a==="status"){const o=db.opportunities.find(x=>x.id===key);if(o){const opts=["New","Shortlisted","Proposal drafted","Won","Closed"];await patchRecord("opportunities",o,{status:opts[(opts.indexOf(o.status)+1)%opts.length]})}}
  if(a==="send-proposal"){const p=db.proposals.find(x=>x.id===key);if(p)openSendProposal(p)}
  if(a==="schedule-proposal"){const p=db.proposals.find(x=>x.id===key);if(p)openScheduleProposal(p)}
-  if(a==="auto-send"){const p=db.proposals.find(x=>x.id===key);if(p){const sent=await autoSendProposal(p);if(!sent)toast("Not sent: the original listing must publish this email and invite proposals by email.");}}
+
  if(a==="view-proposal"){const p=db.proposals.find(x=>x.id===key);if(p){const relatedOpp=db.opportunities.find(o=>o.id===p.opportunityId);const contactText=[relatedOpp?.description,relatedOpp?.notes].filter(Boolean).join("\n");const methodLine=contactText.match(/Contact method \(from source page\):\s*([^\n]+)/i);const eligibilityLine=contactText.match(/Eligibility review:\s*([^\n]+)/i);const plainCommentRequest=/\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(contactText);const plainPrivateRequest=/\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(contactText);const inferred=inferContactDetails(contactText,p.contactMethod,p.clientEmail,p.applicationUrl);const eligibilityNote=eligibilityLine?.[1]||inferred.eligibilityNote;const contactMethod=methodLine?.[1]||inferred.contactMethod;const outreachDraft=/comments?/.test(contactMethod.toLowerCase())?`Hello! I'm interested in helping with your project. I can share my portfolio and relevant sample work for your review: [Insert portfolio link]. I'd be happy to discuss the project scope, timeline and a budget-friendly rate. Thank you!`:/private message|\bpm\b|\bdm\b/i.test(contactMethod.toLowerCase())?`Hello! I saw your project listing and would be interested in discussing how I can help. I can share my portfolio and relevant sample work here: [Insert portfolio link]. Could you please share the project scope, expected timeline and budget range? Thank you!`:"";const applyLink=p.applicationUrl||[...contactText.matchAll(/https?:\/\/[^\s)\]>]+/gi)].map(m=>m[0].replace(/[.,;]+$/,"")).find(v=>/(apply|application|submit|form|hire|jobs?)/i.test(v)&&v!==relatedOpp?.url)||"";$("modal-body").innerHTML=`<div class="eyebrow">PROPOSAL DRAFT</div><h2 id="modal-title">${esc(p.title)}</h2><p class="helper">Status: ${esc(p.status)}. This draft has not been emailed.</p><div class="notice"><strong>Contact method:</strong> ${esc(contactMethod||"Not found in saved listing — open the original source and check its instructions")}<br><strong>Email:</strong> ${p.clientEmail?esc(p.clientEmail):"Not found in saved project details"}<br>${eligibilityNote?`<strong>Eligibility review:</strong> ${esc(eligibilityNote)}<br>`:""}<strong>Contact destination:</strong> ${p.clientEmail?esc(p.clientEmail):"No email address was found in the extracted project details."}<br><strong>Application page:</strong> ${applyLink?`<a href="${esc(applyLink)}" target="_blank" rel="noopener noreferrer">Open application page</a>`:relatedOpp?.url?`<a href="${esc(relatedOpp.url)}" target="_blank" rel="noopener noreferrer">Open original listing and check application instructions</a>`:"No application link was extracted; review the source listing."}</div>${outreachDraft?`<h3>Contact message draft</h3><p class="helper">Use this message only if it matches the client's instructions. Add your real portfolio link before posting or messaging.</p><pre class="proposal-text" id="outreach-draft">${esc(outreachDraft)}</pre>`:""}<h3>Project proposal</h3><pre class="proposal-text">${esc(p.body)}</pre><div class="form-actions">${outreachDraft?`<button class="secondary-btn" id="copy-outreach">Copy contact message</button>`:""}<button class="secondary-btn" id="copy-proposal">Copy proposal</button><button class="primary-btn" id="close-proposal">Close</button></div>`;$("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("close-proposal").onclick=closeModal;if(outreachDraft)$("copy-outreach").onclick=()=>navigator.clipboard?.writeText(outreachDraft).then(()=>toast("Copied contact message. Nothing was sent."),()=>toast("Copy unavailable in this browser."));$("copy-proposal").onclick=()=>navigator.clipboard?.writeText(p.body).then(()=>toast("Copied proposal text."),()=>toast("Copy unavailable in this browser."))}}
  if(a==="project-plan"){const p=db.projects.find(x=>x.id===key);if(p)await openProjectPlan(p)}
  if(a==="project-status"){const p=db.projects.find(x=>x.id===key);if(p){const s=["Not started","Client approved","In progress","Review","Delivered","Completed"];await patchRecord("projects",p,{status:s[(s.indexOf(p.status)+1)%s.length]})}}
