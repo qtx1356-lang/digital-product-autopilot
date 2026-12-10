@@ -232,7 +232,7 @@ async function processApprovedProjectWork(env) {
   if (!env.DB || (!env.AI && !env.OPENAI_API_KEY)) return { generated: 0, reason: "AI work generation is not configured." };
   await ensureProjectExecutionTables(env);
   const task = await env.DB.prepare(
-    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.priority ASC, t.sort_order ASC LIMIT 1"
+    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.sort_order ASC, t.priority ASC LIMIT 1"
   ).first();
   if (!task) return { generated: 0, reason: "No unstarted production tasks in approved projects." };
   const result = await generateProjectTaskArtifact(env, task.id);
