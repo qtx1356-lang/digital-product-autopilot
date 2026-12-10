@@ -1457,29 +1457,13 @@ export default {
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id = ? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
         if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
-        const automatic = body?.mode === "automatic";
-        if (!automatic && body?.approved !== true) return withCors(json({ error: "Automatic mode or explicit approval is required." }, 400), origin, allowedOrigins);
-        const opportunity = proposal.opportunity_id ? await env.DB.prepare("SELECT source_url, description FROM opportunities WHERE id = ? LIMIT 1").bind(proposal.opportunity_id).first() : null;
-        if (automatic) {
-          const savedEmail = String(proposal.client_email || "").trim();
-          const sourceEmailLine = String(opportunity?.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
-          const inviteMarker = /Email outreach permitted \(public contact on source page\):\s*yes/i.test(String(opportunity?.description || ""));
-          if (!opportunity?.source_url || !sourceEmailLine || sourceEmailLine[1].toLowerCase() !== savedEmail.toLowerCase() || !inviteMarker) {
-            return withCors(json({ error: "Not sent automatically: the original project page does not verify this as a published client contact address." }, 409), origin, allowedOrigins);
-          }
-          let sourceHost = "";
-          try { sourceHost = new URL(opportunity.source_url).hostname.toLowerCase(); } catch {}
-          if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(sourceHost)) {
-            return withCors(json({ error: "This listing belongs to a marketplace or job platform. Use its official application or messaging process instead of off-platform email." }, 409), origin, allowedOrigins);
-          }
-          // Invitation eligibility is verified above; global caps below apply to every send mode.
-        }
+        if (body?.approved !== true) return withCors(json({ error: "Explicit owner approval is required before sending." }, 400), origin, allowedOrigins);
         const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
         if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 2) return withCors(json({ error: "Daily safety limit reached: at most 10 emails in 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
         if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 30 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
-        const to = automatic ? String(proposal.client_email || "").trim() : String(body.to || proposal.client_email || "").trim();
-        const subject = automatic ? String(proposal.subject || proposal.title || "Freelance project proposal").trim() : String(body.subject || proposal.subject || "Freelance project proposal").trim();
-        const message = automatic ? String(proposal.body || "").trim() : String(body.body || proposal.body || "").trim();
+        const to = String(body.to || proposal.client_email || "").trim();
+        const subject = String(body.subject || proposal.subject || "Freelance project proposal").trim();
+        const message = String(body.body || proposal.body || "").trim();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return withCors(json({ error: "Enter a valid client email address before sending." }, 400), origin, allowedOrigins);
         if (!subject || subject.length > 240 || !message || message.length > 20000) return withCors(json({ error: "Check the email subject and message. The message must be under 20,000 characters." }, 400), origin, allowedOrigins);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
