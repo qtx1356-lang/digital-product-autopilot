@@ -502,22 +502,11 @@ async function runScheduledAutopilot(env) {
       if (Number(created.meta?.changes || 0) > 0) summary.proposalsCreated++;
     }
 
-    const pending = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND trim(p.client_email) != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 ORDER BY p.created_at ASC LIMIT 1"
-    ).all();
-    for (const item of (pending.results || [])) {
-      summary.sendAttempts++;
-      try {
-        const token = await createSession(env.SESSION_SIGNING_KEY);
-        const response = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/proposals/" + encodeURIComponent(item.id) + "/send", {
-          method: "POST",
-          headers: { "authorization": "Bearer " + token, "content-type": "application/json" },
-          body: JSON.stringify({ mode: "automatic" })
-        });
-        if (response.ok) summary.emailsSent++;
-        else { summary.sendFailures++; const failure = await response.json().catch(() => ({})); (summary.sendFailureDetails ||= []).push(String(failure.error || "Email send request failed").slice(0, 180)); }
-      } catch (error) { summary.sendFailures++; (summary.sendFailureDetails ||= []).push(String(error?.message || error).slice(0, 180)); }
-    }
+    // Proposal emails are never sent by the background autopilot.
+    // Draft creation and reply monitoring remain automatic; sending stays a user action.
+    summary.sendAttempts = 0;
+    summary.emailsSent = 0;
+    summary.sendFailures = 0;
     // Poll Gmail replies and bounces during every scheduled autopilot run.
     // This records inbound client activity; it never sends an automatic reply or accepts a project.
     try {
