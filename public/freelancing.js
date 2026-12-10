@@ -58,7 +58,7 @@ function inferContactDetails(source, existingMethod="", existingEmail="", existi
  const text=String(source||"");
  const sourceEmail=text.match(/Contact email \(found on source page\):\s*([^\s]+)/i)?.[1]||"";
  const email=sourceEmail||[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
- const appLine=text.match(/Application link \\(found on source page\\):\\s*(https?:\\/\\/[^\\s]+)/i);
+ const appLine=text.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
  const candidateApplication=appLine?.[1]||existingApplicationUrl||"";
  const applicationUrl=isUsableApplicationRoute(candidateApplication)?candidateApplication:"";
  const commentRequest=/\b(portfolio|sample work|work samples|samples)\b[\s\S]{0,240}\b(comment|comments)\b|\b(comment|comments)\b[\s\S]{0,240}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b[\s\S]{0,120}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
