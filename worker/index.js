@@ -18,7 +18,7 @@ function getJobRejectionReason(urlValue, title, content) {
 
     // Exclude employee vacancies and region-locked roles from a freelance-only pipeline.
     const explicitFreelance = /\b(freelance|freelancer|independent contractor|contract(?:or|ual)?|project[- ]based|fixed[- ]price|gig)\b/i.test(text);
-    const fullTimeRole = /\\bfull[- ]time\\b/i.test(text) && !explicitFreelance;
+    const fullTimeRole = /\bfull[- ]time\b/i.test(text) && !explicitFreelance;
     if (fullTimeRole) return "Full-time employment role, not a freelance project";
     const latinAmericaOnly = /\b(latin america|latam|south america|central america)\b/i.test(text) &&
       /\b(only|based in|must be located|candidates? (?:must|should) be)\b/i.test(text);
