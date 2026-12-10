@@ -1700,6 +1700,21 @@ export default {
         return withCors(json({ error: String(error?.message || "Could not create project plan.").slice(0, 240) }, 500), origin, allowedOrigins);
       }
     }
+    const markDeliveredMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/mark-delivered$/);
+    if (markDeliveredMatch && request.method === "POST") {
+      await ensureProjectExecutionTables(env);
+      const projectId = markDeliveredMatch[1];
+      const project = await env.DB.prepare("SELECT id, name, status FROM projects WHERE id=? LIMIT 1").bind(projectId).first();
+      if (!project) return withCors(json({ error: "Project not found." }, 404), origin, allowedOrigins);
+      const pending = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id=? AND status!='Completed'").bind(projectId).first();
+      if (Number(pending?.total || 0) > 0) return withCors(json({ error: "Complete or approve every project task before marking it delivered." }, 409), origin, allowedOrigins);
+      if (project.status !== "Review") return withCors(json({ error: "The project must be in final review before delivery can be recorded." }, 409), origin, allowedOrigins);
+      await env.DB.prepare("UPDATE projects SET status='Completed' WHERE id=?").bind(projectId).run();
+      await env.DB.prepare("UPDATE project_workspaces SET status='delivered', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(projectId).run();
+      await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_marked_delivered', 'project', ?, ?, ?)").bind(projectId, "Owner confirmed client delivery", JSON.stringify({ projectName: project.name, confirmedByOwner: true })).run();
+      return withCors(json({ ok: true, status: "Completed", message: "Delivery recorded. Payment tracking remains separate." }), origin, allowedOrigins);
+    }
+
     const projectTasksMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/tasks$/);
     if (projectTasksMatch && request.method === "GET") {
       await ensureProjectExecutionTables(env);
