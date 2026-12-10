@@ -1294,8 +1294,8 @@ export default {
           headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
         });
       }
-      const appScript = (await appScriptResponse.text()).replace(/<\\/script/gi, "<\\\\/script");
-      page = page.replace(/<script\\s+src=["']freelancing\\.js(?:\\?[^"']*)?["']\\s*>\\s*<\\/script>/i, "<script>" + appScript + "</script>");
+      const appScript = await appScriptResponse.text();
+      page = page.replace(/<script\s+src=["']freelancing\.js(?:\?[^"']*)?["']\s*>\s*<\/script>/i, "<script>" + appScript + "</script>");
       // Render the manual scheduler control directly in the HTML response, above Overview counters.
       // This avoids relying on client-side injection or the Pages asset build being current.
       page = page.replace(/<button\b(?=[^>]*\bid=["']run-autopilot-now["'])[^>]*>[\s\S]*?<\/button>/i, "");
