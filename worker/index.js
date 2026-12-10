@@ -187,7 +187,7 @@ async function processScheduledProposalEmails(env) {
   await ensureEmailScheduleTables(env);
   const now = new Date();
   const counts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
-  if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 2 || (counts?.last_sent && now.getTime() - Date.parse(counts.last_sent) < 30 * 60000)) return;
+  if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 1 || (counts?.last_sent && now.getTime() - Date.parse(counts.last_sent) < 60 * 60000)) return;
   const item = await env.DB.prepare("SELECT * FROM proposal_email_schedule WHERE status='queued' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT 1").bind(now.toISOString()).first();
   if (!item) return;
   try {
@@ -1473,14 +1473,20 @@ export default {
         if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
         const to=String(body.to||proposal.client_email||"").trim(), subject=String(body.subject||proposal.subject||"").trim(), message=String(body.body||proposal.body||"").trim(), scheduledAt=new Date(body.scheduledAt||"");
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||!subject||subject.length>240||!message||message.length>20000||!Number.isFinite(scheduledAt.getTime())) return withCors(json({error:"Enter a valid recipient, subject, message and schedule time."},400),origin,allowedOrigins);
-        if (scheduledAt.getTime()<Date.now()+10*60000||scheduledAt.getTime()>Date.now()+7*86400000) return withCors(json({error:"Choose a send time at least 10 minutes from now and within the next 7 days."},400),origin,allowedOrigins);
+        if (scheduledAt.getTime()<Date.now()+10*60000||scheduledAt.getTime()>Date.now()+7*86400000) return withCors(json({error:"Choose a requested send time at least 10 minutes from now and within the next 7 days."},400),origin,allowedOrigins);
         const existing=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(proposalId).first();
         if(existing)return withCors(json({error:"This proposal already has a scheduled email."},409),origin,allowedOrigins);
+        const latestQueued=await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
+        const latestSent=await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
+        const latestTime=Math.max(latestQueued?.latest?Date.parse(latestQueued.latest):0,latestSent?.latest?Date.parse(latestSent.latest):0);
+        const earliestAllowed=latestTime?latestTime+60*60000:Date.now()+10*60000;
+        const finalScheduledAt=new Date(Math.max(scheduledAt.getTime(),earliestAllowed));
+        if(finalScheduledAt.getTime()>Date.now()+7*86400000) return withCors(json({error:"The next one-hour sending slot is beyond the 7-day scheduling window. Please schedule later."},400),origin,allowedOrigins);
         const id=crypto.randomUUID();
-        await env.DB.prepare("INSERT INTO proposal_email_schedule (id,proposal_id,to_email,subject,body,scheduled_at,status) VALUES (?,?,?,?,?,?,'queued')").bind(id,proposalId,to,subject,message,scheduledAt.toISOString()).run();
+        await env.DB.prepare("INSERT INTO proposal_email_schedule (id,proposal_id,to_email,subject,body,scheduled_at,status) VALUES (?,?,?,?,?,?,'queued')").bind(id,proposalId,to,subject,message,finalScheduledAt.toISOString()).run();
         await env.DB.prepare("UPDATE proposals SET client_email=?, subject=?, body=?, status='Scheduled', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(to,subject,message,proposalId).run();
-        await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('email_scheduled','proposal',?,?,?)").bind(proposalId,"Proposal email scheduled",JSON.stringify({scheduledAt:scheduledAt.toISOString(),to})).run();
-        return withCors(json({scheduled:true,id,scheduledAt:scheduledAt.toISOString(),to}),origin,allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('email_scheduled','proposal',?,?,?)").bind(proposalId,"Proposal email scheduled",JSON.stringify({scheduledAt:finalScheduledAt.toISOString(),to})).run();
+        return withCors(json({scheduled:true,id,scheduledAt:finalScheduledAt.toISOString(),to}),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message||"Could not schedule this email.").slice(0,220)},400),origin,allowedOrigins); }
     }
 
@@ -1496,10 +1502,12 @@ export default {
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id = ? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
         if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
+        const authorizedSchedule=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 1").bind(proposalId,new Date().toISOString()).first();
+        if (!authorizedSchedule) return withCors(json({error:"Direct email sending is disabled. Emails can only be sent by the scheduled queue at their approved time."},403),origin,allowedOrigins);
         if (body?.approved !== true) return withCors(json({ error: "Explicit owner approval is required before sending." }, 400), origin, allowedOrigins);
         const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
-        if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 2) return withCors(json({ error: "Daily safety limit reached: at most 10 emails in 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
-        if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 30 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
+        if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 1) return withCors(json({ error: "Daily safety limit reached: at most 10 emails in 24 hours and 2 per hour." }, 429), origin, allowedOrigins);
+        if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 60 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
         const to = String(body.to || proposal.client_email || "").trim();
         const subject = String(body.subject || proposal.subject || "Freelance project proposal").trim();
         const message = String(body.body || proposal.body || "").trim();
