@@ -137,7 +137,7 @@ async function findPublicContactEmail(env, title, sourceUrl) {
 }
 
 
-const DEFAULT_AUTOPILOT_SKILLS = ["WordPress website", "SEO", "Canva graphic design", "YouTube thumbnails", "video editing", "social media marketing", "article writing", "Excel data entry"];
+const DEFAULT_AUTOPILOT_SKILLS = ["WordPress website", "App development", "SEO", "Canva graphic design", "YouTube thumbnails", "video editing", "social media marketing", "article writing", "Excel data entry"];
 
 function isAllowedApplicationRoute(value) {
   try {
@@ -657,7 +657,7 @@ async function runScheduledAutopilot(env) {
       // Refresh saved opportunities before broad discovery so contact extraction gets its
       // own bounded subrequest budget and new leads are not held behind a cooldown.
       summary.discoveryExecutedAt = new Date().toISOString();
-      summary.discovery = await discoverFromPublicJobFeeds(env, skills.slice(0, 8));
+      summary.discovery = await discoverFromPublicJobFeeds(env, skills.slice(0, 9));
       // New feed entries are eligible for source-page contact review in the same run.
       summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 3);
     } else {
@@ -722,7 +722,7 @@ async function searchFreelancerCategory(skill, limit = 4) {
     "WordPress website": "wordpress", "SEO": "seo",
     "Canva graphic design": "canva", "YouTube thumbnails": "youtube",
     "video editing": "video-editing", "social media marketing": "social-media-marketing",
-    "article writing": "content-writing", "Excel data entry": "data-entry"
+    "article writing": "content-writing", "Excel data entry": "data-entry", "App development": "mobile-app-development"
   }[skill] || "freelance";
   const hosts = ["www.freelancer.in", "www.freelancer.com"];
   for (const host of hosts) {
@@ -812,7 +812,8 @@ function skillMatchesJob(skill, text) {
     "video editing": /video edit|video editor|motion graphics|video production/i,
     "social media marketing": /social media|instagram marketing|facebook marketing|community manager|social media manager/i,
     "article writing": /content writer|article writer|copywriter|blog writer|content writing|technical writing/i,
-    "Excel data entry": /\bexcel\b|spreadsheet|data entry|data processing|virtual assistant/i
+    "Excel data entry": /\bexcel\b|spreadsheet|data entry|data processing|virtual assistant/i,
+    "App development": /mobile app|app development|ios developer|android developer|react native|flutter developer|swift developer|kotlin developer|\\bflutter\\b|\\breact native\\b/i
   };
   const source = String(text || "");
   const pattern = patterns[skill];
