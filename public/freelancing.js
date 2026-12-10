@@ -298,7 +298,7 @@ function render(){
  const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt);
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
- $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||"",date(p.createdAt),action("View draft","view-proposal",p.id)+action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
+ $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||p.contactMethod||p.applicationUrl||"Application route needs review",date(p.createdAt),action("View draft","view-proposal",p.id)+(p.clientEmail?action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id):""),p.status)).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
  $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
@@ -413,8 +413,8 @@ async function draftProposal(opp,options={}){
  const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
- const contactEmail=inferred.email, applicationUrl=inferred.applicationUrl, contactMethod=inferred.contactMethod, eligibilityNote=inferred.eligibilityNote;
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contactEmail||"").trim())){toast("No proposal created: this project has no valid recipient email address.");return;}
+ const contactEmail=inferred.email, applicationUrl=inferred.applicationUrl||opp.source_url||opp.url||"", contactMethod=inferred.contactMethod||(applicationUrl?"Apply through the original listing or platform; no public client email was found":""), eligibilityNote=inferred.eligibilityNote;
+ if(!contactEmail&&!applicationUrl){toast("No proposal created: this opportunity has no usable application route.");return;}
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
@@ -451,16 +451,18 @@ async function generateEligibleDrafts(){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
  const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
  const eligible=db.opportunities.filter(o=>{
-  const sourceText=[o.description,o.notes].filter(Boolean).join("\n");
-  const invited=/Email applications invited \(source page\):\s*yes/i.test(sourceText) ||
-    /Email outreach permitted \(public contact on source page\):\s*yes/i.test(sourceText);
-  const contact=inferContactDetails(sourceText,"");
+  const sourceText=[o.title,o.description,o.notes].filter(Boolean).join("\n");
+  const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
+  const applicationRoute=contact.applicationUrl||o.source_url||o.url||"";
+  const hasRoute=/^https?:\/\//i.test(String(applicationRoute));
+  const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
   const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
-    /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor/i.test(sourceText) ||
-    /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText);
-  return !existing.has(o.id) && invited && validEmail && !excluded;
- }).slice(0,20);
+    /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText) ||
+    /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText) ||
+    /\b(only freelancers located in the U\.S\.|U\.S\. located freelancers only|Philippines only)\b/i.test(sourceText);
+  return !existing.has(o.id) && (validEmail||hasRoute) && relevant && !excluded;
+}).slice(0,20);
  if(!eligible.length){toast("No new opportunities currently have a verified public email invitation. Refresh contact details or discover more projects first.");return;}
  const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
  let created=0,failed=0;
