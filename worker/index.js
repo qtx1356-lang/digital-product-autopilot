@@ -139,6 +139,26 @@ async function findPublicContactEmail(env, title, sourceUrl) {
 
 const DEFAULT_AUTOPILOT_SKILLS = ["WordPress website", "SEO", "Canva graphic design", "YouTube thumbnails", "video editing", "social media marketing", "article writing", "Excel data entry"];
 
+function isAllowedApplicationRoute(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const path = url.pathname.toLowerCase();
+    if (/\/(blog|articles?|guides?|learn|courses?|academy|job-search|job-searches|search|promo|resume|categories|tags)(\/|$)/i.test(path)) return false;
+    if (host === "upwork.com") return /^\/freelance-jobs\/apply\/[^/]+~\d+\/?$/i.test(path);
+    if (host === "jobs.wordpress.net") return /^\/job\/[^/]+\/?$/i.test(path);
+    if (host === "weworkremotely.com") return /^\/remote-jobs\/[^/]+\/?$/i.test(path);
+    if (host === "workingnomads.com") return /^\/job\/(go\/)?\d+\/?$/i.test(path);
+    if (host === "twine.net") return /^\/projects\/[^/]+\/?$/i.test(path);
+    if (host === "indeed.com") return /^\/(viewjob|job)\/?$/i.test(path) && !!(url.searchParams.get("jk") || url.searchParams.get("vjk"));
+    if (host === "freelancer.com" || host === "freelancer.in") return /^\/projects\/[^/]+\/[^/]+\/?$/i.test(path);
+    if (/\/(apply|application|submit|forms?)(\/|$)/i.test(path)) return true;
+    if (host === "docs.google.com" && /^\/forms\//i.test(path)) return true;
+    return false;
+  } catch { return false; }
+}
+
 function buildScheduledProposal(row) {
   const title = String(row.title || "Freelance project").slice(0, 220);
   const brief = String(row.description || "").replace(/Email outreach permitted[^\n]*|Contact email \(found on source page\):[^\n]*|Application link \(found on source page\):[^\n]*/gi, " ").replace(/\s+/g, " ").trim().slice(0, 650);
@@ -1913,7 +1933,7 @@ export default {
         if (!record || Object.keys(record).length === 0) return withCors(json({ error: "Provide at least one valid field" }, 400), origin, allowedOrigins);
         if (resource === "proposals") {
           const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim());
-          const hasApplicationRoute = /^https?:\/\//i.test(String(record.application_url || "").trim());
+          const hasApplicationRoute = isAllowedApplicationRoute(record.application_url);
           if (!hasEmail && !hasApplicationRoute) return withCors(json({ error: "A proposal needs either a valid client email or a public application URL." }, 400), origin, allowedOrigins);
         }
         if (resource === "proposals" && record.opportunity_id) {
