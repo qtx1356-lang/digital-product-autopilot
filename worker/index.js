@@ -1495,6 +1495,7 @@ export default {
         const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id=? LIMIT 1").bind(proposalId).first();
         if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
         if (proposal.gmail_message_id || /^sent\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "This proposal has already been sent." }, 409), origin, allowedOrigins);
+        if (String(proposal.status || "") === "Not Interested") return withCors(json({ error: "This proposal was marked Not Interested." }, 409), origin, allowedOrigins);
         const to=String(body.to||proposal.client_email||"").trim(), subject=String(body.subject||proposal.subject||"").trim(), message=String(body.body||proposal.body||"").trim(), requestedAt=body.scheduledAt?new Date(body.scheduledAt):new Date();
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||!subject||subject.length>240||!message||message.length>20000||!Number.isFinite(requestedAt.getTime())) return withCors(json({error:"Enter a valid recipient, subject and message."},400),origin,allowedOrigins);
         const existing=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(proposalId).first();
@@ -1503,8 +1504,8 @@ export default {
         const latestSent=await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
         const latestTime=Math.max(latestQueued?.latest?Date.parse(latestQueued.latest):0,latestSent?.latest?Date.parse(latestSent.latest):0);
         const earliestAllowed=latestTime?latestTime+60*60000:Date.now()+10*60000;
-        const finalScheduledAt=new Date(Math.max(scheduledAt.getTime(),earliestAllowed));
         const finalScheduledAt=new Date(Math.max(requestedAt.getTime(),earliestAllowed));
+        if (finalScheduledAt.getTime() > Date.now() + 7 * 86400000) return withCors(json({ error: "The next available or selected sending time is beyond the 7-day scheduling window." }, 400), origin, allowedOrigins);
         const id=crypto.randomUUID();
         await env.DB.prepare("INSERT INTO proposal_email_schedule (id,proposal_id,to_email,subject,body,scheduled_at,status) VALUES (?,?,?,?,?,?,'queued')").bind(id,proposalId,to,subject,message,finalScheduledAt.toISOString()).run();
         await env.DB.prepare("UPDATE proposals SET client_email=?, subject=?, body=?, status='Scheduled', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(to,subject,message,proposalId).run();
