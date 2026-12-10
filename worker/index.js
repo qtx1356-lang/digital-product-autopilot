@@ -185,6 +185,60 @@ async function ensureAutomationTables(env) {
   await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
 }
 
+async function ensureReplyDraftColumns(env) {
+  for (const [name, type] of [["reply_draft_subject","TEXT"],["reply_draft_body","TEXT"],["reply_draft_message_id","TEXT"],["reply_draft_created_at","TEXT"]]) {
+    try { await env.DB.prepare("ALTER TABLE proposals ADD COLUMN " + name + " " + type).run(); } catch {}
+  }
+}
+
+async function createClientReplyDraft(env, proposal, reply) {
+  const classification = String(reply.classification || "needs_review");
+  const context = String(reply.snippet || "").slice(0, 1200);
+  const title = String(proposal.subject || "Your project").slice(0, 180);
+  const prompt = [
+    "Write a concise, professional email reply for freelancer Sanjiv Sinha.",
+    "DRAFT ONLY. Never send or schedule it, accept a project, quote a price, promise a deadline, or claim work has started.",
+    "Do not invent facts, credentials, portfolio links, availability, prices or deliverables.",
+    "If the client appears to offer the project, thank them and ask to confirm exact scope, budget, milestones, required access/materials and deadline before any commitment.",
+    "If they ask a question, answer only what can be supported; otherwise ask a clear follow-up.",
+    "If negative, politely acknowledge and close. If unclear, ask one concise clarifying question.",
+    "Return only the email body, ending with Best regards, Sanjiv Sinha.",
+    "Classification: " + classification,
+    "Original proposal subject: " + title,
+    "Client reply excerpt: " + context
+  ].join("\n\n");
+  let body = "";
+  if (env.AI) {
+    try {
+      const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", {
+        messages: [
+          { role: "system", content: "Draft careful client email replies. Never send messages or make commercial commitments." },
+          { role: "user", content: prompt }
+        ]
+      });
+      body = String(result?.response || result?.output || "").trim();
+    } catch {}
+  }
+  if (body.length < 40) {
+    if (classification === "negative") body = "Hello,\n\nThank you for letting me know. I appreciate your time and consideration. If a suitable project comes up in the future, I would be glad to hear from you.\n\nBest regards,\nSanjiv Sinha";
+    else if (classification === "positive") body = "Hello,\n\nThank you for your positive response. I would be happy to discuss the next steps. Before I confirm, could you please share the exact deliverables, agreed budget, milestones, required materials or access, and target deadline? I will review these details and confirm the plan before any work begins.\n\nBest regards,\nSanjiv Sinha";
+    else if (classification === "question") body = "Hello,\n\nThank you for getting back to me. I would be happy to clarify. Could you please share any additional details about the expected deliverables, budget range and target timeline so I can give you an accurate response?\n\nBest regards,\nSanjiv Sinha";
+    else body = "Hello,\n\nThank you for your message. I appreciate the update. Could you please clarify the next step you would like me to take and any details I should consider? I will review them and get back to you.\n\nBest regards,\nSanjiv Sinha";
+  }
+  return { subject: "Re: " + title, body: body.slice(0, 12000) };
+}
+
+async function processApprovedProjectWork(env) {
+  if (!env.DB || (!env.AI && !env.OPENAI_API_KEY)) return { generated: 0, reason: "AI work generation is not configured." };
+  await ensureProjectExecutionTables(env);
+  const task = await env.DB.prepare(
+    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.priority ASC, t.sort_order ASC LIMIT 1"
+  ).first();
+  if (!task) return { generated: 0, reason: "No unstarted production tasks in approved projects." };
+  const result = await generateProjectTaskArtifact(env, task.id);
+  return { generated: 1, projectId: result.artifact.projectId, taskId: task.id, title: result.artifact.title, status: result.artifact.status };
+}
+
 async function ensureProjectExecutionTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -521,6 +575,12 @@ async function runScheduledAutopilot(env) {
         : { error: String((await replyResponse.text()).slice(0, 180)) };
     } catch (error) {
       summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
+    }
+
+    try {
+      summary.projectWork = await processApprovedProjectWork(env);
+    } catch (error) {
+      summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0, 220) };
     }
 
     if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
@@ -1454,6 +1514,7 @@ export default {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       try {
+        await ensureReplyDraftColumns(env);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
         const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
@@ -1520,8 +1581,14 @@ export default {
             : "needs_review";
           await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
+          const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
+          if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
+            const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
+            await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
+              .bind(draft.subject, draft.body, latest.id, proposal.id).run();
+          }
           repliesFound++;
-          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate });
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
         }
         return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
       } catch (error) {
