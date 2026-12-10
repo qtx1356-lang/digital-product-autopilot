@@ -538,6 +538,90 @@ async function refreshScheduledOpportunityContacts(env, limit = 3) {
   }
   return summary;
 }
+async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
+      try {
+        await ensureReplyDraftColumns(env);
+        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+        if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
+        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
+        const headers = { authorization: "Bearer " + tokenData.access_token };
+        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
+        let checked = 0, repliesFound = 0, bouncesFound = 0;
+        const results = [];
+        for (const proposal of proposals.results || []) {
+          checked++;
+          const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
+          if (!sentResponse.ok) continue;
+          const sentMessage = await sentResponse.json();
+          if (!sentMessage.threadId) continue;
+          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
+          if (!threadResponse.ok) continue;
+          const thread = await threadResponse.json();
+          const messages = thread.messages || [];
+          const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
+          if (sentIndex < 0) continue;
+          const laterMessages = messages.slice(sentIndex + 1);
+          const bounceMessage = laterMessages.find(message => {
+            const messageHeaders = message.payload?.headers || [];
+            const fromHeader = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const subjectHeader = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "";
+            const sender = fromHeader.toLowerCase();
+            const subject = subjectHeader.toLowerCase();
+            return (/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(sender) &&
+              /(delivery status notification|undeliver|delivery failure|address not found|mail delivery failed)/i.test(subject + " " + String(message.snippet || "")));
+          });
+          if (bounceMessage) {
+            const bounceHeaders = bounceMessage.payload?.headers || [];
+            const bounceSubject = bounceHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
+            const bounceSnippet = String(bounceMessage.snippet || "The recipient mail server reported a delivery failure.").slice(0, 500);
+            const checkedAt = new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
+            await env.DB.prepare("UPDATE proposals SET status = 'Failed', delivery_status = 'bounced', delivery_error = ?, delivery_checked_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+              .bind(bounceSnippet, checkedAt, proposal.id).run();
+            results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", type: "bounce", subject: bounceSubject, snippet: bounceSnippet, receivedAt: checkedAt });
+            bouncesFound++;
+            continue;
+          }
+          const inbound = laterMessages.filter(message => {
+            const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
+            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+            const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
+            return sender && sender !== String(connection.email).toLowerCase();
+          });
+          if (!inbound.length) continue;
+          const latest = inbound[inbound.length - 1];
+          const messageHeaders = latest.payload?.headers || [];
+          const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || proposal.client_email || "Client";
+          const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
+          const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
+          const snippet = String(latest.snippet || "").slice(0, 500);
+          const replyText = (replySubject + " " + snippet).toLowerCase();
+          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
+            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
+            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
+            : "needs_review";
+          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
+          const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
+          if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
+            const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
+            await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
+              .bind(draft.subject, draft.body, latest.id, proposal.id).run();
+          }
+          repliesFound++;
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
+        }
+        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
+      }
+}
+
 async function runScheduledAutopilot(env) {
   if (!env.DB) return;
   await ensureAutomationTables(env);
@@ -607,15 +691,8 @@ async function runScheduledAutopilot(env) {
     // Poll Gmail replies and bounces during every scheduled autopilot run.
     // This records inbound client activity; it never sends an automatic reply or accepts a project.
     try {
-      const replyToken = await createSession(env.SESSION_SIGNING_KEY);
-      const replyResponse = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/gmail/check-replies", {
-        method: "POST",
-        headers: { "authorization": "Bearer " + replyToken, "content-type": "application/json" },
-        body: "{}"
-      });
-      summary.replyCheck = replyResponse.ok
-        ? await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }))
-        : { error: String((await replyResponse.text()).slice(0, 180)) };
+      const replyResponse = await checkGmailReplies(env);
+      summary.replyCheck = await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }));
     } catch (error) {
       summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
     }
@@ -1491,89 +1568,9 @@ export default {
     }
 
     if (url.pathname === "/api/gmail/check-replies" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
-      try {
-        await ensureReplyDraftColumns(env);
-        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
-        if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
-        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
-        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
-          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
-        });
-        const tokenData = await tokenResponse.json();
-        if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
-        const headers = { authorization: "Bearer " + tokenData.access_token };
-        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
-        let checked = 0, repliesFound = 0, bouncesFound = 0;
-        const results = [];
-        for (const proposal of proposals.results || []) {
-          checked++;
-          const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
-          if (!sentResponse.ok) continue;
-          const sentMessage = await sentResponse.json();
-          if (!sentMessage.threadId) continue;
-          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
-          if (!threadResponse.ok) continue;
-          const thread = await threadResponse.json();
-          const messages = thread.messages || [];
-          const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
-          if (sentIndex < 0) continue;
-          const laterMessages = messages.slice(sentIndex + 1);
-          const bounceMessage = laterMessages.find(message => {
-            const messageHeaders = message.payload?.headers || [];
-            const fromHeader = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || "";
-            const subjectHeader = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "";
-            const sender = fromHeader.toLowerCase();
-            const subject = subjectHeader.toLowerCase();
-            return (/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(sender) &&
-              /(delivery status notification|undeliver|delivery failure|address not found|mail delivery failed)/i.test(subject + " " + String(message.snippet || "")));
-          });
-          if (bounceMessage) {
-            const bounceHeaders = bounceMessage.payload?.headers || [];
-            const bounceSubject = bounceHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
-            const bounceSnippet = String(bounceMessage.snippet || "The recipient mail server reported a delivery failure.").slice(0, 500);
-            const checkedAt = new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
-            await env.DB.prepare("UPDATE proposals SET status = 'Failed', delivery_status = 'bounced', delivery_error = ?, delivery_checked_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-              .bind(bounceSnippet, checkedAt, proposal.id).run();
-            results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", type: "bounce", subject: bounceSubject, snippet: bounceSnippet, receivedAt: checkedAt });
-            bouncesFound++;
-            continue;
-          }
-          const inbound = laterMessages.filter(message => {
-            const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
-            const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-            const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
-            return sender && sender !== String(connection.email).toLowerCase();
-          });
-          if (!inbound.length) continue;
-          const latest = inbound[inbound.length - 1];
-          const messageHeaders = latest.payload?.headers || [];
-          const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || proposal.client_email || "Client";
-          const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
-          const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
-          const snippet = String(latest.snippet || "").slice(0, 500);
-          const replyText = (replySubject + " " + snippet).toLowerCase();
-          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
-            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
-            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
-            : "needs_review";
-          await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-            .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
-          const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
-          if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
-            const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
-            await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
-              .bind(draft.subject, draft.body, latest.id, proposal.id).run();
-          }
-          repliesFound++;
-          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
-        }
-        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
-      } catch (error) {
-        return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
-      }
+      return checkGmailReplies(env, origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/gmail/status" && request.method === "GET") {
