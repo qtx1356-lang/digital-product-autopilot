@@ -182,6 +182,19 @@ async function ensureEmailScheduleTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS proposal_email_schedule (id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, to_email TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, scheduled_at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'queued', last_error TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, sent_at TEXT)");
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_proposal_email_schedule_due ON proposal_email_schedule(status, scheduled_at)");
 }
+async function getNextProposalEmailSlot(env) {
+  await ensureEmailScheduleTables(env);
+  const now = Date.now();
+  const latestQueued = await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
+  const latestSent = await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
+  const latestTime = Math.max(latestQueued?.latest ? Date.parse(latestQueued.latest) : 0, latestSent?.latest ? Date.parse(latestSent.latest) : 0);
+  const cutoff = new Date(now - 24 * 60 * 60000).toISOString();
+  const recent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at >= ? UNION ALL SELECT scheduled_at AS at FROM proposal_email_schedule WHERE status='queued' AND scheduled_at >= ? ORDER BY at ASC").bind(cutoff, cutoff).all();
+  const times = (recent.results || []).map(row => Date.parse(row.at)).filter(Number.isFinite).sort((a, b) => a - b);
+  const dailyLimitSlot = times.length >= 10 ? times[0] + 24 * 60 * 60000 + 60000 : 0;
+  return new Date(Math.max(now + 10 * 60000, latestTime ? latestTime + 60 * 60000 : 0, dailyLimitSlot)).toISOString();
+}
+
 async function processScheduledProposalEmails(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureEmailScheduleTables(env);
@@ -1476,12 +1489,8 @@ export default {
     if (url.pathname === "/api/proposals/next-slot" && request.method === "GET") {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
-      await ensureEmailScheduleTables(env);
-      const latestQueued = await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
-      const latestSent = await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
-      const latestTime = Math.max(latestQueued?.latest ? Date.parse(latestQueued.latest) : 0, latestSent?.latest ? Date.parse(latestSent.latest) : 0);
-      const nextAvailableAt = new Date(Math.max(Date.now() + 10 * 60000, latestTime ? latestTime + 60 * 60000 : 0));
-      return withCors(json({ nextAvailableAt: nextAvailableAt.toISOString(), spacingMinutes: 60 }), origin, allowedOrigins);
+      const nextAvailableAt = await getNextProposalEmailSlot(env);
+      return withCors(json({ nextAvailableAt, spacingMinutes: 60, dailyLimit: 10 }), origin, allowedOrigins);
     }
 
     const scheduleProposalMatch = url.pathname.match(/^\/api\/proposals\/([A-Za-z0-9_-]+)\/schedule$/);
@@ -1500,10 +1509,7 @@ export default {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||!subject||subject.length>240||!message||message.length>20000||!Number.isFinite(requestedAt.getTime())) return withCors(json({error:"Enter a valid recipient, subject and message."},400),origin,allowedOrigins);
         const existing=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(proposalId).first();
         if(existing)return withCors(json({error:"This proposal already has a scheduled email."},409),origin,allowedOrigins);
-        const latestQueued=await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
-        const latestSent=await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
-        const latestTime=Math.max(latestQueued?.latest?Date.parse(latestQueued.latest):0,latestSent?.latest?Date.parse(latestSent.latest):0);
-        const earliestAllowed=Math.max(Date.now()+10*60000,latestTime?latestTime+60*60000:0);
+        const earliestAllowed=Date.parse(await getNextProposalEmailSlot(env));
         const finalScheduledAt=new Date(Math.max(requestedAt.getTime(),earliestAllowed));
         if (finalScheduledAt.getTime() > Date.now() + 7 * 86400000) return withCors(json({ error: "The next available or selected sending time is beyond the 7-day scheduling window." }, 400), origin, allowedOrigins);
         const id=crypto.randomUUID();
