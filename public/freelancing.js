@@ -378,7 +378,7 @@ function render(){
  const q=($("opportunity-search")?.value||"").toLowerCase(),f=$("opportunity-filter")?.value||"";
  const ops=db.opportunities.filter(o=>(!f||o.status===f)&&[o.title,o.client,o.description].join(" ").toLowerCase().includes(q)).map(o=>({...o,fitScore:opportunityFitScore(o)})).sort((a,b)=>b.fitScore-a.fitScore);
  $("opportunities-list").innerHTML=ops.map(o=>{const related=db.proposals.filter(p=>p.opportunityId===o.id);const delivery=related.some(p=>p.status==="Sent")?" · Proposal: SENT":related.length?" · Proposal: DRAFT — NOT SENT":" · No proposal yet";return card(o.title,(o.description||o.client||"").slice(0,420),date(o.createdAt),(o.url?action("Open original project","source",o.id)+action("Refresh contact details","refresh-contact",o.id):"")+action("Draft proposal","draft",o.id)+action("Change status","status",o.id)+action("Delete","delete-opportunity",o.id),opportunityFitLabel(o.fitScore)+" · "+o.fitScore+"/100 · "+o.status+delivery);}).join("");$("opportunities-empty").style.display=ops.length?"none":"block";
- const isSchedulableEmail=value=>/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(value||"").trim());
+ const isSchedulableEmail=value=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value||"").trim());
  const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt&&!/^Not Eligible/i.test(String(p.status||""))&&isSchedulableEmail(p.clientEmail));
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
