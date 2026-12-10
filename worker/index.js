@@ -1467,7 +1467,7 @@ export default {
       const proposalId = proposalNotInterestedMatch[1];
       const proposal = await env.DB.prepare("SELECT id, status, sent_at, gmail_message_id FROM proposals WHERE id=? LIMIT 1").bind(proposalId).first();
       if (!proposal) return withCors(json({ error: "Proposal not found." }, 404), origin, allowedOrigins);
-      if (proposal.sent_at || proposal.gmail_message_id || /^(sent|scheduled)\\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "A sent or scheduled proposal cannot be marked Not Interested here." }, 409), origin, allowedOrigins);
+      if (proposal.sent_at || proposal.gmail_message_id || /^(sent|scheduled)\b/i.test(String(proposal.status || ""))) return withCors(json({ error: "A sent or scheduled proposal cannot be marked Not Interested here." }, 409), origin, allowedOrigins);
       await env.DB.prepare("UPDATE proposals SET status='Not Interested', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(proposalId).run();
       await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary) VALUES ('proposal_not_interested','proposal',?,'Proposal marked Not Interested and hidden from active drafts')").bind(proposalId).run();
       return withCors(json({ ok: true, status: "Not Interested" }), origin, allowedOrigins);
