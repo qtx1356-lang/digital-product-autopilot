@@ -381,7 +381,7 @@ function render(){
  const activeDrafts=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&!p.sentAt&&!/^Not Eligible/i.test(String(p.status||"")));
  const sentProposals=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt);
  const scheduledProposals=db.proposals.filter(p=>p.status==="Scheduled");
- $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||p.contactMethod||p.applicationUrl||"Application route needs review",date(p.createdAt),action("View draft","view-proposal",p.id)+(p.clientEmail?action("Send manually","send-proposal",p.id)+action("Schedule email","schedule-proposal",p.id):action("Open application page","application-route",p.id)),p.clientEmail?p.status:"PLATFORM APPLICATION — NO EMAIL")).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
+ $("proposals-list").innerHTML=activeDrafts.map(p=>card(p.title,p.clientEmail||p.contactMethod||p.applicationUrl||"Application route needs review",date(p.createdAt),action("View draft","view-proposal",p.id)+(p.clientEmail?action("Schedule email","schedule-proposal",p.id):action("Open application page","application-route",p.id)),p.clientEmail?p.status:"PLATFORM APPLICATION — NO EMAIL")).join("");$("proposals-empty").style.display=activeDrafts.length?"none":"block";
  $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
@@ -558,33 +558,13 @@ async function generateEligibleDrafts(){
  toast("Draft generation finished: "+created+" created; "+failed+" skipped or failed. No emails were sent.");
 }
 $("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
-function openSendProposal(p){
- p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
- if(!cloudMode){toast("Sign in to the cloud workspace before sending.");return;}
- const recipient=String(p.clientEmail||"");
- const subject=String(p.title||"Proposal for your project");
- const body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha");
- $("modal-body").innerHTML=`<div class="eyebrow">EMAIL APPROVAL</div><h2 id="modal-title">Review proposal email</h2><p class="helper">Check the recipient, subject and complete message. Nothing is sent until you press the final send button and confirm.</p><form id="send-proposal-form" class="entry-form"><label>Recipient email *<input id="send-to" type="email" required maxlength="254" value="${esc(recipient)}" placeholder="client@example.com"></label><label>Subject *<input id="send-subject" required maxlength="240" value="${esc(subject)}"></label><label>Email message *<textarea id="send-body" rows="12" required maxlength="20000">${esc(body)}</textarea></label><div class="notice">This will send one email from your connected Gmail account. Make sure the client address and all placeholders (portfolio link, price, timeline, and your name) are correct.</div><p id="send-status" class="helper" role="status" aria-live="polite"></p><div class="form-actions"><button type="button" class="secondary-btn" id="cancel-send">Cancel</button><button type="submit" class="primary-btn" id="confirm-send">Send email now</button></div></form>`;
- $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
- $("cancel-send").onclick=closeModal;
- $("send-proposal-form").onsubmit=async e=>{
-  e.preventDefault();
-  const to=$("send-to").value.trim(),emailSubject=$("send-subject").value.trim(),emailBody=$("send-body").value;
-  if(!confirm("Send this proposal email to "+to+" from your connected Gmail account?"))return;
-  const button=$("confirm-send"),status=$("send-status");button.disabled=true;button.textContent="Sending…";if(status)status.textContent="Connecting to Gmail and submitting the email…";
-  try{
-   const result=await api("/api/proposals/"+encodeURIComponent(p.id)+"/send",{method:"POST",body:JSON.stringify({approved:true,to,subject:emailSubject,body:emailBody})});
-   p.clientEmail=result.to;p.title=emailSubject;p.body=emailBody;p.status="Sent";p.sentAt=result.sentAt;save();if(status)status.textContent="Email accepted by Gmail for "+result.to+".";closeModal();toast("Proposal email sent to "+result.to+".");
-  }catch(error){const message=error?.message||String(error)||"Unknown sending error";if(status)status.textContent="NOT SENT — "+message;toast("Email not sent: "+message);button.disabled=false;button.textContent="Send email now";}
- };
-}
 async function openScheduleProposal(p){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
- const d=new Date(Date.now()+60*60000);d.setMinutes(Math.ceil(d.getMinutes()/15)*15,0,0);
+ const d=new Date(Date.now()+60*60000);d.setMinutes(0,0,0);if(d.getTime()<Date.now()+60*60000)d.setHours(d.getHours()+1);
  const value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
- $("modal-body").innerHTML='<div class="eyebrow">SCHEDULE PROPOSAL EMAIL</div><h2 id="modal-title">'+esc(p.title)+'</h2><p class="helper">Scheduling is your approval to send this email. Sending is limited to weekdays, 10 AM–5 PM India time, one at a time, at least 30 minutes apart. Maximum 10 emails in a rolling 24 hours.</p><label>Recipient email<input id="schedule-to" type="email" value="'+esc(p.clientEmail||"")+'" required></label><label>Subject<input id="schedule-subject" maxlength="240" value="'+esc(p.title||"Proposal")+'" required></label><label>Message<textarea id="schedule-body" rows="8" required>'+esc(p.body||"")+'</textarea></label><label>Send at (your device time)<input id="schedule-at" type="datetime-local" value="'+value+'" required></label><div class="form-actions"><button class="secondary-btn" id="cancel-schedule" type="button">Cancel</button><button class="primary-btn" id="confirm-schedule" type="button">Schedule email</button></div>';
+ $("modal-body").innerHTML='<div class="eyebrow">SCHEDULE PROPOSAL EMAIL</div><h2 id="modal-title">'+esc(p.title)+'</h2><p class="helper">Scheduling approves this email for automatic sending. Every scheduled email is at least one hour after the previous scheduled or sent email. Maximum 10 emails in a rolling 24 hours.</p><label>Recipient email<input id="schedule-to" type="email" value="'+esc(p.clientEmail||"")+'" required></label><label>Subject<input id="schedule-subject" maxlength="240" value="'+esc(p.title||"Proposal")+'" required></label><label>Message<textarea id="schedule-body" rows="8" required>'+esc(p.body||"")+'</textarea></label><label>Send at (your device time)<input id="schedule-at" type="datetime-local" value="'+value+'" required></label><div class="form-actions"><button class="secondary-btn" id="cancel-schedule" type="button">Cancel</button><button class="primary-btn" id="confirm-schedule" type="button">Schedule email</button></div>';
  $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("cancel-schedule").onclick=closeModal;
- $("confirm-schedule").onclick=async()=>{const button=$("confirm-schedule");button.disabled=true;button.textContent="Scheduling…";try{const scheduledAt=new Date($("schedule-at").value).toISOString();await api("/api/proposals/"+encodeURIComponent(p.id)+"/schedule",{method:"POST",body:JSON.stringify({to:$("schedule-to").value,subject:$("schedule-subject").value,body:$("schedule-body").value,scheduledAt})});closeModal();toast("Email scheduled. Safe sending windows and limits will be enforced.");await refreshActivity();}catch(error){toast(error.message);button.disabled=false;button.textContent="Schedule email";}};
+ $("confirm-schedule").onclick=async()=>{const button=$("confirm-schedule");button.disabled=true;button.textContent="Scheduling…";try{const scheduledAt=new Date($("schedule-at").value).toISOString();await api("/api/proposals/"+encodeURIComponent(p.id)+"/schedule",{method:"POST",body:JSON.stringify({to:$("schedule-to").value,subject:$("schedule-subject").value,body:$("schedule-body").value,scheduledAt})});closeModal();toast("Email scheduled. At least one hour between scheduled and sent emails is enforced.");await refreshActivity();}catch(error){toast(error.message);button.disabled=false;button.textContent="Schedule email";}};
 }
 document.addEventListener("click",async e=>{const b=e.target.closest("[data-action]");if(!b)return;const {action:a,id:key}=b.dataset;b.disabled=true;try{
  if(a==="refresh-activity"){await refreshActivity();toast("Activity refreshed.");}
