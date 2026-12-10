@@ -1503,7 +1503,7 @@ export default {
         const latestQueued=await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
         const latestSent=await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
         const latestTime=Math.max(latestQueued?.latest?Date.parse(latestQueued.latest):0,latestSent?.latest?Date.parse(latestSent.latest):0);
-        const earliestAllowed=latestTime?latestTime+60*60000:Date.now()+10*60000;
+        const earliestAllowed=Math.max(Date.now()+10*60000,latestTime?latestTime+60*60000:0);
         const finalScheduledAt=new Date(Math.max(requestedAt.getTime(),earliestAllowed));
         if (finalScheduledAt.getTime() > Date.now() + 7 * 86400000) return withCors(json({ error: "The next available or selected sending time is beyond the 7-day scheduling window." }, 400), origin, allowedOrigins);
         const id=crypto.randomUUID();
