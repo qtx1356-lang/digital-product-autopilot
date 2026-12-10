@@ -1,66 +1,60 @@
-# Digital Product Autopilot
+# FreelancePilot
 
-**ProductPilot** is a lightweight, browser-based workspace for turning an early digital-product idea into a structured product brief.
+FreelancePilot is a single-owner freelance opportunity and project workspace built with a Cloudflare Worker, D1, static assets, Gmail OAuth, Workers AI and public job-feed discovery.
 
-## Live preview
+## Production workspace
 
-Deploy this repository with [Cloudflare Pages](https://pages.cloudflare.com/) or open `index.html` locally.
+- Dashboard: https://freelancepilot-api.qtx1356.workers.dev/freelancing.html
+- Worker: `freelancepilot-api`
+- D1 database: `freelancepilot-db`
+- Main branch: `main`
 
-## Current MVP features
+## What is implemented
 
-- Create product briefs for templates, e-books, software, courses, services and other digital products.
-- Capture the target audience, customer problem, desired outcome, features, price and notes.
-- Generate a structured brief with positioning guidance and suggested launch steps.
-- Save drafts in browser `localStorage`.
-- Search and filter the product library.
-- Open, delete and export briefs as Markdown.
-- Responsive dashboard for desktop and mobile.
+- Opportunity tracking, discovery and source-link retention.
+- Scheduled discovery from public WordPress Jobs, Working Nomads and We Work Remotely feeds, with skill, recency, location and freelance/contract filters.
+- Contact enrichment from public listing/application pages. Email outreach is only eligible when a public source explicitly verifies the address and permits email contact; the system does not guess addresses.
+- Proposal drafting and Gmail OAuth connection. Proposal sending/scheduling remains owner-controlled; queued emails are sent by the Worker scheduler.
+- Rolling sending safeguards: maximum 10 messages in a rolling 24-hour window and at least 60 minutes between sends. The email scheduler runs every 15 minutes.
+- Gmail reply and bounce polling, reply classification and suggested reply drafts. Replies are not sent automatically.
+- Client, project and payment records.
+- Project task planning, AI-generated work artifacts, owner review and revision workflow.
+- Owner-confirmed delivery status. This records that the owner has delivered the work; it does not upload or send deliverables externally.
+- Razorpay payment-link and signed-webhook code paths are present, with webhook event de-duplication.
 
-## Run locally
+## Automation schedule
 
-No build tools or dependencies are required.
+Cloudflare cron triggers:
+- Every 15 minutes: process due proposal emails, subject to the rolling sending cap.
+- Every two hours: discover opportunities, enrich saved contacts, check Gmail replies/bounces and process eligible approved project tasks.
 
-1. Clone or download this repository.
-2. Open `index.html` in a modern browser.
-3. Create a product brief from the Product builder.
+The scheduled system never accepts a client project, agrees to scope/price/deadline, sends a client reply, or confirms final delivery without the owner's action.
 
-For a local development server, you can also run:
+## Main files
 
-```bash
-python -m http.server 8000
-```
+- `public/freelancing.html` — dashboard structure.
+- `public/freelancing.js` — dashboard interactions and API integration.
+- `public/freelancing.css` — responsive UI.
+- `worker/index.js` — API, authentication, discovery, Gmail, automation, project workflow and Razorpay webhook logic.
+- `worker/migrations/` — additive D1 migrations.
+- `wrangler.toml` — Worker configuration.
 
-Then visit `http://localhost:8000`.
+## Required production configuration
 
-## Architecture
+Already configured in the deployed Worker: D1 binding `DB`, Workers AI binding `AI`, Gmail OAuth secrets, encrypted token key, session signing key, app login secret and Tavily API key.
 
-- `index.html` — application structure and views
-- `styles.css` — responsive visual system
-- `app.js` — product brief generation, local persistence, search, delete and Markdown export
+**Razorpay is not yet production-connected.** The deployed Worker currently has no `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` or `RAZORPAY_WEBHOOK_SECRET` secret bindings. Add these in Cloudflare Worker settings and configure the `payment_link.paid` webhook before using payment-link collection.
 
-The application is intentionally static and can be hosted on Cloudflare Pages without a build command. Use the repository root as the output directory.
+## Important boundaries
 
-## Important MVP limitations
+- This is a single-owner workspace, not a multi-user SaaS product.
+- Discovery is limited to supported public sources and their access/availability. A discovery cycle may save zero new jobs when results are duplicates or fail eligibility filters.
+- Proposal creation, proposal scheduling and sending remain owner-controlled; scheduled emails are sent automatically after scheduling.
+- Project work generation is limited to approved projects/tasks. AI output requires review and may need revision.
+- Final delivery, client replies and project acceptance remain owner-controlled.
+- Razorpay payment status must come from a verified webhook, not a browser redirect.
+- Do not treat a generated artifact as verified, production-ready or delivered until it has been checked and approved.
 
-This version uses deterministic, built-in templates. It does **not** currently connect to an AI model, perform live market research, publish products, create PDF files, synchronize data across devices, or run background automation. Product data stays in the current browser's local storage; clearing browser site data can remove it. Do not store sensitive information in product notes.
+## Local development
 
-## Roadmap
-
-1. Add optional AI-assisted brief generation through a secure server-side API.
-2. Add validated market and competitor research with source links.
-3. Add PDF and additional export formats.
-4. Add account-based cloud storage and multi-device synchronization.
-5. Add workflow automation and publishing integrations.
-
-## Project status
-
-MVP · Front-end prototype · Static deployment ready
-
-## License
-
-MIT
-
-
-## FreelancePilot foundation
-
-A separate `freelancing.html` workspace has been added for manual opportunity tracking, proposal drafts, client and project records, and payment tracking. It currently uses browser local storage only. Automated discovery, AI services, Gmail sending, cloud sync, project execution and Razorpay collection are not connected yet. See the in-app integration notice and the implementation roadmap before using this with real client data.
+The frontend is static. The Worker uses Cloudflare Workers and D1. Review `wrangler.toml` and `worker/README.md` before applying migrations or deploying. Never rerun initial migrations against a populated production database without checking migration state and taking a backup.
