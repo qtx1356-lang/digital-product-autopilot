@@ -1279,6 +1279,23 @@ export default {
       const assetResponse = await env.ASSETS.fetch(dashboardRequest);
       if (!assetResponse.ok) return assetResponse;
       let page = await assetResponse.text();
+      // Bundle the dashboard application script into the HTML response. The browser's
+      // separate /freelancing.js asset request can be bypassed by Workers Static Assets
+      // routing/caching, leaving the login form visible but with no submit handler.
+      // Fetch through the same ASSETS binding and inline the current script so login
+      // initialization is part of the dashboard document response itself.
+      const appScriptResponse = await env.ASSETS.fetch(new Request("https://assets.local/freelancing.js", {
+        method: "GET",
+        headers: request.headers
+      }));
+      if (!appScriptResponse.ok) {
+        return new Response("FreelancePilot dashboard script could not be loaded.", {
+          status: 503,
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }
+        });
+      }
+      const appScript = await appScriptResponse.text();
+      page = page.replace(/<script\s+src=["']freelancing\.js(?:\?[^"']*)?["']\s*>\s*<\/script>/i, "<script>" + appScript + "</script>");
       // Render the manual scheduler control directly in the HTML response, above Overview counters.
       // This avoids relying on client-side injection or the Pages asset build being current.
       page = page.replace(/<button\b(?=[^>]*\bid=["']run-autopilot-now["'])[^>]*>[\s\S]*?<\/button>/i, "");
