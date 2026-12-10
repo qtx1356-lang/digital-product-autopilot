@@ -17,11 +17,11 @@ function getJobRejectionReason(urlValue, title, content) {
     const text = String((title || "") + " " + (content || "")).toLowerCase();
 
     // Exclude employee vacancies and region-locked roles from a freelance-only pipeline.
-    const explicitFreelance = /\\b(freelance|freelancer|independent contractor|contract(?:or|ual)?|project[- ]based|fixed[- ]price|gig)\\b/i.test(text);
+    const explicitFreelance = /\b(freelance|freelancer|independent contractor|contract(?:or|ual)?|project[- ]based|fixed[- ]price|gig)\b/i.test(text);
     const fullTimeRole = /\\bfull[- ]time\\b/i.test(text) && !explicitFreelance;
     if (fullTimeRole) return "Full-time employment role, not a freelance project";
-    const latinAmericaOnly = /\\b(latin america|latam|south america|central america)\\b/i.test(text) &&
-      /\\b(only|based in|must be located|candidates? (?:must|should) be)\\b/i.test(text);
+    const latinAmericaOnly = /\b(latin america|latam|south america|central america)\b/i.test(text) &&
+      /\b(only|based in|must be located|candidates? (?:must|should) be)\b/i.test(text);
     if (latinAmericaOnly) return "Applicants restricted to Latin America; not eligible for India-based freelancers";
 
     const badTitle = /^(search|results?\s+for|shop|products?\s*[-|:])/i.test(title || "");
