@@ -560,7 +560,7 @@ async function generateEligibleDrafts(){
 $("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
 async function openScheduleProposal(p){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
- const d=new Date(Date.now()+60*60000);d.setMinutes(0,0,0);d.setHours(d.getHours()+1);
+ const d=new Date(Date.now()+60*60000);d.setMinutes(0,0,0);if(d.getTime()<Date.now()+60*60000)d.setHours(d.getHours()+1);
  const value=new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16);
  $("modal-body").innerHTML='<div class="eyebrow">SCHEDULE PROPOSAL EMAIL</div><h2 id="modal-title">'+esc(p.title)+'</h2><p class="helper">Scheduling approves this email for automatic sending. Every scheduled email is at least one hour after the previous scheduled or sent email. Maximum 10 emails in a rolling 24 hours.</p><label>Recipient email<input id="schedule-to" type="email" value="'+esc(p.clientEmail||"")+'" required></label><label>Subject<input id="schedule-subject" maxlength="240" value="'+esc(p.title||"Proposal")+'" required></label><label>Message<textarea id="schedule-body" rows="8" required>'+esc(p.body||"")+'</textarea></label><label>Send at (your device time)<input id="schedule-at" type="datetime-local" value="'+value+'" required></label><div class="form-actions"><button class="secondary-btn" id="cancel-schedule" type="button">Cancel</button><button class="primary-btn" id="confirm-schedule" type="button">Schedule email</button></div>';
  $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");$("cancel-schedule").onclick=closeModal;
