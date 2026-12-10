@@ -16,6 +16,14 @@ function getJobRejectionReason(urlValue, title, content) {
     const parts = path.split("/").filter(Boolean);
     const text = String((title || "") + " " + (content || "")).toLowerCase();
 
+    // Exclude employee vacancies and region-locked roles from a freelance-only pipeline.
+    const explicitFreelance = /\\b(freelance|freelancer|independent contractor|contract(?:or|ual)?|project[- ]based|fixed[- ]price|gig)\\b/i.test(text);
+    const fullTimeRole = /\\bfull[- ]time\\b/i.test(text) && !explicitFreelance;
+    if (fullTimeRole) return "Full-time employment role, not a freelance project";
+    const latinAmericaOnly = /\\b(latin america|latam|south america|central america)\\b/i.test(text) &&
+      /\\b(only|based in|must be located|candidates? (?:must|should) be)\\b/i.test(text);
+    if (latinAmericaOnly) return "Applicants restricted to Latin America; not eligible for India-based freelancers";
+
     const badTitle = /^(search|results?\s+for|shop|products?\s*[-|:])/i.test(title || "");
     const badPath = /\/(search|shop|store|products?|catalog|category|categories|tags?|brands?)(\/|$)/i.test(path);
     const shoppingSignals = /\b(add to cart|buy now|in stock|out of stock|sku|product details|shopping cart|price match|free shipping|chest freezer|refrigerator|washing machine|air conditioner|gladiator)\b/i.test(text);
