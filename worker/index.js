@@ -210,7 +210,7 @@ async function createClientReplyDraft(env, proposal, reply) {
   let body = "";
   if (env.AI) {
     try {
-      const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", {
+      const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", {
         messages: [
           { role: "system", content: "Draft careful client email replies. Never send messages or make commercial commitments." },
           { role: "user", content: prompt }
@@ -324,7 +324,7 @@ async function generateProjectTaskArtifact(env, taskId) {
     if (!response.ok) throw new Error(String(payload.error?.message || "OpenAI could not generate the work output.").slice(0, 260));
     content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
   } else {
-    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
+    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
     content = String(result?.response || result?.output || "").trim();
   }
   if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
