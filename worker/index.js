@@ -232,7 +232,7 @@ async function processApprovedProjectWork(env) {
   if (!env.DB || (!env.AI && !env.OPENAI_API_KEY)) return { generated: 0, reason: "AI work generation is not configured." };
   await ensureProjectExecutionTables(env);
   const task = await env.DB.prepare(
-    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.sort_order ASC, t.priority ASC LIMIT 1"
+    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id AND a.status IN ('Draft — owner review required','Approved for delivery')) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.sort_order ASC, t.priority ASC LIMIT 1"
   ).first();
   if (!task) return { generated: 0, reason: "No unstarted production tasks in approved projects." };
   const result = await generateProjectTaskArtifact(env, task.id);
@@ -246,6 +246,8 @@ async function ensureProjectExecutionTables(env) {
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_artifacts_project ON project_artifacts(project_id, created_at DESC)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifact_reviews (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, project_id TEXT NOT NULL, action TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_artifact_reviews_artifact ON project_artifact_reviews(artifact_id, created_at DESC)").run();
 }
 
 function buildProjectTaskPlan(project) {
@@ -1720,6 +1722,35 @@ export default {
         return withCors(json({ error: message }, /not found/i.test(message) ? 404 : /not configured/i.test(message) ? 503 : 502), origin, allowedOrigins);
       }
     }
+    const artifactReviewMatch = url.pathname.match(/^\/api\/project-artifacts\/([A-Za-z0-9_-]+)\/review$/);
+    if (artifactReviewMatch && request.method === "POST") {
+      await ensureProjectExecutionTables(env);
+      const body = await request.json().catch(() => ({}));
+      const action = String(body.action || "");
+      const notes = String(body.notes || "").trim().slice(0, 3000);
+      if (!["approve", "revise"].includes(action)) return withCors(json({ error: "Choose approve or revise." }, 400), origin, allowedOrigins);
+      if (action === "revise" && notes.length < 8) return withCors(json({ error: "Please describe the revision needed (at least 8 characters)." }, 400), origin, allowedOrigins);
+      const artifact = await env.DB.prepare("SELECT a.*, t.title AS task_title, t.description AS task_description, t.status AS task_status FROM project_artifacts a JOIN project_tasks t ON t.id=a.task_id WHERE a.id=? LIMIT 1").bind(artifactReviewMatch[1]).first();
+      if (!artifact) return withCors(json({ error: "Deliverable not found." }, 404), origin, allowedOrigins);
+      if (artifact.status === "Approved for delivery") return withCors(json({ error: "This deliverable is already approved." }, 409), origin, allowedOrigins);
+      if (action === "approve") {
+        await env.DB.prepare("UPDATE project_artifacts SET status='Approved for delivery' WHERE id=?").bind(artifact.id).run();
+        await env.DB.prepare("UPDATE project_tasks SET status='Completed', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(artifact.task_id).run();
+      } else {
+        const updatedDescription = (String(artifact.task_description || "") + "\n\nOwner revision request: " + notes).slice(-5000);
+        await env.DB.prepare("UPDATE project_artifacts SET status='Superseded — revision requested' WHERE id=?").bind(artifact.id).run();
+        await env.DB.prepare("UPDATE project_tasks SET description=?, status='Planned', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(updatedDescription, artifact.task_id).run();
+      }
+      await env.DB.prepare("INSERT INTO project_artifact_reviews (id, artifact_id, project_id, action, notes) VALUES (?, ?, ?, ?, ?)").bind(crypto.randomUUID(), artifact.id, artifact.project_id, action, notes || null).run();
+      const remaining = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id=? AND status!='Completed'").bind(artifact.project_id).first();
+      if (action === "approve" && Number(remaining?.total || 0) === 0) {
+        await env.DB.prepare("UPDATE project_workspaces SET status='ready_for_owner_review', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(artifact.project_id).run();
+        await env.DB.prepare("UPDATE projects SET status='Review' WHERE id=? AND status IN ('Client approved','In Progress','Review')").bind(artifact.project_id).run();
+      }
+      await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_reviewed', 'project', ?, ?, ?)").bind(artifact.project_id, action === "approve" ? "Deliverable approved by owner" : "Deliverable revision requested", JSON.stringify({ artifactId: artifact.id, taskId: artifact.task_id, action, remainingTasks: Number(remaining?.total || 0) })).run();
+      return withCors(json({ ok: true, action, remainingTasks: Number(remaining?.total || 0), projectReadyForOwnerReview: action === "approve" && Number(remaining?.total || 0) === 0 }), origin, allowedOrigins);
+    }
+
     const projectTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)$/);
     if (projectTaskMatch && request.method === "PATCH") {
       await ensureProjectExecutionTables(env);
