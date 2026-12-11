@@ -203,12 +203,28 @@ async function getNextProposalEmailSlot(env, requestedAt = Date.now() + 10 * 600
   throw new Error("Could not find an available email slot within the scheduling window.");
 }
 
+async function deferQueuedProposalEmailsToNextISTDay(env, now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(now);
+  const part = name => Number(parts.find(item => item.type === name)?.value || 0);
+  const nextMidnightIST = Date.UTC(part("year"), part("month") - 1, part("day") + 1) - 330 * 60000;
+  const queued = await env.DB.prepare("SELECT id, scheduled_at FROM proposal_email_schedule WHERE status='queued' ORDER BY scheduled_at ASC").all();
+  const rows = queued.results || [];
+  if (!rows.length || Date.parse(rows[0].scheduled_at) >= nextMidnightIST) return;
+  const updates = rows.map((row, index) => env.DB.prepare("UPDATE proposal_email_schedule SET scheduled_at=? WHERE id=? AND status='queued'").bind(new Date(nextMidnightIST + index * 60 * 60000).toISOString(), row.id));
+  if (updates.length) await env.DB.batch(updates);
+}
+
 async function processScheduledProposalEmails(env) {
   if (!env.DB || !env.SESSION_SIGNING_KEY) return;
   await ensureEmailScheduleTables(env);
   const now = new Date();
-  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
-  if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 1 || (counts?.last_sent && now.getTime() - Date.parse(counts.last_sent) < 60 * 60000)) return;
+  // The daily cap follows the India calendar day, not a rolling 24-hour window.
+  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+5 hours') = date('now', '+5 hours') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
+  if (Number(counts?.sent_day || 0) >= 10) {
+    await deferQueuedProposalEmailsToNextISTDay(env, now);
+    return;
+  }
+  if (Number(counts?.sent_hour || 0) >= 1 || (counts?.last_sent && now.getTime() - Date.parse(counts.last_sent) < 60 * 60000)) return;
   const item = await env.DB.prepare("SELECT * FROM proposal_email_schedule WHERE status='queued' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT 1").bind(now.toISOString()).first();
   if (!item) return;
   try {
