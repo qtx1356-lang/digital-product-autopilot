@@ -219,7 +219,7 @@ async function processScheduledProposalEmails(env) {
   await ensureEmailScheduleTables(env);
   const now = new Date();
   // The daily cap follows the India calendar day, not a rolling 24-hour window.
-  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+5 hours') = date('now', '+5 hours') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
+  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes') = date('now', '+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
   if (Number(counts?.sent_day || 0) >= 10) {
     await deferQueuedProposalEmailsToNextISTDay(env, now);
     return;
@@ -1548,8 +1548,8 @@ export default {
         const authorizedSchedule=await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' AND scheduled_at<=? ORDER BY scheduled_at ASC LIMIT 1").bind(proposalId,new Date().toISOString()).first();
         if (!authorizedSchedule) return withCors(json({error:"Direct email sending is disabled. Emails can only be sent by the scheduled queue at their approved time."},403),origin,allowedOrigins);
         if (body?.approved !== true) return withCors(json({ error: "Explicit owner approval is required before sending." }, 400), origin, allowedOrigins);
-        const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
-        if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 1) return withCors(json({ error: "Sending limit reached: at most 10 emails in 24 hours and one email per hour." }, 429), origin, allowedOrigins);
+        const sendCounts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes') = date('now', '+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
+        if (Number(sendCounts?.sent_day || 0) >= 10 || Number(sendCounts?.sent_hour || 0) >= 1) return withCors(json({ error: "Sending limit reached: at most 10 emails per India calendar day and one email per hour." }, 429), origin, allowedOrigins);
         if (sendCounts?.last_sent && Date.now() - Date.parse(sendCounts.last_sent) < 60 * 60000) return withCors(json({ error: "Please wait at least 30 minutes between proposal emails." }, 429), origin, allowedOrigins);
         const to = String(body.to || proposal.client_email || "").trim();
         const subject = String(body.subject || proposal.subject || "Freelance project proposal").trim();
