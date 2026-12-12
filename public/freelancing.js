@@ -269,9 +269,9 @@ async function autoCreateInvitedProposals(opportunities){
   // Discovery already applies freelance, skill, recency and eligibility filters.
   // Prepare reviewable drafts even when the public listing does not expose contact details.
   const eligible=(opportunities||[]).filter(o=>{
-    const text=[o.title,o.description,o.notes].filter(Boolean).join("\\n");
-    const relevant=/\\b(wordpress|developer|designer|seo|video|editor|social media|thumbnail|graphic|excel|data entry|writer|content|freelance|contract|project)\\b/i.test(text);
-    const excluded=/\\b(Not Eligible|Closed|Won)\\b/i.test(String(o.status||""));
+    const text=[o.title,o.description,o.notes].filter(Boolean).join("\n");
+    const relevant=/\b(wordpress|developer|designer|seo|video|editor|social media|thumbnail|graphic|excel|data entry|writer|content|freelance|contract|project)\b/i.test(text);
+    const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||""));
     return !existing.has(o.id) && !!o.url && relevant && !excluded;
   }).slice(0,5);
   let created=0,sent=0;
