@@ -266,18 +266,20 @@ function renderRejectedDiscovery(samples){
 }
 async function autoCreateInvitedProposals(opportunities){
   const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
+  // Discovery already applies freelance, skill, recency and eligibility filters.
+  // Prepare reviewable drafts even when the public listing does not expose contact details.
   const eligible=(opportunities||[]).filter(o=>{
-    const text=String(o.description||"");
-    return !existing.has(o.id) && /Email outreach permitted \(public contact on source page\):\s*yes/i.test(text) &&
-      /Contact email \(found on source page\):\s*[^\s]+/i.test(text) && !!o.url;
+    const text=[o.title,o.description,o.notes].filter(Boolean).join("\\n");
+    const relevant=/\\b(wordpress|developer|designer|seo|video|editor|social media|thumbnail|graphic|excel|data entry|writer|content|freelance|contract|project)\\b/i.test(text);
+    const excluded=/\\b(Not Eligible|Closed|Won)\\b/i.test(String(o.status||""));
+    return !existing.has(o.id) && !!o.url && relevant && !excluded;
   }).slice(0,5);
   let created=0,sent=0;
   for(const opportunity of eligible){
     try{
       const before=db.proposals.length;
-      await draftProposal(opportunity);
-      existing.add(opportunity.id);
-      if(db.proposals.length>before){created++;if(db.proposals.find(p=>p.opportunityId===opportunity.id)?.status==="Sent")sent++;}
+      await draftProposal(opportunity,{allowMissingContact:true});
+      if(db.proposals.length>before){created++;existing.add(opportunity.id);}
     }catch(error){console.warn("Automatic proposal preparation failed for "+opportunity.id,error);}
   }
   return {created,sent};
@@ -483,7 +485,7 @@ async function draftProposal(opp,options={}){
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
  const contactEmail=inferred.email, applicationUrl=getOpportunityApplicationRoute(opp,inferred), contactMethod=contactEmail?"Email address found on source page":applicationUrl?"Apply through the verified original project listing; no public client email was found":"", eligibilityNote=inferred.eligibilityNote;
- if(!contactEmail&&!applicationUrl){toast("No proposal created: no verified client email or direct application page was found.");return;}
+ 
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
 ${sourceLine}
@@ -530,7 +532,7 @@ async function generateEligibleDrafts(){
     /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText) ||
     /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText) ||
     /\b(only freelancers located in the U\.S\.|U\.S\. located freelancers only|Philippines only)\b/i.test(sourceText);
-  return !existing.has(o.id) && (validEmail||hasRoute) && relevant && !excluded;
+  return !existing.has(o.id) && relevant && !excluded;
 }).slice(0,20);
  if(!eligible.length){toast("No new suitable opportunities with a public email or application route were found. Review source listings or discover more projects.");return;}
  const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
