@@ -1924,7 +1924,7 @@ export default {
           const hasApplicationRoute = isAllowedApplicationRoute(record.application_url);
           // Contact-pending drafts are safe to store; sending remains blocked until a verified route exists.
           const contactPendingDraft = !hasEmail && !hasApplicationRoute &&
-            /^draft(?:\\s|$)/i.test(String(record.status || "")) && !!record.opportunity_id;
+            /^draft(?:\s|$)/i.test(String(record.status || "")) && !!record.opportunity_id;
           if (!hasEmail && !hasApplicationRoute && !contactPendingDraft) return withCors(json({ error: "Add a valid client email or public application URL before scheduling or sending. Contact-pending drafts are allowed." }, 400), origin, allowedOrigins);
           if (contactPendingDraft) {
             const opportunity = await env.DB.prepare("SELECT id FROM opportunities WHERE id = ? LIMIT 1").bind(record.opportunity_id).first();
