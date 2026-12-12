@@ -270,9 +270,11 @@ async function autoCreateInvitedProposals(opportunities){
   // Prepare reviewable drafts even when the public listing does not expose contact details.
   const eligible=(opportunities||[]).filter(o=>{
     const text=[o.title,o.description,o.notes].filter(Boolean).join("\n");
+    const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
+    const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
     const relevant=/\b(wordpress|developer|designer|seo|video|editor|social media|thumbnail|graphic|excel|data entry|writer|content|freelance|contract|project)\b/i.test(text);
     const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||""));
-    return !existing.has(o.id) && !!o.url && relevant && !excluded;
+    return !existing.has(o.id) && !!o.url && validEmail && relevant && !excluded;
   }).slice(0,5);
   let created=0,sent=0;
   for(const opportunity of eligible){
@@ -485,7 +487,12 @@ async function draftProposal(opp,options={}){
  const focus=text.includes("wordpress")?"I can help with the WordPress work, checking the current setup, confirming the required pages or fixes, and testing the result.":text.includes("seo")?"I can help review the target pages and keywords, identify practical SEO improvements, and provide a prioritized implementation report.":text.includes("video")||text.includes("editor")?"I can help plan the edit around your brief, prepare polished video and social-media assets, and revise the result against your feedback.":text.includes("canva")||text.includes("graphic")||text.includes("thumbnail")?"I can create clean, on-brand visual assets and provide review-ready designs in the agreed formats.":text.includes("excel")||text.includes("data")?"I can organize and validate the data, apply the requested spreadsheet structure, and check the finished file for consistency.":text.includes("article")||text.includes("writing")?"I can prepare clear, audience-focused written content following your topic, tone and formatting requirements.":"I can review the requirements, propose a practical workflow, and deliver the agreed work in reviewable stages.";
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
- const contactEmail=inferred.email, applicationUrl=getOpportunityApplicationRoute(opp,inferred), contactMethod=contactEmail?"Email address found on source page":applicationUrl?"Apply through the verified original project listing; no public client email was found":"", eligibilityNote=inferred.eligibilityNote;
+ const contactEmail=String(inferred.email||"").trim();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)){
+   toast("No verified public client email was found. No proposal was created. The listing remains in Opportunities for contact research.");
+   return;
+ }
+ const applicationUrl=getOpportunityApplicationRoute(opp,inferred), contactMethod="Verified public email found on source page", eligibilityNote=inferred.eligibilityNote;
  
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
@@ -533,9 +540,9 @@ async function generateEligibleDrafts(){
     /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText) ||
     /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText) ||
     /\b(only freelancers located in the U\.S\.|U\.S\. located freelancers only|Philippines only)\b/i.test(sourceText);
-  return !existing.has(o.id) && relevant && !excluded;
+  return !existing.has(o.id) && validEmail && relevant && !excluded;
 }).slice(0,20);
- if(!eligible.length){toast("No new suitable opportunities with a public email or application route were found. Review source listings or discover more projects.");return;}
+ if(!eligible.length){toast("No new suitable opportunities with a verified public client email were found. No blank-recipient proposals were created.");return;}
  const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
  let created=0,failed=0;
  for(const opportunity of eligible){
