@@ -1922,7 +1922,14 @@ export default {
         if (resource === "proposals") {
           const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(record.client_email || "").trim());
           const hasApplicationRoute = isAllowedApplicationRoute(record.application_url);
-          if (!hasEmail && !hasApplicationRoute) return withCors(json({ error: "A proposal needs either a valid client email or a public application URL." }, 400), origin, allowedOrigins);
+          // Contact-pending drafts are safe to store; sending remains blocked until a verified route exists.
+          const contactPendingDraft = !hasEmail && !hasApplicationRoute &&
+            /^draft(?:\\s|$)/i.test(String(record.status || "")) && !!record.opportunity_id;
+          if (!hasEmail && !hasApplicationRoute && !contactPendingDraft) return withCors(json({ error: "Add a valid client email or public application URL before scheduling or sending. Contact-pending drafts are allowed." }, 400), origin, allowedOrigins);
+          if (contactPendingDraft) {
+            const opportunity = await env.DB.prepare("SELECT id FROM opportunities WHERE id = ? LIMIT 1").bind(record.opportunity_id).first();
+            if (!opportunity) return withCors(json({ error: "A contact-pending draft must belong to an existing opportunity." }, 400), origin, allowedOrigins);
+          }
         }
         if (resource === "proposals" && record.opportunity_id) {
           const existing = await env.DB.prepare("SELECT * FROM proposals WHERE opportunity_id = ? LIMIT 1").bind(record.opportunity_id).first();
