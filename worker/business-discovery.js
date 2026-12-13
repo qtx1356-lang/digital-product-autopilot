@@ -1,13 +1,13 @@
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
-const SKIP_HOSTS = /(^|\\.)(google\\.|bing\\.|duckduckgo\\.|yelp\\.|yellowpages\\.|facebook\\.com$|instagram\\.com$|linkedin\\.com$|youtube\\.com$|reddit\\.com$|trustpilot\\.com$|crunchbase\\.com$|clutch\\.co$)/i;
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$)/i;
 
 function safePublicUrl(value) {
   try {
     const u = new URL(String(value || ""));
     if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
-    const host = u.hostname.toLowerCase().replace(/^www\\./, "");
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
     if (!host || BLOCKED_HOSTS.has(host) || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return null;
-    if (/^(\\d{1,3}\\.){3}\\d{1,3}$/.test(host) || host.includes(":")) return null;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":")) return null;
     if (SKIP_HOSTS.test(host)) return null;
     u.hash = "";
     return u;
@@ -15,20 +15,20 @@ function safePublicUrl(value) {
 }
 
 function extractEmail(html) {
-  const matches = String(html || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/gi) || [];
+  const matches = String(html || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
   return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x =>
-    !/(example\\.com|domain\\.com|sentry\\.io|wixpress\\.com)$/i.test(x) &&
+    !/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(x) &&
     !/^(no-?reply|do-?not-?reply|mailer-daemon)@/i.test(x)
   ) || "";
 }
 
 function textFromHtml(html) {
   return String(html || "")
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'").replace(/\\s+/g, " ").trim().slice(0, 12000);
+    .replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim().slice(0, 12000);
 }
 
 async function inspectPage(url) {
@@ -56,9 +56,9 @@ async function inspectPage(url) {
   }
   const type = response?.headers.get("content-type") || "";
   if (!response?.ok) throw new Error("Website returned HTTP " + (response?.status || "unknown") + ".");
-  if (!/text\\/html|application\\/xhtml\\+xml/i.test(type)) throw new Error("Website did not return an HTML page.");
+  if (!/text\/html|application\/xhtml\+xml/i.test(type)) throw new Error("Website did not return an HTML page.");
   const html = (await response.text()).slice(0, 350000);
-  const title = (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] || "").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 240);
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
   const description = html.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)[\"']/i)?.[1] ||
     html.match(/<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+name=[\"']description[\"']/i)?.[1] || "";
   const lower = html.toLowerCase();
@@ -68,9 +68,9 @@ async function inspectPage(url) {
   if (!title) add("title", "Homepage has no detectable page title", "medium", 8);
   if (!description.trim()) add("meta_description", "Homepage has no meta description", "low", 6);
   if (!/<meta[^>]+name=[\"']viewport[\"']/i.test(html)) add("mobile_viewport", "No mobile viewport declaration was detected", "high", 18);
-  if (!/<form\\b/i.test(html)) add("contact_form", "No HTML form was detected on the homepage", "medium", 12);
+  if (!/<form\b/i.test(html)) add("contact_form", "No HTML form was detected on the homepage", "medium", 12);
   if (!/(contact|enquir|quote|book|appointment|call now|get started|request)/i.test(textFromHtml(html))) add("clear_cta", "No clear contact, booking or quote action was detected in homepage text", "high", 20);
-  if (!/(href=[\"']tel:|href=[\"']mailto:|wa\\.me\\/|api\\.whatsapp\\.com)/i.test(html)) add("direct_contact", "No telephone, email or WhatsApp link was detected", "medium", 12);
+  if (!/(href=[\"']tel:|href=[\"']mailto:|wa\.me\/|api\.whatsapp\.com)/i.test(html)) add("direct_contact", "No telephone, email or WhatsApp link was detected", "medium", 12);
   if (!/(book now|booking|appointment|schedule|reserve)/i.test(textFromHtml(html))) add("booking_path", "No booking or appointment language was detected", "low", 8);
   const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
   return {
@@ -83,7 +83,7 @@ async function inspectPage(url) {
 function businessNameFromResult(item, url) {
   const raw = String(item.title || "").split(/[|–—-]/)[0].trim();
   if (raw.length >= 3 && raw.length <= 120) return raw;
-  return url.hostname.replace(/^www\\./, "").split(".")[0].replace(/[-_]/g, " ");
+  return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
 }
 
 function segmentOffer(segment, findings) {
@@ -130,7 +130,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       let accepted = 0;
       for (const result of payload.results || []) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || parsed.pathname !== "/" && /\\/(directory|category|search|blog|article|listing|jobs?)\\b/i.test(parsed.pathname)) continue;
+        if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
