@@ -164,14 +164,14 @@ function extractSearchResults(html, source) {
   const text=String(html||"");
   const found=[];
   if(source==="ddg"){
-    for(const m of text.matchAll(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)){
+    for(const m of text.matchAll(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
       let href=decodeSearchHtml(m[1]);try{const u=new URL(href);const redirect=u.searchParams.get("uddg");if(redirect)href=decodeURIComponent(redirect);}catch{}
       found.push({url:href,title:decodeSearchHtml(m[2].replace(/<[^>]*>/g," ")),content:""});
     }
   } else {
-    for(const m of text.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)){
-      const block=m[1],link=(block.match(/<link>([\\s\\S]*?)<\\/link>/i)||[])[1]||"",title=(block.match(/<title>([\\s\\S]*?)<\\/title>/i)||[])[1]||"",desc=(block.match(/<description>([\\s\\S]*?)<\\/description>/i)||[])[1]||"";
-      found.push({url:decodeSearchHtml(link.replace(/<!\\[CDATA\\[|\\]\\]>/g,"").trim()),title:decodeSearchHtml(title.replace(/<!\\[CDATA\\[|\\]\\]>/g,"").replace(/<[^>]*>/g," ")),content:decodeSearchHtml(desc.replace(/<!\\[CDATA\\[|\\]\\]>/g,"").replace(/<[^>]*>/g," "))});
+    for(const m of text.matchAll(/<item>([\s\S]*?)<\/item>/gi)){
+      const block=m[1],link=(block.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||"",title=(block.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||"",desc=(block.match(/<description>([\s\S]*?)<\/description>/i)||[])[1]||"";
+      found.push({url:decodeSearchHtml(link.replace(/<!\[CDATA\[|\]\]>/g,"").trim()),title:decodeSearchHtml(title.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," ")),content:decodeSearchHtml(desc.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," "))});
     }
   }
   return found;
