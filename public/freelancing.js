@@ -723,9 +723,9 @@ async function refreshContactFormSubmissions(){
   list.innerHTML=rows.length?rows.map(row=>{
    const state=labels[row.status]||"Status needs review";
    const action=row.status==="uncertain"?'<button class="small-btn" type="button" data-form-reconcile="'+esc(row.business_id)+'" data-submission-id="'+esc(row.id)+'">Reconcile: confirm not submitted</button>':"";
-   return '<article class="list-card"><div><strong>'+esc(row.business_name||"Business")+'</strong><p class="helper">'+esc(state)+' · '+esc(dateTime(row.created_at))+'</p><p class="helper">Form page: '+esc(row.form_page_url||"Not recorded")+'</p><p class="helper">Destination: '+esc(row.action_url||"Not recorded")+'</p></div><div class="card-actions">'+action+'</div></article>';
-  }).join(""):'<div class="empty">No contact-form plans have been queued.</div>';
- }catch(error){list.innerHTML='<div class="empty">Could not load contact-form activity: '+esc(error.message)+'</div>';}
+   return '<article class="item-card"><div class="item-top"><strong>'+esc(row.business_name||"Business")+'</strong><span class="tag">'+esc(state)+'</span></div><p>Created: '+esc(dateTime(row.created_at))+'</p><p>Form page: '+esc(row.form_page_url||"Not recorded")+'</p><p>Destination: '+esc(row.action_url||"Not recorded")+'</p><div class="item-actions">'+action+'</div></article>';
+  }).join("") :'<div class="item-card"><p>No contact-form plans have been queued.</p></div>';
+ }catch(error){list.innerHTML='<div class="item-card"><p>Could not load contact-form activity: '+esc(error.message)+'</p></div>';}
 }
 $("refresh-contact-form-submissions")?.addEventListener("click",refreshContactFormSubmissions);
 $("contact-form-submissions-list")?.addEventListener("click",async event=>{
