@@ -1512,7 +1512,8 @@ export default {
       const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
-      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0) } }), origin, allowedOrigins);
+      const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed FROM business_channel_events WHERE channel='email'").first();
+      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0) } }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
@@ -1538,6 +1539,60 @@ export default {
     if (businessDraftMatch && request.method === "POST") {
       try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessEmailSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-send$/);
+    if (businessEmailSendMatch && request.method === "POST") {
+      try {
+        const businessId = businessEmailSendMatch[1];
+        const body = await request.json().catch(() => ({}));
+        if (body.approved !== true || body.lawfulBasisConfirmed !== true) return withCors(json({ error: "Review the recipient and message, and confirm you have a lawful basis to contact this business before sending." }, 400), origin, allowedOrigins);
+        if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Gmail sending is not configured in this environment." }, 503), origin, allowedOrigins);
+        const lead = await env.DB.prepare("SELECT id,business_name,public_email,website_url FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+        if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+        const draftId = String(body.draftId || "");
+        const draft = await env.DB.prepare("SELECT * FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='email' LIMIT 1").bind(draftId,businessId).first();
+        if (!draft) return withCors(json({ error: "Business email draft not found." }, 404), origin, allowedOrigins);
+        if (draft.status !== "draft") return withCors(json({ error: "This email draft is no longer sendable." }, 409), origin, allowedOrigins);
+        const to = String(draft.recipient || lead.public_email || "").trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !lead.public_email || to.toLowerCase() !== String(lead.public_email).toLowerCase()) return withCors(json({ error: "No verified public business email is attached to this draft. Do not guess a recipient." }, 400), origin, allowedOrigins);
+        const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+        if (!connection) return withCors(json({ error: "Connect Gmail before sending a BusinessFix proposal." }, 409), origin, allowedOrigins);
+        if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "BusinessFix AI is configured to send from sanjivsinha06@gmail.com. Reconnect that account before sending." }, 409), origin, allowedOrigins);
+        const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes')=date('now','+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM (SELECT sent_at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS sent_at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted')").first();
+        if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 1) return withCors(json({ error: "Gmail safety limit reached: maximum 10 proposal emails per India calendar day and one per hour across the workspace." }, 429), origin, allowedOrigins);
+        const attemptId = crypto.randomUUID();
+        const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'email','send_started',?,'pending',?)").bind(attemptId,businessId,to,JSON.stringify({draftId})).run();
+        if (Number(lock.meta?.changes || 0) !== 1) return withCors(json({ error: "An email was already accepted or is awaiting reconciliation for this business. Duplicate sending is blocked." }, 409), origin, allowedOrigins);
+        const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+        });
+        const tokenData = await tokenResponse.json().catch(() => ({}));
+        if (!tokenResponse.ok || !tokenData.access_token) {
+          await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?").bind(JSON.stringify({stage:"token_refresh",httpStatus:tokenResponse.status}),attemptId).run();
+          return withCors(json({ error: "Google could not refresh the Gmail connection. Reconnect Gmail and try again." }, 502), origin, allowedOrigins);
+        }
+        const gmailResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+          method: "POST", headers: { authorization: "Bearer " + tokenData.access_token, "content-type": "application/json" },
+          body: JSON.stringify({ raw: makeRawEmail(to, String(draft.subject || ""), String(draft.body || "")) })
+        });
+        const gmailData = await gmailResponse.json().catch(() => ({}));
+        if (!gmailResponse.ok || !gmailData.id) {
+          if (gmailResponse.status >= 400 && gmailResponse.status < 500) await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status,error:String(gmailData?.error?.message || "Gmail rejected the message").slice(0,180)}),attemptId).run();
+          else await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status || 0,reason:"Gmail acceptance could not be confirmed; duplicate sending remains blocked"}),attemptId).run();
+          return withCors(json({ error: gmailResponse.status >= 400 && gmailResponse.status < 500 ? String(gmailData?.error?.message || "Gmail rejected the message.").slice(0,220) : "Gmail acceptance could not be confirmed. This send is locked against duplicates and needs reconciliation." }, 502), origin, allowedOrigins);
+        }
+        const sentAt = new Date().toISOString();
+        await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',status='accepted',provider_message_id=?,details_json=? WHERE id=?").bind(gmailData.id,JSON.stringify({draftId}),attemptId).run();
+        await env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=?,sent_at=? WHERE id=?").bind(sentAt,sentAt,draftId).run();
+        await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+        await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_email_sent','business',?,?,?)").bind(businessId,"BusinessFix proposal email accepted by Gmail",JSON.stringify({to,from:connection.email,messageId:gmailData.id,sentAt})).run();
+        return withCors(json({sent:true,to,from:connection.email,messageId:gmailData.id,sentAt}), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Business email send failed.").slice(0,240) }, 502), origin, allowedOrigins);
+      }
     }
 
     const businessWhatsAppDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-draft$/);
