@@ -26,8 +26,15 @@ crons = ["30 4-22/2 * * *", "*/15 * * *", "0 2,14 * * *"]
 [ai]
 binding = "AI"
 
-# Worker Previews use a separate D1 database; never point preview code at production data.
+# Worker Previews use separate settings and a separate D1 database.
 [previews]
+
+[previews.vars]
+ENVIRONMENT = "preview"
+ALLOWED_ORIGIN = "https://feat-business-discovery-plat.digital-product-autopilot.pages.dev"
+
+[previews.ai]
+binding = "AI"
 
 [[previews.d1_databases]]
 binding = "DB"
