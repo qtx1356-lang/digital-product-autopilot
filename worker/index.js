@@ -1,4 +1,5 @@
 import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
+import { prepareContactFormSubmission } from "./contact-form-submit.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1513,7 +1514,8 @@ export default {
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
-      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0) } }), origin, allowedOrigins);
+      const formStats = await env.DB.prepare("SELECT SUM(CASE WHEN status='owner_approved' THEN 1 ELSE 0 END) AS approved, SUM(CASE WHEN status='submitted' THEN 1 ELSE 0 END) AS submitted, SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status='uncertain' THEN 1 ELSE 0 END) AS uncertain FROM contact_form_submissions").first();
+      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0), contactFormsApproved: Number(formStats?.approved || 0), contactFormsSubmitted: Number(formStats?.submitted || 0), contactFormsFailed: Number(formStats?.failed || 0), contactFormsUncertain: Number(formStats?.uncertain || 0) } }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
@@ -1608,6 +1610,48 @@ export default {
       if (!attempt || attempt.event_type !== "send_started" || attempt.status !== "uncertain") return withCors(json({ error: "There is no completed uncertain email attempt to reconcile. Wait for any in-progress send to finish." }, 409), origin, allowedOrigins);
       await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed no message was sent"}),attempt.id).run();
       return withCors(json({businessId,reconciled:true,retryAllowed:true}), origin, allowedOrigins);
+    }
+
+    const businessContactFormQueueMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/contact-form-queue$/);
+    if (businessContactFormQueueMatch && request.method === "POST") {
+      try {
+        const businessId = businessContactFormQueueMatch[1];
+        const body = await request.json().catch(() => ({}));
+        if (body.approved !== true || body.lawfulBasisConfirmed !== true) return withCors(json({ error: "Review the destination and message, then confirm owner approval and a lawful basis." }, 400), origin, allowedOrigins);
+        const lead = await env.DB.prepare("SELECT id,website_url,contact_forms_json FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+        if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+        const forms = JSON.parse(lead.contact_forms_json || "[]");
+        const formIndex = Number(body.formIndex);
+        if (!Number.isInteger(formIndex) || formIndex < 0 || formIndex >= forms.length) return withCors(json({ error: "Contact form was not found. Re-audit the website before preparing a submission." }, 404), origin, allowedOrigins);
+        const form = forms[formIndex];
+        const pageUrl = String(form.pageUrl || "");
+        const plan = prepareContactFormSubmission({ form, pageUrl, values: body.values, approved: true, lawfulBasisConfirmed: true, lawfulBasis: body.lawfulBasis, idempotencyKey: String(body.idempotencyKey || "") });
+        const id = crypto.randomUUID();
+        const insert = await env.DB.prepare("INSERT OR IGNORE INTO contact_form_submissions (id,business_id,form_page_url,action_url,payload_json,status,idempotency_key,lawful_basis,approved_at) VALUES (?,?,?,?,?,'owner_approved',?,?,CURRENT_TIMESTAMP)")
+          .bind(id,businessId,pageUrl,plan.url,JSON.stringify({method:plan.method,contentType:plan.contentType,body:plan.body}),plan.idempotencyKey,plan.lawfulBasis).run();
+        if (Number(insert.meta?.changes || 0) !== 1) return withCors(json({ error: "A submission with this idempotency key or for this business is already queued. Duplicate submissions are blocked." }, 409), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('contact_form_approved','business',?,'Contact form submission approved and queued for safety review',?)")
+          .bind(businessId,JSON.stringify({submissionId:id,pageUrl,actionUrl:plan.url,status:"owner_approved"})).run();
+        return withCors(json({ queued:true, submitted:false, submissionId:id, status:"owner_approved", message:"Saved for owner-approved processing. No external form has been submitted." }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error:String(error?.message || "Could not queue contact form submission.").slice(0,240) }, 400), origin, allowedOrigins);
+      }
+    }
+
+    const businessContactFormReconcileMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/contact-form-reconcile$/);
+    if (businessContactFormReconcileMatch && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (body.confirmedNotSubmitted !== true) return withCors(json({ error: "Confirm that you checked the destination website and the form was not submitted." }, 400), origin, allowedOrigins);
+      const submissionId = String(body.submissionId || "");
+      const result = await env.DB.prepare("UPDATE contact_form_submissions SET status='owner_confirmed_not_submitted',updated_at=CURRENT_TIMESTAMP WHERE id=? AND business_id=? AND status='uncertain' RETURNING id,status")
+        .bind(submissionId,businessContactFormReconcileMatch[1]).first();
+      if (!result) return withCors(json({ error:"No uncertain submission was found to reconcile." },409),origin,allowedOrigins);
+      return withCors(json({ reconciled:true, ...result }),origin,allowedOrigins);
+    }
+
+    if (url.pathname === "/api/contact-form-submissions" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT id,business_id,form_page_url,action_url,status,lawful_basis,created_at,updated_at FROM contact_form_submissions ORDER BY created_at DESC LIMIT 100").all();
+      return withCors(json({ submissions: rows.results || [] }),origin,allowedOrigins);
     }
 
     const businessWhatsAppDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-draft$/);
