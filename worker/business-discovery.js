@@ -156,8 +156,46 @@ function makeProblemSummary(findings) {
   return findings.slice(0, 4).map(f => f.label).join("; ");
 }
 
+
+function decodeSearchHtml(value) {
+  return String(value || "").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ");
+}
+function extractSearchResults(html, source) {
+  const text=String(html||"");
+  const found=[];
+  if(source==="ddg"){
+    for(const m of text.matchAll(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+      let href=decodeSearchHtml(m[1]);try{const u=new URL(href);const redirect=u.searchParams.get("uddg");if(redirect)href=decodeURIComponent(redirect);}catch{}
+      found.push({url:href,title:decodeSearchHtml(m[2].replace(/<[^>]*>/g," ")),content:""});
+    }
+  } else {
+    for(const m of text.matchAll(/<item>([\s\S]*?)<\/item>/gi)){
+      const block=m[1],link=(block.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||"",title=(block.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||"",desc=(block.match(/<description>([\s\S]*?)<\/description>/i)||[])[1]||"";
+      found.push({url:decodeSearchHtml(link.replace(/<!\[CDATA\[|\]\]>/g,"").trim()),title:decodeSearchHtml(title.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," ")),content:decodeSearchHtml(desc.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," "))});
+    }
+  }
+  return found;
+}
+async function searchPublicWebFallback(query) {
+  const headers={"user-agent":"Mozilla/5.0 (compatible; BusinessFixBot/1.0; +https://businessfix-ai-preview.pages.dev)","accept":"text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8"};
+  const attempts=[
+    {source:"ddg",url:"https://html.duckduckgo.com/html/?q="+encodeURIComponent(query)},
+    {source:"bing",url:"https://www.bing.com/search?format=rss&q="+encodeURIComponent(query)}
+  ];
+  const errors=[];
+  for(const attempt of attempts){
+    try{
+      const response=await fetch(attempt.url,{headers,signal:AbortSignal.timeout(12000)});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const results=extractSearchResults(await response.text(),attempt.source).filter(x=>x.url);
+      if(results.length)return {source:attempt.source,results:results.slice(0,12)};
+      errors.push(attempt.source+": no parseable results");
+    }catch(error){errors.push(attempt.source+": "+String(error?.message||error).slice(0,100));}
+  }
+  throw new Error("Free public search temporarily unavailable ("+errors.join("; ")+"). Retry later; no paid search API is configured.");
+}
+
 export async function runBusinessDiscovery(env, input = {}) {
-  if (!env.TAVILY_API_KEY) throw new Error("TAVILY_API_KEY is not configured. Add the existing search API secret in Cloudflare before running business discovery.");
   const market = ["india", "international", "both"].includes(input.market) ? input.market : "both";
   const allowedSegments = ["home_services", "coaching"];
   const segments = Array.isArray(input.segments) ? input.segments.filter(s => allowedSegments.includes(s)) : allowedSegments;
@@ -176,15 +214,9 @@ export async function runBusinessDiscovery(env, input = {}) {
   const diagnostics = [];
   for (const item of queries) {
     try {
-      const response = await fetch("https://api.tavily.com/search", {
-        method: "POST",
-        headers: { "content-type": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-        body: JSON.stringify({ query: item.query, topic: "general", search_depth: "basic", max_results: 8, include_raw_content: false })
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error("Search provider HTTP " + response.status);
+      const search = await searchPublicWebFallback(item.query);
       let accepted = 0;
-      for (const result of payload.results || []) {
+      for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
         if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
         const website = parsed.origin + "/";
@@ -193,7 +225,7 @@ export async function runBusinessDiscovery(env, input = {}) {
         candidates.set(key, { name: businessNameFromResult(result, parsed), website, sourceUrl: result.url, segment: item.segment, market: item.region, snippet: String(result.content || "").slice(0, 1200) });
         accepted++;
       }
-      diagnostics.push({ segment: item.segment, market: item.region, results: (payload.results || []).length, candidates: accepted });
+      diagnostics.push({ segment: item.segment, market: item.region, provider: search.source, results: search.results.length, candidates: accepted });
     } catch (error) {
       diagnostics.push({ segment: item.segment, market: item.region, error: String(error?.message || error).slice(0, 160) });
     }
