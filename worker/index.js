@@ -1,5 +1,6 @@
 import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
 import { prepareContactFormSubmission } from "./contact-form-submit.js";
+import { validateBusinessProjectConversion } from "./business-project-conversion.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1510,7 +1511,7 @@ export default {
     }
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,contact_forms_json,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,contact_forms_json,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT id FROM projects WHERE source_business_lead_id=business_leads.id LIMIT 1) AS converted_project_id,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
@@ -1671,6 +1672,42 @@ export default {
     if (businessWhatsAppSendMatch && request.method === "POST") {
       try { return withCors(json(await sendBusinessWhatsAppTemplate(env, businessWhatsAppSendMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessConvertMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/convert-to-project$/);
+    if (businessConvertMatch && request.method === "POST") {
+      const businessId = businessConvertMatch[1];
+      try {
+        const body = await request.json().catch(() => ({}));
+        const input = validateBusinessProjectConversion(body);
+        const lead = await env.DB.prepare("SELECT id,business_name,website_url,public_email,status,problem_summary,recommended_offer FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+        if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+        if (!["interested","won"].includes(String(lead.status || ""))) return withCors(json({ error: "A project can be created only after the business is marked interested and the client has agreed to the scope and price." }, 409), origin, allowedOrigins);
+        const existing = await env.DB.prepare("SELECT id,name,status FROM projects WHERE source_business_lead_id=? LIMIT 1").bind(businessId).first();
+        if (existing) return withCors(json({ created:false, duplicate:true, projectId:existing.id, projectName:existing.name, status:existing.status }), origin, allowedOrigins);
+        await ensureProjectExecutionTables(env);
+        const projectId = crypto.randomUUID();
+        const paymentId = crypto.randomUUID();
+        const tasks = buildProjectTaskPlan({ name:input.name, scope:input.scope });
+        const statements = [
+          env.DB.prepare("INSERT INTO projects (id,name,client_name,agreed_amount,due_date,status,scope,source_business_lead_id) VALUES (?,?,?,?,?,'Client approved',?,?)").bind(projectId,input.name,input.clientName,input.amount,input.dueDate,input.scope,businessId),
+          env.DB.prepare("INSERT INTO payments (id,project_id,client_name,amount,due_date,status) VALUES (?,?,?,?,?,'Pending')").bind(paymentId,projectId,input.clientName,input.amount,input.dueDate),
+          env.DB.prepare("INSERT INTO project_workspaces (id,project_id,status) VALUES (?,?,'planning')").bind(crypto.randomUUID(),projectId)
+        ];
+        for (const task of tasks) {
+          statements.push(env.DB.prepare("INSERT INTO project_tasks (id,project_id,title,description,task_type,acceptance_criteria,priority,sort_order) VALUES (?,?,?,?,?,?,?,?)")
+            .bind(crypto.randomUUID(),projectId,task.title,task.description,task.task_type,task.acceptance_criteria,task.priority,task.sort_order));
+        }
+        statements.push(env.DB.prepare("UPDATE business_leads SET status='won',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId));
+        statements.push(env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_project_created','project',?,?,?)")
+          .bind(projectId,"Approved BusinessFix lead converted to a client project",JSON.stringify({businessId,businessName:lead.business_name,paymentId,taskCount:tasks.length,amount:input.amount,currency:"INR"})));
+        await env.DB.batch(statements);
+        return withCors(json({ created:true, projectId, paymentId, taskCount:tasks.length, status:"Client approved", paymentStatus:"Pending", razorpayLinkCreated:false }), origin, allowedOrigins);
+      } catch (error) {
+        const existing = await env.DB.prepare("SELECT id,name,status FROM projects WHERE source_business_lead_id=? LIMIT 1").bind(businessId).first().catch(() => null);
+        if (existing) return withCors(json({ created:false, duplicate:true, projectId:existing.id, projectName:existing.name, status:existing.status }), origin, allowedOrigins);
+        return withCors(json({ error:String(error?.message || "Could not convert this lead into a project.").slice(0,260) }, 400), origin, allowedOrigins);
+      }
     }
 
     const businessStatusMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/status$/);
