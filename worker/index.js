@@ -1,6 +1,7 @@
 import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
 import { prepareContactFormSubmission } from "./contact-form-submit.js";
-import { validateBusinessProjectConversion } from "./business-project-conversion.js";\nimport { checkBusinessGmailReplies } from "./business-gmail-replies.js";
+import { validateBusinessProjectConversion } from "./business-project-conversion.js";
+import { checkBusinessGmailReplies } from "./business-gmail-replies.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
