@@ -218,7 +218,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       let accepted = 0;
       for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || parsed.pathname !== "/" && /\\/(directory|category|search|blog|article|listing|jobs?)\\b/i.test(parsed.pathname)) continue;
+        if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
