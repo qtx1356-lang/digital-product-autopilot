@@ -706,7 +706,7 @@ async function refreshBusinessLeads(){
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
    let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} let contactForms=[];try{contactForms=JSON.parse(row.contact_forms_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
-   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(contactForms.length?" · "+contactForms.length+" contact form(s) detected":"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
@@ -738,6 +738,42 @@ $("business-leads-list")?.addEventListener("click",async event=>{
     if(!confirm("Open Gmail Sent and verify that this BusinessFix message was NOT sent. Only confirm if you have checked. Release the duplicate-send lock?"))return;
     await api("/api/businesses/"+encodeURIComponent(id)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});
     toast("Email attempt reconciled. You can prepare a fresh draft and retry.");await refreshBusinessLeads();
+   }else if(actionName==="business-form-queue"){
+    const data=await api("/api/businesses");
+    const lead=(data.businesses||[]).find(x=>x.id===id);
+    if(!lead)throw new Error("Business lead not found. Refresh the list.");
+    let forms=[];try{forms=JSON.parse(lead.contact_forms_json||"[]")}catch{}
+    const formIndex=forms.findIndex(f=>f.readyForOwnerReview&&f.method==="post");
+    if(formIndex<0)throw new Error("No safe same-origin POST contact form is ready. CAPTCHA, unsupported or blocked forms must be handled manually.");
+    const form=forms[formIndex];
+    const supported=new Set(["text","email","tel","textarea"]);
+    if(!Array.isArray(form.fields)||!form.fields.length||form.fields.some(f=>!supported.has(f.type)))throw new Error("This form contains unsupported fields and must be completed manually.");
+    const suggestedMessage="Hello, I reviewed your public website and noticed some possible improvements: "+String(lead.problem_summary||"website visibility and enquiry flow").slice(0,500)+". I can share a short, practical improvement plan covering SEO foundations and AEO (Answer Engine Optimization), which helps make business information clearer for AI answer engines alongside SEO. Would you be open to reviewing a brief proposal? Best regards, Sanjiv Sinha";
+    const fieldMarkup=form.fields.map((field,i)=>{
+      const name=String(field.name||"");
+      const hint=String(field.labelHint||name);
+      let value="";
+      if(/^(name|your[-_ ]?name|full[-_ ]?name)$/i.test(name))value="Sanjiv Sinha";
+      else if(/^(email|your[-_ ]?email|email[-_ ]?address)$/i.test(name))value="sanjivsinha06@gmail.com";
+      else if(/message|enquiry|inquiry|comment|details/i.test(name))value=suggestedMessage;
+      const idAttr="contact-form-field-"+i;
+      const control=field.type==="textarea"?`<textarea id="${idAttr}" data-field-name="${esc(name)}" ${field.required?"required":""} rows="4">${esc(value)}</textarea>`:`<input id="${idAttr}" data-field-name="${esc(name)}" type="${field.type}" value="${esc(value)}" ${field.required?"required":""}>`;
+      return `<label>${esc(hint)}${control}</label>`;
+    }).join("");
+    $("modal-body").innerHTML='<div class="eyebrow">CONTACT FORM · OWNER REVIEW</div><h2>Review proposal before queueing</h2><p class="helper">Business: '+esc(lead.business_name)+' · Form page: <a href="'+esc(form.pageUrl)+'" target="_blank" rel="noopener noreferrer">open form page</a></p><p class="helper">Destination: '+esc(form.actionUrl)+' · Method: POST. This step saves an approved submission plan only; it does not submit the website form.</p><div class="form-grid">'+fieldMarkup+'</div><label>Lawful basis<select id="contact-form-lawful-basis"><option value="legitimate_interest">Legitimate interests (confirm your assessment)</option><option value="consent">Consent</option><option value="existing_relationship">Existing relationship</option><option value="other">Other documented lawful basis</option></select></label><label class="checkbox-row"><input type="checkbox" id="contact-form-lawful-confirm"> I have reviewed the applicable rules and confirm a lawful basis to contact this business.</label><label class="checkbox-row"><input type="checkbox" id="contact-form-owner-approve"> I reviewed the destination and every field and approve queueing this proposal.</label><p class="helper" id="contact-form-queue-status">CAPTCHA and unsupported fields are blocked. No automatic CAPTCHA solving or bypass is used.</p><div class="form-actions"><button class="primary-btn" id="queue-contact-form">Approve and queue (not send)</button><button class="secondary-btn" id="close-contact-form">Close</button></div>';
+    $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+    $("close-contact-form").onclick=closeModal;
+    $("queue-contact-form").onclick=async()=>{
+      const status=$("contact-form-queue-status"),queueButton=$("queue-contact-form");
+      if(!$("contact-form-owner-approve").checked||!$("contact-form-lawful-confirm").checked){status.textContent="Both owner approval and lawful-basis confirmation are required.";return;}
+      const values={};$("modal-body").querySelectorAll("[data-field-name]").forEach(el=>{values[el.dataset.fieldName]=el.value;});
+      queueButton.disabled=true;queueButton.textContent="Saving approved plan…";
+      try{
+        const queued=await api("/api/businesses/"+encodeURIComponent(id)+"/contact-form-queue",{method:"POST",body:JSON.stringify({formIndex,values,approved:true,lawfulBasisConfirmed:true,lawfulBasis:$("contact-form-lawful-basis").value,idempotencyKey:crypto.randomUUID()})});
+        status.textContent="Queued successfully. No website form was submitted. Reference: "+queued.submissionId;
+        queueButton.textContent="Queued (not sent)";toast("Approved contact-form plan saved. Nothing was submitted.");await refreshBusinessLeads();await refreshActivity();
+      }catch(error){status.textContent=error.message;queueButton.disabled=false;queueButton.textContent="Approve and queue (not send)";toast(error.message);}
+    };
    }else if(actionName==="business-audit"){
    const result=await api("/api/businesses/"+encodeURIComponent(id)+"/audit",{method:"POST",body:"{}"});
    toast("Website re-audited. Score: "+result.score);await refreshBusinessLeads();
