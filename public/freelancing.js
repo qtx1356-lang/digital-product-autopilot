@@ -709,9 +709,36 @@ async function refreshBusinessLeads(){
    const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(contactForms.length?" · "+contactForms.length+" contact form(s) detected":"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
+  await refreshContactFormSubmissions();
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
  }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
 }
+async function refreshContactFormSubmissions(){
+ if(!cloudMode)return;
+ const list=$("contact-form-submissions-list");if(!list)return;
+ try{
+  const data=await api("/api/contact-form-submissions");
+  const rows=Array.isArray(data.submissions)?data.submissions:[];
+  const labels={owner_approved:"Queued · not sent",submitting:"Processing",submitted:"Confirmed submitted",rejected:"Rejected",uncertain:"Needs review · outcome uncertain",owner_confirmed_not_submitted:"Owner confirmed not submitted"};
+  list.innerHTML=rows.length?rows.map(row=>{
+   const state=labels[row.status]||"Status needs review";
+   const action=row.status==="uncertain"?'<button class="small-btn" type="button" data-form-reconcile="'+esc(row.business_id)+'" data-submission-id="'+esc(row.id)+'">Reconcile: confirm not submitted</button>':"";
+   return '<article class="item-card"><div class="item-top"><strong>'+esc(row.business_name||"Business")+'</strong><span class="tag">'+esc(state)+'</span></div><p>Created: '+esc(dateTime(row.created_at))+'</p><p>Form page: '+esc(row.form_page_url||"Not recorded")+'</p><p>Destination: '+esc(row.action_url||"Not recorded")+'</p><div class="item-actions">'+action+'</div></article>';
+  }).join("") :'<div class="item-card"><p>No contact-form plans have been queued.</p></div>';
+ }catch(error){list.innerHTML='<div class="item-card"><p>Could not load contact-form activity: '+esc(error.message)+'</p></div>';}
+}
+$("refresh-contact-form-submissions")?.addEventListener("click",refreshContactFormSubmissions);
+$("contact-form-submissions-list")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-form-reconcile]");if(!button)return;
+ const businessId=button.dataset.formReconcile,submissionId=button.dataset.submissionId;
+ if(!confirm("Only continue after checking the business website and confirming this form was NOT submitted. This releases its duplicate-protection lock. Continue?"))return;
+ button.disabled=true;
+ try{
+  await api("/api/businesses/"+encodeURIComponent(businessId)+"/contact-form-reconcile",{method:"POST",body:JSON.stringify({submissionId,confirmedNotSubmitted:true})});
+  toast("Contact-form attempt marked not submitted after your confirmation.");
+  await refreshContactFormSubmissions();await refreshBusinessLeads();
+ }catch(error){toast(error.message);button.disabled=false;}
+});
 async function runBusinessDiscovery(){
  if(!cloudMode){toast("Sign in to the secure cloud workspace before running discovery.");return;}
  const button=$("run-business-discovery"),status=$("business-discovery-status");

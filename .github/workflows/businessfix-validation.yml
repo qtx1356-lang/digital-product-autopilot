@@ -2,9 +2,9 @@ name: BusinessFix AI validation
 
 on:
   pull_request:
-    branches: [main, feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard]
+    branches: [main, feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification, feat/contact-form-queue-dashboard]
   push:
-    branches: [feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification]
+    branches: [feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification, feat/contact-form-queue-dashboard]
 
 permissions:
   contents: read
