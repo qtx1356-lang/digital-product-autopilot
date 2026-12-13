@@ -2,9 +2,9 @@ name: BusinessFix AI validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/business-discovery-platform]
   push:
-    branches: [feat/business-discovery-platform]
+    branches: [feat/business-discovery-platform, feat/business-contact-form-outreach]
 
 permissions:
   contents: read
@@ -23,8 +23,9 @@ jobs:
         run: |
           node --check worker/index.js
           node --check worker/business-discovery.js
+          node --check worker/contact-forms.js
           node --check public/freelancing.js
       - name: Run WhatsApp consent and send-guard regression tests
-        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
+        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/contact-forms.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
