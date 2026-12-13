@@ -1,6 +1,6 @@
 const KEY="freelancepilot.workspace.v1";
 const TOKEN_KEY="freelancepilot.session";
-const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:"https://freelancepilot-api.qtx1356.workers.dev";
+const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:(location.hostname.startsWith("feat-business-discovery-plat.")?"https://feat-business-discovery-platform-freelancepilot-api.qtx1356.workers.dev":"https://freelancepilot-api.qtx1356.workers.dev");
 let sessionToken=null, cloudMode=false, projectStatusFilter="";
 const $=id=>document.getElementById(id);
 const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
