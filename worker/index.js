@@ -1385,7 +1385,7 @@ function cleanRecord(input, fields) {
 export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === "*/15 * * * *") ctx.waitUntil(processScheduledProposalEmails(env));
-    else if (controller.cron === "0 5,17 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching"] }).catch(async error => {
+    else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching"] }).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
     else ctx.waitUntil(runScheduledAutopilot(env));
