@@ -103,14 +103,13 @@ function extractContactDetails(content, sourceUrl) {
     ? "Share portfolio or samples in the original post comments"
     : privateMessageRequest
       ? "Client says they will contact shortlisted applicants by private message"
-      : applicationUrl ? "Application link found on source page" : emails[0] ? "Email address found on source page" : "";
+      : invitedEmail ? "Email explicitly invited for this project" : applicationUrl ? "Application link found on source page" : "";
   const locationRestriction = /\b(\w[\w -]{0,30} only|only applicants? from|must be based in|residents? of|citizens? of)\b/i.test(text)
     ? "Possible location eligibility restriction — verify with client before applying"
     : /\b(preferably based in|preferred location|ideally based in)\b/i.test(text)
       ? "Client states a preferred location — confirm whether international applicants are accepted"
       : "";
-  const invitedEmail = emails.find(candidate => emailApplicationsInvited(text, candidate));
-  return { email: invitedEmail || emails[0] || "", applicationUrl, contactMethod, locationRestriction };
+  return { email: invitedEmail || "", applicationUrl, contactMethod, locationRestriction };
 }
 
 async function findPublicContactEmail(env, title, sourceUrl) {
