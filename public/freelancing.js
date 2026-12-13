@@ -700,7 +700,7 @@ async function refreshBusinessLeads(){
   const put=(id,value)=>{const el=$(id);if(el)el.textContent=String(value||0)};
   put("count-business-leads",rows.length);
   put("business-stat-discovered",s.discovered);put("business-stat-qualified",s.qualified);put("business-stat-drafts",s.outreachDrafts);put("business-stat-interested",s.interested);put("business-stat-aeo",s.aeoNeedsWork);
-  put("overview-business-discovered",s.discovered);put("overview-business-qualified",s.qualified);put("overview-business-drafts",s.outreachDrafts);put("overview-business-interested",s.interested);
+  put("overview-business-discovered",s.discovered);put("overview-business-qualified",s.qualified);put("overview-business-drafts",s.outreachDrafts);put("overview-business-interested",s.interested);put("overview-business-aeo",s.aeoNeedsWork);
   const list=$("business-leads-list");if(!list)return;
   list.innerHTML=rows.length?rows.map(row=>{
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
