@@ -73,7 +73,13 @@ After 30–50 manually reviewed prospects, compare home services versus coaching
 5. Reply tracking, recurring-care renewals and reliable Overview reporting.
 6. SaaS accounts, subscriptions, usage limits and self-serve onboarding after service validation.
 
-## WhatsApp integration prerequisites\n\nConfigure the following as Cloudflare Worker secrets/vars after completing Meta Business setup: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, and optionally `WHATSAPP_TEMPLATE_LANGUAGE` / `WHATSAPP_GRAPH_API_VERSION`. The approved template must contain four positional body variables: business name, website URL, short AEO finding summary, and recommended offer. The current send route is deliberately blocked unless the lead has an explicit opt-in record with evidence source. Confirm template approval and test with an opted-in test number before using any real prospect.\n\n## Current integration prerequisites
+## WhatsApp integration prerequisites\n\nConfigure the following as Cloudflare Worker secrets/vars after completing Meta Business setup: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, and optionally `WHATSAPP_TEMPLATE_LANGUAGE` / `WHATSAPP_GRAPH_API_VERSION`. The approved template must contain four positional body variables: business name, website URL, short AEO finding summary, and recommended offer. The current send route is deliberately blocked unless the lead has an explicit opt-in record with evidence source. Confirm template approval and test with an opted-in test number before using any real prospect.
+
+Suggested English marketing template body for Meta review (the template must be approved before use):
+
+`Hi {{1}}, we reviewed the public website {{2}} and identified a few opportunities to improve how customers and AI-powered answer experiences understand your services: {{3}}. We can prepare a focused plan for {{4}}. Would you like us to share it? Reply STOP if you do not want further messages.`
+
+Do not assume Meta will approve this exact wording or category; submit it in WhatsApp Manager and use the actual approved template name/language.\n\n## Current integration prerequisites
 
 - Existing Cloudflare Worker and D1 binding are reused.
 - Public discovery uses the existing `TAVILY_API_KEY` Worker secret.
