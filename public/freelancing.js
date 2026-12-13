@@ -704,10 +704,10 @@ async function refreshBusinessLeads(){
   const list=$("business-leads-list");if(!list)return;
   list.innerHTML=rows.length?rows.map(row=>{
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
-   const facts=findings.slice(0,4).map(f=>f.label).join(" · ")||"No confirmed homepage issue; manual review needed.";
+   let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
    const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+action("WhatsApp draft","business-whatsapp-draft",row.id)+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
-   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+" · SEO "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":""),actions,row.status||"Discovered");
+   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
  }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
