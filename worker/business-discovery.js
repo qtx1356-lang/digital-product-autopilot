@@ -325,8 +325,11 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
       const details = {httpStatus:response.status,error:payload.error?.message || "WhatsApp API rejected the request"};
-      await failAttempt(details);
-      throw new Error("WhatsApp API send failed: " + String(details.error || "Check template approval, token, phone number ID and recipient format").slice(0,180));
+      // A 5xx may occur after provider-side acceptance; retain the lock in that case.
+      if (response.status < 500) await failAttempt(details);
+      throw new Error(response.status >= 500
+        ? "WhatsApp provider returned a server error. Delivery status is uncertain; check Meta message history before retrying."
+        : "WhatsApp API send failed: " + String(details.error || "Check template approval, token, phone number ID and recipient format").slice(0,180));
     }
     const messageId = payload.messages?.[0]?.id || null;
     await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
