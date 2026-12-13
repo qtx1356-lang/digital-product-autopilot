@@ -1540,19 +1540,19 @@ export default {
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
     }
 
-    const businessWhatsAppDraftMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-draft$/);
+    const businessWhatsAppDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-draft$/);
     if (businessWhatsAppDraftMatch && request.method === "POST") {
       try { return withCors(json(await createBusinessWhatsAppDraft(env, businessWhatsAppDraftMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare WhatsApp draft.").slice(0,240) }, 400), origin, allowedOrigins); }
     }
 
-    const businessWhatsAppConsentMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-consent$/);
+    const businessWhatsAppConsentMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-consent$/);
     if (businessWhatsAppConsentMatch && request.method === "PATCH") {
       try { return withCors(json(await setBusinessWhatsAppConsent(env, businessWhatsAppConsentMatch[1], await request.json().catch(() => ({})))), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not record WhatsApp consent.").slice(0,240) }, 400), origin, allowedOrigins); }
     }
 
-    const businessWhatsAppSendMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-send$/);
+    const businessWhatsAppSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-send$/);
     if (businessWhatsAppSendMatch && request.method === "POST") {
       try { return withCors(json(await sendBusinessWhatsAppTemplate(env, businessWhatsAppSendMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
