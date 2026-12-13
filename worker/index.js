@@ -1,3 +1,4 @@
+import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft } from "./business-discovery.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1497,6 +1498,54 @@ export default {
     if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
 
 
+
+    const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    if (url.pathname.startsWith("/api/business") && !ownerOk) {
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/businesses" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,audit_score,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, updated_at DESC LIMIT 200").all();
+      const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won FROM business_leads").first();
+      const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
+      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), outreachDrafts: Number(drafts?.count || 0) } }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        const result = await runBusinessDiscovery(env, {
+          market: body.market || "both",
+          segments: Array.isArray(body.segments) ? body.segments : ["home_services", "coaching"]
+        });
+        return withCors(json(result), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Business discovery failed.").slice(0, 260) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const businessAuditMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/audit$/);
+    if (businessAuditMatch && request.method === "POST") {
+      try { return withCors(json(await auditBusinessWebsite(env, businessAuditMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Website audit failed.").slice(0, 240) }, 502), origin, allowedOrigins); }
+    }
+
+    const businessDraftMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/outreach-draft$/);
+    if (businessDraftMatch && request.method === "POST") {
+      try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessStatusMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/status$/);
+    if (businessStatusMatch && request.method === "PATCH") {
+      const body = await request.json().catch(() => ({}));
+      const status = String(body.status || "");
+      if (!["discovered","qualified","outreach_draft","contacted","interested","won","not_a_fit"].includes(status)) return withCors(json({ error: "Invalid business lead status." }, 400), origin, allowedOrigins);
+      const row = await env.DB.prepare("UPDATE business_leads SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING id,status").bind(status,businessStatusMatch[1]).first();
+      if (!row) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+      return withCors(json(row), origin, allowedOrigins);
+    }
 
     if (url.pathname === "/api/activity" && request.method === "GET") {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
