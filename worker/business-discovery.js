@@ -1,5 +1,5 @@
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
-const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$)/i;
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$)/i;
 
 function safePublicUrl(value) {
   try {
