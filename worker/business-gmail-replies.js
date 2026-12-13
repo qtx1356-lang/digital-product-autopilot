@@ -1,14 +1,14 @@
 const header = (message, name) => (message.payload?.headers || []).find(item => String(item.name || "").toLowerCase() === name)?.value || "";
 const emailFrom = value => {
-  const match = String(value || "").match(/<([^>]+)>/) || String(value || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i);
+  const match = String(value || "").match(/<([^>]+)>/) || String(value || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
   return String(match?.[1] || match?.[0] || "").trim().toLowerCase();
 };
 const classify = (subject, snippet) => {
   const text = (String(subject || "") + " " + String(snippet || "")).toLowerCase();
-  if (/\\b(unsubscribe|out of office|automatic reply|auto-reply|do not reply)\\b/.test(text)) return "automated";
-  if (/\\b(not interested|no thanks|do not contact|remove me)\\b/.test(text)) return "negative";
-  if (/\\b(accept|accepted|let us proceed|start the project|you are hired|would like to hire|go ahead|proceed with your proposal)\\b/.test(text)) return "positive";
-  if (/\\b(price|how much|timeline|deadline|portfolio|sample|deliverables|can you|could you|please share)\\b/.test(text)) return "question";
+  if (/\b(unsubscribe|out of office|automatic reply|auto-reply|do not reply)\b/.test(text)) return "automated";
+  if (/\b(not interested|no thanks|do not contact|remove me)\b/.test(text)) return "negative";
+  if (/\b(accept|accepted|let us proceed|start the project|you are hired|would like to hire|go ahead|proceed with your proposal)\b/.test(text)) return "positive";
+  if (/\b(price|how much|timeline|deadline|portfolio|sample|deliverables|can you|could you|please share)\b/.test(text)) return "question";
   return "needs_review";
 };
 
