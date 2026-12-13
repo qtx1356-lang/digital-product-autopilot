@@ -114,7 +114,7 @@ export async function runBusinessDiscovery(env, input = {}) {
     const service = segment === "home_services" ? "plumbing HVAC electrical cleaning roofing home repair service companies" : "coaching centres tutoring institutes training academies";
     queries.push({ region: region.market, segment, query: region.market === "india"
       ? service + " business website contact quote enquiry booking India"
-      : service + " small business website contact quote booking outside India" });
+      : service + " small business website contact quote booking in the United States United Kingdom Canada Australia New Zealand and UAE" });
   }
   const candidates = new Map();
   const diagnostics = [];
