@@ -5,8 +5,8 @@ const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
   clients: { table: "clients", fields: ["name","email","website","notes"] },
-  projects: { table: "projects", fields: ["name","client_name","agreed_amount","due_date","status","scope","deliverable_url","progress_notes"] },
-  payments: { table: "payments", fields: ["project_id","client_name","amount","due_date","status","razorpay_payment_link_id","invoice_number","invoice_url","payment_link_url"] }
+  projects: { table: "projects", fields: ["name","client_name","client_email","agreed_amount","due_date","status","scope","deliverable_url","progress_notes"] },
+  payments: { table: "payments", fields: ["project_id","client_name","client_email","amount","due_date","status","razorpay_payment_link_id","invoice_number","invoice_url","payment_link_url"] }
 };
 
 const SESSION_TTL_SECONDS = 30 * 60;
@@ -1690,8 +1690,8 @@ export default {
         const paymentId = crypto.randomUUID();
         const tasks = buildProjectTaskPlan({ name:input.name, scope:input.scope });
         const statements = [
-          env.DB.prepare("INSERT INTO projects (id,name,client_name,agreed_amount,due_date,status,scope,source_business_lead_id) VALUES (?,?,?,?,?,'Client approved',?,?)").bind(projectId,input.name,input.clientName,input.amount,input.dueDate,input.scope,businessId),
-          env.DB.prepare("INSERT INTO payments (id,project_id,client_name,amount,due_date,status) VALUES (?,?,?,?,?,'Pending')").bind(paymentId,projectId,input.clientName,input.amount,input.dueDate),
+          env.DB.prepare("INSERT INTO projects (id,name,client_name,client_email,agreed_amount,due_date,status,scope,source_business_lead_id) VALUES (?,?,?,?,?,?,'Client approved',?,?)").bind(projectId,input.name,input.clientName,input.clientEmail,input.amount,input.dueDate,input.scope,businessId),
+          env.DB.prepare("INSERT INTO payments (id,project_id,client_name,client_email,amount,due_date,status) VALUES (?,?,?,?,?,?,'Pending')").bind(paymentId,projectId,input.clientName,input.clientEmail,input.amount,input.dueDate),
           env.DB.prepare("INSERT INTO project_workspaces (id,project_id,status) VALUES (?,?,'planning')").bind(crypto.randomUUID(),projectId)
         ];
         for (const task of tasks) {
