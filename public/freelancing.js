@@ -57,7 +57,8 @@ function getOpportunityApplicationRoute(opp,inferred){
 function inferContactDetails(source, existingMethod="", existingEmail="", existingApplicationUrl=""){
  const text=String(source||"");
  const sourceEmail=text.match(/Contact email \(found on source page\):\s*([^\s]+)/i)?.[1]||"";
- const email=sourceEmail||[...text.matchAll(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi)].map(m=>m[0]).find(v=>!/(example\.com|domain\.com|email\.com|sentry\.io)$/i.test(v))||existingEmail||"";
+ const explicitlyInvited=/Email outreach permitted \(public contact on source page\): yes/i.test(text);
+ const email=explicitlyInvited && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sourceEmail) ? sourceEmail : "";
  const appLine=text.match(/Application link \(found on source page\):\s*(https?:\/\/[^\s]+)/i);
  const candidateApplication=appLine?.[1]||existingApplicationUrl||"";
  const applicationUrl=isUsableApplicationRoute(candidateApplication)?candidateApplication:"";
