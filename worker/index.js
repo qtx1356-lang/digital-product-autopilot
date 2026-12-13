@@ -591,6 +591,18 @@ async function refreshScheduledOpportunityContacts(env, limit = 3) {
   }
   return summary;
 }
+function classifyInboundReply(subject, snippet) {
+  const text = (String(subject || "") + " " + String(snippet || "")).toLowerCase();
+  if (/\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(text)) return "negative";
+  if (/\b(full[- ]time|40 hours?\s*(?:per|\/)\s*week|permanent role|employment opportunity|salary|employee position)\b/.test(text) &&
+      /\b(job|role|position|hours|salary|employment|candidate)\b/.test(text)) return "employment";
+  if (/\b(join(?:ing)? your network|offer my services|my portfolio|hire me|looking for freelance work|seeking freelance work|available for freelance|freelance (?:video )?editor with experience|i am a freelance|i'm a freelance|i work as a freelance|i can provide (?:editing|design|seo|development)|i provide (?:editing|design|seo|development) services)\b/.test(text)) return "service_provider";
+  if (/\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead|we'd like to work with you|we want to proceed with your proposal)\b/.test(text)) return "positive";
+  if (/\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample|deliverables)\b/.test(text)) return "question";
+  if (/\b(unsubscribe|out of office|automatic reply|auto-reply|do not reply)\b/.test(text)) return "automated";
+  return "needs_review";
+}
+
 async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       try {
         await ensureReplyDraftColumns(env);
@@ -653,15 +665,14 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
           const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
           const snippet = String(latest.snippet || "").slice(0, 500);
-          const replyText = (replySubject + " " + snippet).toLowerCase();
-          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
-            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
-            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
-            : "needs_review";
+          const replyClassification = classifyInboundReply(replySubject, snippet);
           await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
           const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
-          if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
+          if (["service_provider", "employment", "automated"].includes(replyClassification)) {
+            await env.DB.prepare("UPDATE proposals SET reply_draft_subject=NULL, reply_draft_body=NULL, reply_draft_message_id=?, reply_draft_created_at=NULL WHERE id=?")
+              .bind(latest.id, proposal.id).run();
+          } else if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
             const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
               .bind(draft.subject, draft.body, latest.id, proposal.id).run();
