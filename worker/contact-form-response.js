@@ -1,5 +1,5 @@
-const SUCCESS = /\\b(thank you|message (?:has been )?sent|successfully submitted|we (?:have )?received your (?:message|enquiry|inquiry)|your (?:message|enquiry|inquiry) (?:has been )?received)\\b/i;
-const FAILURE = /\\b(captcha|recaptcha|hcaptcha|verify you are human|robot check|validation error|invalid (?:email|field|input)|required field|could not send|failed to send|submission failed|please correct)\\b/i;
+const SUCCESS = /\b(thank you|message (?:has been )?sent|successfully submitted|we (?:have )?received your (?:message|enquiry|inquiry)|your (?:message|enquiry|inquiry) (?:has been )?received)\b/i;
+const FAILURE = /\b(captcha|recaptcha|hcaptcha|verify you are human|robot check|validation error|invalid (?:email|field|input)|required field|could not send|failed to send|submission failed|please correct)\b/i;
 
 /**
  * Conservatively classifies an already-received HTTP response.
