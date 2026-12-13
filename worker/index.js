@@ -99,6 +99,7 @@ function extractContactDetails(content, sourceUrl) {
     .find(value => value !== sourceUrl) || "";
   const commentRequest = /\b(portfolio|sample work|work samples|samples)\b.{0,180}\b(comment|comments)\b|\b(comment|comments)\b.{0,180}\b(portfolio|sample work|work samples|samples)\b|\b(drop|post|share|leave)\b.{0,100}\b(in|under|below)\s+(the\s+)?comments?\b/i.test(text);
   const privateMessageRequest = /\b(send|message|dm|pm|contact)\b.{0,100}\b(private message|inbox|pm|dm)\b|\b(private message|inbox)\b.{0,100}\b(send|message|contact)\b/i.test(text);
+  const invitedEmail = emails.find(candidate => emailApplicationsInvited(text, candidate));
   const contactMethod = commentRequest
     ? "Share portfolio or samples in the original post comments"
     : privateMessageRequest
@@ -1842,7 +1843,7 @@ export default {
           await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
           const hasRoute = Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod);
           if (hasRoute) found++;
-          results.push({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: hasRoute });
+          results.push({ id: row.id, description, notes, email: contact.email, possibleEmail: publicContact.email || "", emailSource: contact.email ? row.source_url : "", possibleEmailSource: publicContact.sourceUrl || "", applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) });
         }
         const nextOffset = offset + rows.length;
         return withCors(json({ checked: rows.length, found, total, nextOffset, done: nextOffset >= total, results }), origin, allowedOrigins);
@@ -1889,7 +1890,7 @@ export default {
         const resultNote = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
         const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
         await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
-        return withCors(json({ id: row.id, description, notes, email: recipientEmail, emailSource: publicContact.sourceUrl || (contact.email ? row.source_url : ""), applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
+        return withCors(json({ id: row.id, description, notes, email: contact.email, possibleEmail: publicContact.email || "", emailSource: contact.email ? row.source_url : "", possibleEmailSource: publicContact.sourceUrl || "", applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, eligibilityNote: contact.locationRestriction, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Contact review failed.").slice(0, 220) }, 502), origin, allowedOrigins);
       }
