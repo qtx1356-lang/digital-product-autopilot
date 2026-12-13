@@ -33,6 +33,7 @@ function fieldMetadata(tag, source) {
   const a = attrs(source);
   const tagName = tag.toLowerCase();
   const type = tagName === "textarea" ? "textarea" : tagName === "select" ? "select" : (a.type || "text").toLowerCase();
+  if (tagName === "input" && type === "hidden") return null;
   const name = a.name || a.id || "";
   if (!name || a.disabled !== undefined) return null;
   if (UNSAFE_FIELD.test(name) || UNSAFE_FIELD.test(a.autocomplete || "")) return { unsafe: true, name: name.slice(0, 80), type };
