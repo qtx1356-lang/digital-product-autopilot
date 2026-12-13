@@ -1543,6 +1543,7 @@ export default {
 
     const businessEmailSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-send$/);
     if (businessEmailSendMatch && request.method === "POST") {
+      let attemptId = "";
       try {
         const businessId = businessEmailSendMatch[1];
         const body = await request.json().catch(() => ({}));
@@ -1561,7 +1562,7 @@ export default {
         if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "BusinessFix AI is configured to send from sanjivsinha06@gmail.com. Reconnect that account before sending." }, 409), origin, allowedOrigins);
         const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes')=date('now','+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN datetime(sent_at)>=datetime('now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM (SELECT sent_at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS sent_at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted')").first();
         if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 1) return withCors(json({ error: "Gmail safety limit reached: maximum 10 proposal emails per India calendar day and one per hour across the workspace." }, 429), origin, allowedOrigins);
-        const attemptId = crypto.randomUUID();
+        attemptId = crypto.randomUUID();
         const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'email','send_started',?,'pending',?)").bind(attemptId,businessId,to,JSON.stringify({draftId})).run();
         if (Number(lock.meta?.changes || 0) !== 1) return withCors(json({ error: "An email was already accepted or is awaiting reconciliation for this business. Duplicate sending is blocked." }, 409), origin, allowedOrigins);
         const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
@@ -1591,6 +1592,9 @@ export default {
         await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_email_sent','business',?,?,?)").bind(businessId,"BusinessFix proposal email accepted by Gmail",JSON.stringify({to,from:connection.email,messageId:gmailData.id,sentAt})).run();
         return withCors(json({sent:true,to,from:connection.email,messageId:gmailData.id,sentAt}), origin, allowedOrigins);
       } catch (error) {
+        if (attemptId) {
+          try { await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=? AND event_type='send_started'").bind(JSON.stringify({reason:"Send outcome could not be confirmed; check Gmail Sent before retrying"}),attemptId).run(); } catch {}
+        }
         return withCors(json({ error: String(error?.message || "Business email send failed.").slice(0,240) }, 502), origin, allowedOrigins);
       }
     }
@@ -1601,7 +1605,7 @@ export default {
       if (body.confirmedNotSent !== true) return withCors(json({ error: "First check Gmail Sent and confirm that this message was not sent." }, 400), origin, allowedOrigins);
       const businessId = businessEmailReconcileMatch[1];
       const attempt = await env.DB.prepare("SELECT id,event_type,status FROM business_channel_events WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
-      if (!attempt || attempt.event_type !== "send_started") return withCors(json({ error: "There is no uncertain BusinessFix email attempt to reconcile." }, 409), origin, allowedOrigins);
+      if (!attempt || attempt.event_type !== "send_started" || attempt.status !== "uncertain") return withCors(json({ error: "There is no completed uncertain email attempt to reconcile. Wait for any in-progress send to finish." }, 409), origin, allowedOrigins);
       await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed no message was sent"}),attempt.id).run();
       return withCors(json({businessId,reconciled:true,retryAllowed:true}), origin, allowedOrigins);
     }
