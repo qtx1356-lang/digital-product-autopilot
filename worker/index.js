@@ -508,7 +508,7 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\/" + name + ">", "i"));
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
@@ -1499,7 +1499,7 @@ export default {
 
 
 
-    const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+    const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
     if (url.pathname.startsWith("/api/business") && !ownerOk) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
@@ -1525,19 +1525,19 @@ export default {
       }
     }
 
-    const businessAuditMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/audit$/);
+    const businessAuditMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/audit$/);
     if (businessAuditMatch && request.method === "POST") {
       try { return withCors(json(await auditBusinessWebsite(env, businessAuditMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Website audit failed.").slice(0, 240) }, 502), origin, allowedOrigins); }
     }
 
-    const businessDraftMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/outreach-draft$/);
+    const businessDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/outreach-draft$/);
     if (businessDraftMatch && request.method === "POST") {
       try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
     }
 
-    const businessStatusMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/status$/);
+    const businessStatusMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/status$/);
     if (businessStatusMatch && request.method === "PATCH") {
       const body = await request.json().catch(() => ({}));
       const status = String(body.status || "");
