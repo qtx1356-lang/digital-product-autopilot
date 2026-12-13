@@ -2,6 +2,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft
 import { prepareContactFormSubmission } from "./contact-form-submit.js";
 import { validateBusinessProjectConversion } from "./business-project-conversion.js";
 import { checkBusinessGmailReplies } from "./business-gmail-replies.js";
+import { verifyWhatsAppWebhookSignature, processWhatsAppStatusWebhook } from "./whatsapp-webhook.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1405,6 +1406,32 @@ export default {
       return withCors(new Response(null, { status: 204 }), origin, allowedOrigins);
     }
 
+
+    if (url.pathname === "/webhooks/whatsapp" && request.method === "GET") {
+      const mode = url.searchParams.get("hub.mode");
+      const token = url.searchParams.get("hub.verify_token");
+      const challenge = url.searchParams.get("hub.challenge") || "";
+      if (mode !== "subscribe" || !env.WHATSAPP_VERIFY_TOKEN || token !== env.WHATSAPP_VERIFY_TOKEN) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+
+    if (url.pathname === "/webhooks/whatsapp" && request.method === "POST") {
+      if (!env.WHATSAPP_APP_SECRET) return json({ error: "WhatsApp webhook signature secret is not configured." }, 503);
+      const rawBody = await request.text();
+      const signature = request.headers.get("x-hub-signature-256") || "";
+      if (!(await verifyWhatsAppWebhookSignature(rawBody, signature, env.WHATSAPP_APP_SECRET))) {
+        return json({ error: "Invalid WhatsApp webhook signature." }, 401);
+      }
+      try {
+        const payload = JSON.parse(rawBody);
+        const summary = await processWhatsAppStatusWebhook(env, payload);
+        return json({ ok: true, ...summary });
+      } catch {
+        return json({ error: "Invalid WhatsApp webhook payload." }, 400);
+      }
+    }
 
     if (url.pathname === "/oauth/google/callback" && request.method === "GET") {
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return redirectToApp("config_missing");
