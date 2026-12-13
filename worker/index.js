@@ -114,7 +114,7 @@ function extractContactDetails(content, sourceUrl) {
 }
 
 async function reviewNewOpportunityContacts(env, rows) {
-  if (!env.TAVILY_API_KEY || !rows.length) return { checked: 0, invitedEmails: 0, failed: rows.length };
+  if (!env.TAVILY_API_KEY || !rows.length) return { checked: 0, invitedEmails: 0, failed: Math.min(rows.length, 5) };
   const batch = rows.slice(0, 5);
   try {
     const response = await fetch("https://api.tavily.com/extract", {
