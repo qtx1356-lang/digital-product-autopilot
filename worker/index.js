@@ -1922,10 +1922,10 @@ export default {
           contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
         ].filter(Boolean).join("\n");
         let description = String(row.description || "");
-        if (contactBlock) {
-          description = description.replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
-          description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
-        }
+        description = description.replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "")
+          .replace(/\n\nPossible client email \(found in public search; verify recipient\):[^\n]*(?:\n[^\n]*)*/g, "")
+          .replace(/\nEmail outreach permitted \(public contact on source page\): yes/g, "");
+        if (contactBlock) description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
         const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
         const resultNote = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
         const notes = [oldNotes, resultNote].filter(Boolean).join("\n").slice(0, 4000);
