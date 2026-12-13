@@ -47,8 +47,8 @@ function auditAeo(html, visibleText) {
   const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
   const jsonLd = [...String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
   const schemas = jsonLd.map(x => x[1]).join(" ").toLowerCase();
-  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business or organization entity structured data was detected", "medium", 14);
-  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No FAQ section or question-and-answer content was detected", "medium", 14);
+  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
+  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
   if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
   if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
   if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
