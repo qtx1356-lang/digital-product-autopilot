@@ -110,11 +110,11 @@ async function inspectPage(url) {
   if (!/(href=[\"']tel:|href=[\"']mailto:|wa\.me\/|api\.whatsapp\.com)/i.test(html)) add("direct_contact", "No telephone, email or WhatsApp link was detected", "medium", 12);
   if (!/(book now|booking|appointment|schedule|reserve)/i.test(textFromHtml(html))) add("booking_path", "No booking or appointment language was detected", "low", 8);
   if (!/<link[^>]+rel=["']canonical["']/i.test(html)) add("canonical", "No canonical URL declaration was detected on the homepage", "low", 6);
-  if (!/<h1\\b/i.test(html)) add("h1", "No primary H1 heading was detected", "medium", 8);
+  if (!/<h1\b/i.test(html)) add("h1", "No primary H1 heading was detected", "medium", 8);
   if (!/<meta[^>]+property=["']og:title["']/i.test(html)) add("open_graph", "No Open Graph title was detected for social sharing", "low", 4);
   if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html) || /<meta[^>]+content=["'][^"']*noindex[^"']*["'][^>]+name=["']robots["']/i.test(html)) add("noindex", "Homepage declares noindex and may be excluded from search indexing", "high", 20);
-  const images = [...html.matchAll(/<img\\b([^>]*)>/gi)];
-  if (images.length && images.filter(img => /\\balt=["'][^"']+["']/i.test(img[1])).length / images.length < 0.8) add("image_alt", "Some homepage images appear to lack descriptive alternative text", "low", 6);
+  const images = [...html.matchAll(/<img\b([^>]*)>/gi)];
+  if (images.length && images.filter(img => /\balt=["'][^"']+["']/i.test(img[1])).length / images.length < 0.8) add("image_alt", "Some homepage images appear to lack descriptive alternative text", "low", 6);
   const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
   const visibleText = textFromHtml(html);
   const aeo = auditAeo(html, visibleText);
