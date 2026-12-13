@@ -2,6 +2,7 @@ name = "freelancepilot-api"
 main = "worker/index.js"
 compatibility_date = "2026-11-30"
 workers_dev = true
+preview_urls = true
 
 [vars]
 ENVIRONMENT = "production"
