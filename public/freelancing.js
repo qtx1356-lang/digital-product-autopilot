@@ -228,7 +228,7 @@ $("login-form").addEventListener("submit",async e=>{
  }
 });
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
-const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+const titles={overview:"Overview",business-discovery:"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
@@ -689,4 +689,63 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
   if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
  }catch(error){toast(error.message)}finally{b.disabled=false}});
 $("opportunity-search").addEventListener("input",render);$("opportunity-filter").addEventListener("change",render);
+async function refreshBusinessLeads(){
+ if(!cloudMode)return;
+ const status=$("business-discovery-status");
+ try{
+  const data=await api("/api/businesses");
+  const rows=Array.isArray(data.businesses)?data.businesses:[];
+  const s=data.summary||{};
+  const put=(id,value)=>{const el=$(id);if(el)el.textContent=String(value||0)};
+  put("count-business-leads",rows.length);
+  put("business-stat-discovered",s.discovered);put("business-stat-qualified",s.qualified);put("business-stat-drafts",s.outreachDrafts);put("business-stat-interested",s.interested);
+  put("overview-business-discovered",s.discovered);put("overview-business-qualified",s.qualified);put("overview-business-drafts",s.outreachDrafts);put("overview-business-interested",s.interested);
+  const list=$("business-leads-list");if(!list)return;
+  list.innerHTML=rows.length?rows.map(row=>{
+   let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
+   const facts=findings.slice(0,4).map(f=>f.label).join(" · ")||"No confirmed homepage issue; manual review needed.";
+   const score=Number(row.audit_score||0);
+   const actions=action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Audit score "+score,actions,row.status||"Discovered");
+  }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
+  if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
+ }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
+}
+async function runBusinessDiscovery(){
+ if(!cloudMode){toast("Sign in to the secure cloud workspace before running discovery.");return;}
+ const button=$("run-business-discovery"),status=$("business-discovery-status");
+ const market=$("business-market")?.value||"both",segment=$("business-segments")?.value||"both";
+ const segments=segment==="both"?["home_services","coaching"]:[segment];
+ button.disabled=true;button.textContent="Searching and auditing…";
+ if(status)status.textContent="Searching public business websites and checking candidate homepages. This may take a minute.";
+ try{
+  const result=await api("/api/business-discovery/run",{method:"POST",body:JSON.stringify({market,segments})});
+  if(status)status.textContent="Discovery finished: "+result.businessesFound+" candidates found, "+result.websitesAudited+" websites audited, "+result.leadsSaved+" leads saved.";
+  await refreshBusinessLeads();await refreshActivity();
+ }catch(error){if(status)status.textContent="Discovery failed: "+error.message;toast(error.message);}
+ finally{button.disabled=false;button.textContent="Find and audit businesses";}
+}
+$("run-business-discovery")?.addEventListener("click",runBusinessDiscovery);
+$("refresh-business-leads")?.addEventListener("click",refreshBusinessLeads);
+document.querySelector('[data-view="business-discovery"]')?.addEventListener("click",()=>refreshBusinessLeads());
+$("business-leads-list")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-action]");if(!button)return;
+ const id=button.dataset.id,actionName=button.dataset.action;
+ button.disabled=true;
+ try{
+  if(actionName==="business-audit"){
+   const result=await api("/api/businesses/"+encodeURIComponent(id)+"/audit",{method:"POST",body:"{}"});
+   toast("Website re-audited. Score: "+result.score);await refreshBusinessLeads();
+  }else if(actionName==="business-draft"){
+   const draft=await api("/api/businesses/"+encodeURIComponent(id)+"/outreach-draft",{method:"POST",body:"{}"});
+   $("modal-body").innerHTML='<div class="eyebrow">OUTREACH DRAFT · NOT SENT</div><h2>'+esc(draft.subject)+'</h2><p class="helper">Recipient: '+esc(draft.recipient||"No public email found — contact channel needs manual review")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Owner review required.</strong> This message has not been sent. Confirm the findings, recipient, applicable marketing rules and business relevance before sending.</div><div class="form-actions"><button class="secondary-btn" id="copy-business-draft">Copy draft</button><button class="primary-btn" id="close-business-draft">Close</button></div>';
+   $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+   $("close-business-draft").onclick=closeModal;
+   $("copy-business-draft").onclick=()=>navigator.clipboard?.writeText(draft.body).then(()=>toast("Draft copied. Nothing was sent."),()=>toast("Copy unavailable in this browser."));
+   await refreshBusinessLeads();
+  }
+ }catch(error){toast(error.message);}
+ finally{button.disabled=false;}
+});
+
 render();restoreSession();
