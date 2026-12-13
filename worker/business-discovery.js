@@ -34,10 +34,17 @@ function extractEmail(html) {
 }
 
 function extractPhone(html) {
-  const tel = String(html || "").match(/href=["']tel:([^"']+)["']/i)?.[1];
-  const wa = String(html || "").match(/(?:wa\.me\/|api\.whatsapp\.com\/send\?phone=)(\+?[0-9]{8,15})/i)?.[1];
-  const raw = tel || wa || "";
-  const digits = raw.replace(/\D/g, "");
+  const source = String(html || "");
+  // WhatsApp click-to-chat links use an international number without the leading plus.
+  const wa = source.match(/(?:wa\.me\/|api\.whatsapp\.com\/send\?phone=)(\+?[0-9]{8,15})/i)?.[1];
+  if (wa) {
+    const digits = wa.replace(/\D/g, "");
+    return digits.length >= 8 && digits.length <= 15 ? digits : "";
+  }
+  // Do not guess a country code for a local tel: number; that can message the wrong person.
+  const tel = source.match(/href=["']tel:([^"']+)["']/i)?.[1] || "";
+  if (!/^\s*\+/.test(tel)) return "";
+  const digits = tel.replace(/\D/g, "");
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
@@ -265,6 +272,8 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
+  const priorAccepted = await env.DB.prepare("SELECT id FROM business_channel_events WHERE business_id=? AND channel='whatsapp' AND event_type='message_accepted' LIMIT 1").bind(businessId).first();
+  if (priorAccepted) throw new Error("A WhatsApp message was already accepted for this business. Review the event history before any further contact.");
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
   const aeo = JSON.parse(lead.aeo_findings_json || "[]");
   const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
