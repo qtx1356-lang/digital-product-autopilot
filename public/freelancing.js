@@ -706,7 +706,8 @@ async function refreshBusinessLeads(){
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
    let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} let contactForms=[];try{contactForms=JSON.parse(row.contact_forms_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
-   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+((["interested","won"].includes(String(row.status||"").toLowerCase())&&!row.converted_project_id)?action("Start project","business-convert-project",row.id,"primary"):"")+(row.converted_project_id?`<span class="tag">Project created</span>`:"")+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   const leadStatus=String(row.status||"").toLowerCase();
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(!["interested","won","not_a_fit"].includes(leadStatus)?action("Mark interested","business-mark-interested",row.id):"")+((["interested","won"].includes(leadStatus)&&!row.converted_project_id)?action("Start project","business-convert-project",row.id,"primary"):"")+(row.converted_project_id?`<span class="tag">Project created</span>`:"")+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(contactForms.length?" · "+contactForms.length+" contact form(s) detected":"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   await refreshContactFormSubmissions();
@@ -761,7 +762,12 @@ $("business-leads-list")?.addEventListener("click",async event=>{
  const id=button.dataset.id,actionName=button.dataset.action;
  button.disabled=true;
  try{
-  if(actionName==="business-convert-project"){
+  if(actionName==="business-mark-interested"){
+    if(!confirm("Confirm that this business has replied positively or explicitly expressed interest? Do not mark cold prospects as interested."))return;
+    await api("/api/businesses/"+encodeURIComponent(id)+"/status",{method:"PATCH",body:JSON.stringify({status:"interested"})});
+    toast("Lead marked interested. You can create a project only after the client agrees to price, deadline and scope.");
+    await refreshBusinessLeads();
+  }else if(actionName==="business-convert-project"){
     const data=await api("/api/businesses");
     const lead=(data.businesses||[]).find(x=>x.id===id);
     if(!lead)throw new Error("Business lead not found. Refresh the list.");
