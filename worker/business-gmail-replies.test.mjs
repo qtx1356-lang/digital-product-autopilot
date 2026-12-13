@@ -7,9 +7,9 @@ function dbFixture(rows) {
   return {
     prepare(sql) {
       return {
+        async all() { return { results: rows }; },
         bind(...args) {
           return {
-            async all() { return { results: rows }; },
             async run() { const id=args[0]; if(inserted.has(id)) return {meta:{changes:0}}; inserted.add(id); return {meta:{changes:1}}; }
           };
         }
