@@ -1,4 +1,4 @@
-import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft } from "./business-discovery.js";
+import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1509,7 +1509,7 @@ export default {
     }
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,audit_score,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, updated_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), outreachDrafts: Number(drafts?.count || 0) } }), origin, allowedOrigins);
@@ -1538,6 +1538,24 @@ export default {
     if (businessDraftMatch && request.method === "POST") {
       try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppDraftMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-draft$/);
+    if (businessWhatsAppDraftMatch && request.method === "POST") {
+      try { return withCors(json(await createBusinessWhatsAppDraft(env, businessWhatsAppDraftMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare WhatsApp draft.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppConsentMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-consent$/);
+    if (businessWhatsAppConsentMatch && request.method === "PATCH") {
+      try { return withCors(json(await setBusinessWhatsAppConsent(env, businessWhatsAppConsentMatch[1], await request.json().catch(() => ({})))), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not record WhatsApp consent.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppSendMatch = url.pathname.match(/^\\/api\\/businesses\\/([A-Za-z0-9_-]+)\\/whatsapp-send$/);
+    if (businessWhatsAppSendMatch && request.method === "POST") {
+      try { return withCors(json(await sendBusinessWhatsAppTemplate(env, businessWhatsAppSendMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
     }
 
     const businessStatusMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/status$/);
