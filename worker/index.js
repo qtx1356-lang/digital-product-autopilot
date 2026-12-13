@@ -1509,7 +1509,7 @@ export default {
     }
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
@@ -1593,6 +1593,17 @@ export default {
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Business email send failed.").slice(0,240) }, 502), origin, allowedOrigins);
       }
+    }
+
+    const businessEmailReconcileMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-reconcile$/);
+    if (businessEmailReconcileMatch && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      if (body.confirmedNotSent !== true) return withCors(json({ error: "First check Gmail Sent and confirm that this message was not sent." }, 400), origin, allowedOrigins);
+      const businessId = businessEmailReconcileMatch[1];
+      const attempt = await env.DB.prepare("SELECT id,event_type,status FROM business_channel_events WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+      if (!attempt || attempt.event_type !== "send_started") return withCors(json({ error: "There is no uncertain BusinessFix email attempt to reconcile." }, 409), origin, allowedOrigins);
+      await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed no message was sent"}),attempt.id).run();
+      return withCors(json({businessId,reconciled:true,retryAllowed:true}), origin, allowedOrigins);
     }
 
     const businessWhatsAppDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-draft$/);
