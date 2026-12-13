@@ -591,6 +591,18 @@ async function refreshScheduledOpportunityContacts(env, limit = 3) {
   }
   return summary;
 }
+function classifyInboundReply(subject, snippet) {
+  const text = (String(subject || "") + " " + String(snippet || "")).toLowerCase();
+  if (/\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(text)) return "negative";
+  if (/\b(full[- ]time|40 hours?\s*(?:per|\/)\s*week|permanent role|employment opportunity|salary|employee position)\b/.test(text) &&
+      /\b(job|role|position|hours|salary|employment|candidate)\b/.test(text)) return "employment";
+  if (/\b(join(?:ing)? your network|offer my services|my portfolio|hire me|looking for freelance work|seeking freelance work|available for freelance|freelance (?:video )?editor with experience|i am a freelance|i'm a freelance|i work as a freelance|i can provide (?:editing|design|seo|development)|i provide (?:editing|design|seo|development) services)\b/.test(text)) return "service_provider";
+  if (/\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead|we'd like to work with you|we want to proceed with your proposal)\b/.test(text)) return "positive";
+  if (/\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample|deliverables)\b/.test(text)) return "question";
+  if (/\b(unsubscribe|out of office|automatic reply|auto-reply|do not reply)\b/.test(text)) return "automated";
+  return "needs_review";
+}
+
 async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       try {
         await ensureReplyDraftColumns(env);
@@ -606,19 +618,37 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
         const headers = { authorization: "Bearer " + tokenData.access_token };
         const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
         let checked = 0, repliesFound = 0, bouncesFound = 0;
+        let messageFetchFailures = 0, threadFetchFailures = 0, missingThreadIds = 0, sentMessageNotFound = 0;
+        const diagnostics = [];
         const results = [];
         for (const proposal of proposals.results || []) {
           checked++;
           const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
-          if (!sentResponse.ok) continue;
+          if (!sentResponse.ok) {
+            messageFetchFailures++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_message_lookup", httpStatus: sentResponse.status });
+            continue;
+          }
           const sentMessage = await sentResponse.json();
-          if (!sentMessage.threadId) continue;
+          if (!sentMessage.threadId) {
+            missingThreadIds++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "missing_thread_id" });
+            continue;
+          }
           const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
-          if (!threadResponse.ok) continue;
+          if (!threadResponse.ok) {
+            threadFetchFailures++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_thread_lookup", httpStatus: threadResponse.status });
+            continue;
+          }
           const thread = await threadResponse.json();
           const messages = thread.messages || [];
           const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
-          if (sentIndex < 0) continue;
+          if (sentIndex < 0) {
+            sentMessageNotFound++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "sent_message_not_in_thread", threadMessageCount: messages.length });
+            continue;
+          }
           const laterMessages = messages.slice(sentIndex + 1);
           const bounceMessage = laterMessages.find(message => {
             const messageHeaders = message.payload?.headers || [];
@@ -653,15 +683,14 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
           const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
           const snippet = String(latest.snippet || "").slice(0, 500);
-          const replyText = (replySubject + " " + snippet).toLowerCase();
-          const replyClassification = /\b(not interested|no thanks|decline|reject|already hired|position filled|not available)\b/.test(replyText) ? "negative"
-            : /\b(accept|accepted|let us proceed|let's proceed|start the project|you are hired|we would like to hire|go ahead)\b/.test(replyText) ? "positive"
-            : /\b(what is your|could you|can you|please share|send me|how much|when can|timeline|budget|portfolio|sample)\b/.test(replyText) ? "question"
-            : "needs_review";
+          const replyClassification = classifyInboundReply(replySubject, snippet);
           await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
           const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
-          if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
+          if (["service_provider", "employment", "automated"].includes(replyClassification)) {
+            await env.DB.prepare("UPDATE proposals SET reply_draft_subject=NULL, reply_draft_body=NULL, reply_draft_message_id=?, reply_draft_created_at=NULL WHERE id=?")
+              .bind(latest.id, proposal.id).run();
+          } else if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
             const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
               .bind(draft.subject, draft.body, latest.id, proposal.id).run();
@@ -669,7 +698,12 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
         }
-        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
+        return withCors(json({
+          checked, repliesFound, bouncesFound,
+          diagnostics: { messageFetchFailures, threadFetchFailures, missingThreadIds, sentMessageNotFound, samples: diagnostics },
+          replies: results.filter(item => item.type !== "bounce"),
+          bounces: results.filter(item => item.type === "bounce")
+        }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
       }
