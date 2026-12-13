@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification, feat/contact-form-queue-dashboard, feat/business-lead-project-conversion, feat/business-gmail-reply-tracking]
   push:
-    branches: [feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification, feat/contact-form-queue-dashboard, feat/business-lead-project-conversion]
+    branches: [feat/business-discovery-platform, feat/business-contact-form-outreach, feat/contact-form-approved-submission-guard, feat/contact-form-response-classification, feat/contact-form-queue-dashboard, feat/business-lead-project-conversion, feat/business-gmail-reply-tracking]
 
 permissions:
   contents: read
