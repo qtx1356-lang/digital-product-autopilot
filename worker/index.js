@@ -113,6 +113,43 @@ function extractContactDetails(content, sourceUrl) {
   return { email: invitedEmail || "", applicationUrl, contactMethod, locationRestriction };
 }
 
+async function reviewNewOpportunityContacts(env, rows) {
+  if (!env.TAVILY_API_KEY || !rows.length) return { checked: 0, invitedEmails: 0, failed: rows.length };
+  const batch = rows.slice(0, 5);
+  try {
+    const response = await fetch("https://api.tavily.com/extract", {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+      body: JSON.stringify({ urls: batch.map(row => row.source_url), extract_depth: "advanced", format: "markdown" })
+    });
+    if (!response.ok) return { checked: 0, invitedEmails: 0, failed: batch.length };
+    const payload = await response.json();
+    const pageMap = new Map((payload.results || []).filter(item => item.url && item.raw_content).map(item => [item.url, String(item.raw_content)]));
+    let invitedEmails = 0, checked = 0;
+    for (const row of batch) {
+      const pageText = pageMap.get(row.source_url);
+      if (!pageText) continue;
+      checked++;
+      const contact = extractContactDetails(pageText, row.source_url);
+      const block = [
+        contact.email ? "Contact email (found on source page): " + contact.email : "",
+        contact.email ? "Email outreach permitted (public contact on source page): yes" : "",
+        contact.applicationUrl ? "Application link (found on source page): " + contact.applicationUrl : "",
+        contact.contactMethod ? "Contact method (from source page): " + contact.contactMethod : "",
+        contact.locationRestriction ? "Eligibility review: " + contact.locationRestriction : ""
+      ].filter(Boolean).join("\n");
+      const description = (String(row.description || "").slice(0, 10000) + (block ? "\n\n" + block : "")).slice(0, 12000);
+      const notes = (String(row.notes || "") + "\nContact review completed " + new Date().toISOString() +
+        (contact.email ? " — explicit project email invitation verified on original listing." : " — no explicit project email invitation found on original listing.")).slice(0, 4000);
+      await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
+      if (contact.email) invitedEmails++;
+    }
+    return { checked, invitedEmails, failed: batch.length - checked };
+  } catch {
+    return { checked: 0, invitedEmails: 0, failed: batch.length };
+  }
+}
+
 async function findPublicContactEmail(env, title, sourceUrl) {
   if (!env.TAVILY_API_KEY || !title) return { email: "", sourceUrl: "" };
   const query = '"' + String(title).replace(/["\r\n]/g, " ").slice(0, 140) + '" (email OR "contact us" OR "contact email")';
@@ -955,6 +992,7 @@ async function discoverFromPublicJobFeeds(env, skills) {
   }).slice(0, 18);
   let saved = 0, duplicates = 0;
   const rejectedSamples = [];
+  const newlySavedRows = [];
   for (const job of unique) {
     const existing = await env.DB.prepare("SELECT id FROM opportunities WHERE source_url = ? LIMIT 1").bind(job.url).first();
     if (existing) { duplicates++; continue; }
@@ -967,6 +1005,7 @@ async function discoverFromPublicJobFeeds(env, skills) {
       ).bind(job.title, job.company || null, job.url, job.description, notes).first();
       if (inserted) {
         saved++;
+        newlySavedRows.push({ id: inserted.id, title: job.title, source_url: job.url, description: job.description, notes });
         const sourceDiagnostic = diagnostics.find(item => item.source === job.source);
         if (sourceDiagnostic) sourceDiagnostic.saved++;
       }
@@ -974,6 +1013,7 @@ async function discoverFromPublicJobFeeds(env, skills) {
       rejectedSamples.push({ title: job.title, url: job.url, reason: String(error?.message || error).slice(0, 140) });
     }
   }
+  const contactReview = await reviewNewOpportunityContacts(env, newlySavedRows);
   return {
     skillsSearched: skills,
     skillsDeferred: 0,
@@ -987,9 +1027,9 @@ async function discoverFromPublicJobFeeds(env, skills) {
     missingDescription: 0,
     invalidUrl: 0,
     insertErrors: rejectedSamples.length,
-    contactChecked: 0,
-    contactEnriched: 0,
-    contactReviewFailed: 0,
+    contactChecked: contactReview.checked,
+    contactEnriched: contactReview.invitedEmails,
+    contactReviewFailed: contactReview.failed,
     sources: diagnostics,
     rejectedSamples,
     errors: diagnostics.filter(item => !item.ok).map(item => item.source + ": " + (item.error || "feed unavailable"))
