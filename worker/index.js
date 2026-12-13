@@ -1651,7 +1651,7 @@ export default {
 
     if (url.pathname === "/api/contact-form-submissions" && !ownerOk) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     if (url.pathname === "/api/contact-form-submissions" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_id,form_page_url,action_url,status,lawful_basis,created_at,updated_at FROM contact_form_submissions ORDER BY created_at DESC LIMIT 100").all();
+      const rows = await env.DB.prepare("SELECT cfs.id,cfs.business_id,bl.business_name,cfs.form_page_url,cfs.action_url,cfs.status,cfs.lawful_basis,cfs.created_at,cfs.updated_at FROM contact_form_submissions cfs LEFT JOIN business_leads bl ON bl.id=cfs.business_id ORDER BY cfs.created_at DESC LIMIT 100").all();
       return withCors(json({ submissions: rows.results || [] }),origin,allowedOrigins);
     }
 
