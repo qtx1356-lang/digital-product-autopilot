@@ -529,30 +529,50 @@ Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
 }
 async function generateEligibleDrafts(){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
- const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
- const eligible=db.opportunities.filter(o=>{
-  const sourceText=[o.title,o.description,o.notes].filter(Boolean).join("\n");
-  const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
-  const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
-  const applicationRoute=getOpportunityApplicationRoute(o,contact);
-  const hasRoute=!!applicationRoute;
-  const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
-  const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
-    /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText) ||
-    /\b(latin america|latam|south america|central america)\b[\s\S]{0,100}\b(only|must be located|based in)\b/i.test(sourceText) ||
-    /\b(only freelancers located in the U\.S\.|U\.S\. located freelancers only|Philippines only)\b/i.test(sourceText);
-  return !existing.has(o.id) && validEmail && relevant && !excluded;
-}).slice(0,20);
- if(!eligible.length){toast("No new suitable opportunities with a verified public client email were found. No blank-recipient proposals were created.");return;}
- const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Generating…";}
- let created=0,failed=0;
- for(const opportunity of eligible){
-  try{const before=db.proposals.length;await draftProposal(opportunity,{draftOnly:true});if(db.proposals.length>before){created++;existing.add(opportunity.id);}else failed++;}
-  catch(error){failed++;console.warn("Draft generation failed for "+opportunity.id,error);}
- }
- render();
- if(button){button.disabled=false;button.textContent="Generate eligible drafts";}
- toast("Draft generation finished: "+created+" created; "+failed+" skipped or failed. No emails were sent.");
+ const button=$("generate-drafts");if(button){button.disabled=true;button.textContent="Checking project contacts…";}
+ let checked=0,contactErrors=0;
+ try{
+  const existing=new Set(db.proposals.map(p=>p.opportunityId).filter(Boolean));
+  const candidates=db.opportunities.filter(o=>{
+   if(existing.has(o.id)||!o.url)return false;
+   const text=[o.title,o.description,o.notes].filter(Boolean).join("\n");
+   return /\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(text)
+    && !/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||""));
+  }).slice(0,10);
+  for(const opportunity of candidates){
+   try{
+    const result=await api("/api/opportunities/"+encodeURIComponent(opportunity.id)+"/contact-review",{method:"POST",body:"{}"});
+    opportunity.description=result.description||opportunity.description;
+    opportunity.notes=result.notes||opportunity.notes;
+    checked++;
+   }catch(error){contactErrors++;console.warn("Contact review failed for "+opportunity.id,error);}
+   if(button)button.textContent="Checked "+checked+" project contacts…";
+  }
+  save();
+  const eligible=db.opportunities.filter(o=>{
+   const sourceText=[o.title,o.description,o.notes].filter(Boolean).join("\n");
+   const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
+   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
+   const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
+   const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
+    /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText);
+   return !existing.has(o.id)&&validEmail&&relevant&&!excluded;
+  }).slice(0,20);
+  if(!eligible.length){
+   render();
+   toast("Checked "+checked+" listings. No explicit client email invitations were verified, so no proposals were created."+(contactErrors?" "+contactErrors+" contact checks failed.":""));
+   return;
+  }
+  if(button)button.textContent="Generating drafts…";
+  let created=0,failed=0;
+  for(const opportunity of eligible){
+   try{const before=db.proposals.length;await draftProposal(opportunity,{draftOnly:true});if(db.proposals.length>before){created++;existing.add(opportunity.id);}else failed++;}
+   catch(error){failed++;console.warn("Draft generation failed for "+opportunity.id,error);}
+  }
+  render();
+  toast("Checked "+checked+" listings; "+created+" verified proposals created; "+failed+" skipped or failed. No emails were sent.");
+ }catch(error){toast("Draft generation stopped: "+error.message);}
+ finally{if(button){button.disabled=false;button.textContent="Generate eligible drafts";}}
 }
 $("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
 async function openScheduleProposal(p){
