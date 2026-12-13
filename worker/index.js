@@ -1649,6 +1649,7 @@ export default {
       return withCors(json({ reconciled:true, ...result }),origin,allowedOrigins);
     }
 
+    if (url.pathname === "/api/contact-form-submissions" && !ownerOk) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     if (url.pathname === "/api/contact-form-submissions" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT id,business_id,form_page_url,action_url,status,lawful_basis,created_at,updated_at FROM contact_form_submissions ORDER BY created_at DESC LIMIT 100").all();
       return withCors(json({ submissions: rows.results || [] }),origin,allowedOrigins);
