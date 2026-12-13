@@ -1878,10 +1878,10 @@ export default {
           let description = String(row.description || "").replace(/\n\nContact email \(found on source page\):[^\n]*(?:\n[^\n]*)*/g, "");
           if (contactBlock) description = (description.slice(0, 10000) + "\n\n" + contactBlock).slice(0, 12000);
           const oldNotes = String(row.notes || "").replace(/\n?Contact review completed[^\n]*/g, "");
-          const note = "Contact review completed " + new Date().toISOString() + (recipientEmail || contact.applicationUrl || contact.contactMethod ? " — public contact details refreshed." : " — no public email or application link found.");
+          const note = "Contact review completed " + new Date().toISOString() + (contact.email || contact.applicationUrl || contact.contactMethod ? " — verified source-page contact details refreshed." : " — no verified source-page contact route found.");
           const notes = [oldNotes, note].filter(Boolean).join("\n").slice(0, 4000);
           await env.DB.prepare("UPDATE opportunities SET description = ?, notes = ? WHERE id = ?").bind(description, notes, row.id).run();
-          const hasRoute = Boolean(recipientEmail || contact.applicationUrl || contact.contactMethod);
+          const hasRoute = Boolean(contact.email || contact.applicationUrl || contact.contactMethod);
           if (hasRoute) found++;
           results.push({ id: row.id, description, notes, email: contact.email, possibleEmail: publicContact.email || "", emailSource: contact.email ? row.source_url : "", possibleEmailSource: publicContact.sourceUrl || "", applicationUrl: contact.applicationUrl, contactMethod: contact.contactMethod, found: Boolean(contact.email || contact.applicationUrl || contact.contactMethod) });
         }
