@@ -199,36 +199,7 @@ async function loadCloudWorkspace(){
  const gmailResult=new URLSearchParams(location.search).get("gmail");
  if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.":"Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}
 }
-$("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
-$("login-form").addEventListener("submit",async e=>{
- e.preventDefault();
- const button=$("login-submit"),help=$("auth-help");
- button.disabled=true;button.textContent="Signing in…";
- help.dataset.state="working";help.textContent="Checking password…";
- try{
-  const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:$("login-password").value})});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok||!data.token)throw new Error(data.error||"Login service returned HTTP "+response.status+".");
-  sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);
-  help.textContent="Password accepted. Loading your saved workspace…";
-  try{await loadCloudWorkspace();}
-  catch(error){
-   sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);
-   $("auth-gate").classList.remove("hidden");
-   help.dataset.state="error";
-   help.textContent="Password accepted, but workspace data could not load: "+(error?.message||"Unknown error")+". Your records have not been changed. Please retry.";
-   throw error;
-  }
- }catch(error){
-  help.dataset.state="error";
-  if(!help.textContent.startsWith("Password accepted, but workspace data could not load:"))help.textContent="Sign-in failed: "+(error?.message||"Connection error")+". Check your connection and retry.";
-  $("auth-gate").classList.remove("hidden");
-  toast("FreelancePilot could not finish signing in.");
- }finally{
-  button.disabled=false;button.textContent="Sign in securely";
- }
-});
-async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
+// Public preview: no password or login session is required. Data remains local to this browser.
 const titles={overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
@@ -858,4 +829,4 @@ $("business-leads-list")?.addEventListener("click",async event=>{
  finally{button.disabled=false;}
 });
 
-render();restoreSession();
+cloudMode=false;sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Public preview · local browser data";render();
