@@ -126,12 +126,13 @@ function businessNameFromResult(item, url) {
   return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
 }
 
-function segmentOffer(segment, findings) {
+function segmentOffer(segment, findings, aeoFindings = []) {
   const keys = findings.map(f => f.key);
   if (keys.includes("clear_cta") || keys.includes("contact_form") || keys.includes("direct_contact")) {
     return segment === "coaching" ? "Admission Enquiry Conversion Setup" : "Website Enquiry & Quote Conversion Fix";
   }
   if (keys.includes("mobile_viewport") || keys.includes("https")) return "Website Reliability & Mobile Fix";
+  if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
   return "Website Conversion Audit and Improvement";
 }
 
@@ -194,7 +195,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       const id = crypto.randomUUID();
       const result = await env.DB.prepare(
         "INSERT INTO business_leads (id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,problem_summary,findings_json,recommended_offer,status,last_audited_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'discovered',CURRENT_TIMESTAMP) ON CONFLICT(website_url) DO UPDATE SET business_name=excluded.business_name,source_url=excluded.source_url,public_email=COALESCE(excluded.public_email,business_leads.public_email),contact_url=COALESCE(excluded.contact_url,business_leads.contact_url),phone_number=COALESCE(excluded.phone_number,business_leads.phone_number),audit_score=excluded.audit_score,seo_score=excluded.seo_score,aeo_score=excluded.aeo_score,aeo_findings_json=excluded.aeo_findings_json,problem_summary=excluded.problem_summary,findings_json=excluded.findings_json,recommended_offer=excluded.recommended_offer,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP RETURNING id"
-      ).bind(id,candidate.name,candidate.website,candidate.segment,candidate.market,candidate.sourceUrl,audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),summary,JSON.stringify(findings),segmentOffer(candidate.segment,findings)).first();
+      ).bind(id,candidate.name,candidate.website,candidate.segment,candidate.market,candidate.sourceUrl,audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),summary,JSON.stringify(findings),segmentOffer(candidate.segment,findings,audit.aeoFindings)).first();
       const leadId = result?.id || id;
       await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),leadId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(findings)).run();
@@ -219,7 +220,7 @@ export async function auditBusinessWebsite(env, businessId) {
   await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),businessId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(audit.findings)).run();
   await env.DB.prepare("UPDATE business_leads SET public_email=COALESCE(?,public_email),contact_url=COALESCE(?,contact_url),phone_number=COALESCE(?,phone_number),audit_score=?,seo_score=?,aeo_score=?,aeo_findings_json=?,problem_summary=?,findings_json=?,recommended_offer=?,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-    .bind(audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),makeProblemSummary(audit.findings),JSON.stringify(audit.findings),segmentOffer(lead.segment,audit.findings),businessId).run();
+    .bind(audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),makeProblemSummary(audit.findings),JSON.stringify(audit.findings),segmentOffer(lead.segment,audit.findings,audit.aeoFindings),businessId).run();
   return { businessId, businessName: lead.business_name, website: lead.website_url, ...audit };
 }
 
