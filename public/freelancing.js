@@ -190,7 +190,8 @@ async function loadCloudWorkspace(){
   ["Gmail sync",syncEmailDeliveryOnLoad],
   ["Activity",refreshActivity],
   ["Automation status",refreshAutopilotStatus],
-  ["Project queue",refreshExecutionQueue]
+  ["Project queue",refreshExecutionQueue],
+  ["Business discovery",refreshBusinessLeads]
  ];
  const outcomes=await Promise.allSettled(tasks.map(([,run])=>run()));
  const failed=outcomes.map((result,index)=>result.status==="rejected"?tasks[index][0]:null).filter(Boolean);
@@ -706,7 +707,7 @@ async function refreshBusinessLeads(){
    const facts=findings.slice(0,4).map(f=>f.label).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
    const actions=action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
-   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Audit score "+score,actions,row.status||"Discovered");
+   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Audit score "+score+(row.public_email?" · "+row.public_email:"")+(row.contact_url?" · Contact page found":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
  }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
