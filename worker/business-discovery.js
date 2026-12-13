@@ -300,8 +300,8 @@ export async function createBusinessOutreachDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   const findings = JSON.parse(lead.findings_json || "[]");
-  if (!findings.length) throw new Error("No verified website issue is recorded. Run an audit before preparing outreach.");
   const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
+  if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
   const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
     findings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") +
