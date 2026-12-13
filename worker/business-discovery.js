@@ -1,3 +1,4 @@
+import { discoverContactForms } from "./contact-forms.js";
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
 const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$)/i;
 
@@ -129,6 +130,7 @@ async function inspectPage(url) {
     finalUrl: current, httpStatus: response.status, title, metaDescription: description.slice(0, 500),
     email: extractEmail(html), phone: extractPhone(html), contactUrl: extractContactUrl(html, current),
     findings, score, aeoScore: aeo.score, aeoFindings: aeo.findings, schemaTypesDetected: aeo.schemaTypesDetected,
+    contactForms: discoverContactForms(html, current),
     text: visibleText
   };
 }
@@ -202,6 +204,9 @@ export async function runBusinessDiscovery(env, input = {}) {
   for (const candidate of [...candidates.values()].slice(0, 12)) {
     try {
       const audit = await inspectPage(candidate.website);
+      if (audit.contactUrl && !audit.contactForms.length) {
+        try { const contactPage = await inspectPage(audit.contactUrl); audit.contactForms = contactPage.contactForms; } catch {}
+      }
       audited++;
       const findings = audit.findings;
       const summary = makeProblemSummary(findings);
@@ -210,6 +215,7 @@ export async function runBusinessDiscovery(env, input = {}) {
         "INSERT INTO business_leads (id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,problem_summary,findings_json,recommended_offer,status,last_audited_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'discovered',CURRENT_TIMESTAMP) ON CONFLICT(website_url) DO UPDATE SET business_name=excluded.business_name,source_url=excluded.source_url,public_email=COALESCE(excluded.public_email,business_leads.public_email),contact_url=COALESCE(excluded.contact_url,business_leads.contact_url),phone_number=COALESCE(excluded.phone_number,business_leads.phone_number),audit_score=excluded.audit_score,seo_score=excluded.seo_score,aeo_score=excluded.aeo_score,aeo_findings_json=excluded.aeo_findings_json,problem_summary=excluded.problem_summary,findings_json=excluded.findings_json,recommended_offer=excluded.recommended_offer,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP RETURNING id"
       ).bind(id,candidate.name,candidate.website,candidate.segment,candidate.market,candidate.sourceUrl,audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,100-audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),summary,JSON.stringify(findings),segmentOffer(candidate.segment,findings,audit.aeoFindings)).first();
       const leadId = result?.id || id;
+      await env.DB.prepare("UPDATE business_leads SET contact_forms_json=? WHERE id=?").bind(JSON.stringify(audit.contactForms || []),leadId).run();
       await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),leadId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(findings)).run();
       saved++;
@@ -230,6 +236,10 @@ export async function auditBusinessWebsite(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   const audit = await inspectPage(lead.website_url);
+  if (audit.contactUrl && !audit.contactForms.length) {
+    try { const contactPage = await inspectPage(audit.contactUrl); audit.contactForms = contactPage.contactForms; } catch {}
+  }
+  await env.DB.prepare("UPDATE business_leads SET contact_forms_json=? WHERE id=?").bind(JSON.stringify(audit.contactForms || []),businessId).run();
   await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),businessId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(audit.findings)).run();
   await env.DB.prepare("UPDATE business_leads SET public_email=COALESCE(?,public_email),contact_url=COALESCE(?,contact_url),phone_number=COALESCE(?,phone_number),audit_score=?,seo_score=?,aeo_score=?,aeo_findings_json=?,problem_summary=?,findings_json=?,recommended_offer=?,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
