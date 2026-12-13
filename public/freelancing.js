@@ -1,6 +1,6 @@
 const KEY="freelancepilot.workspace.v1";
 const TOKEN_KEY="freelancepilot.session";
-const API_BASE="https://freelancepilot-api.qtx1356.workers.dev";
+const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:(location.hostname.startsWith("feat-business-discovery-plat.")?"https://feat-business-discovery-platform-freelancepilot-api.qtx1356.workers.dev":"https://freelancepilot-api.qtx1356.workers.dev");
 let sessionToken=null, cloudMode=false, projectStatusFilter="";
 const $=id=>document.getElementById(id);
 const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
@@ -190,7 +190,8 @@ async function loadCloudWorkspace(){
   ["Gmail sync",syncEmailDeliveryOnLoad],
   ["Activity",refreshActivity],
   ["Automation status",refreshAutopilotStatus],
-  ["Project queue",refreshExecutionQueue]
+  ["Project queue",refreshExecutionQueue],
+  ["Business discovery",refreshBusinessLeads]
  ];
  const outcomes=await Promise.allSettled(tasks.map(([,run])=>run()));
  const failed=outcomes.map((result,index)=>result.status==="rejected"?tasks[index][0]:null).filter(Boolean);
@@ -228,7 +229,7 @@ $("login-form").addEventListener("submit",async e=>{
  }
 });
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
-const titles={overview:"Overview",opportunities:"Opportunities",discovery:"Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+const titles={overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
@@ -689,4 +690,79 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
   if(a==="payment-toggle"){const p=db.payments.find(x=>x.id===key);if(p)await patchRecord("payments",p,{status:p.status==="Paid"?"Pending":"Paid"})}
  }catch(error){toast(error.message)}finally{b.disabled=false}});
 $("opportunity-search").addEventListener("input",render);$("opportunity-filter").addEventListener("change",render);
+async function refreshBusinessLeads(){
+ if(!cloudMode)return;
+ const status=$("business-discovery-status");
+ try{
+  const data=await api("/api/businesses");
+  const rows=Array.isArray(data.businesses)?data.businesses:[];
+  const s=data.summary||{};
+  const put=(id,value)=>{const el=$(id);if(el)el.textContent=String(value||0)};
+  put("count-business-leads",rows.length);
+  put("business-stat-discovered",s.discovered);put("business-stat-qualified",s.qualified);put("business-stat-drafts",s.outreachDrafts);put("business-stat-interested",s.interested);put("business-stat-aeo",s.aeoNeedsWork);
+  put("overview-business-discovered",s.discovered);put("overview-business-qualified",s.qualified);put("overview-business-drafts",s.outreachDrafts);put("overview-business-interested",s.interested);put("overview-business-aeo",s.aeoNeedsWork);put("overview-business-email-sent",s.emailSent);put("overview-business-email-failed",s.emailFailed);put("overview-business-email-pending",s.emailPending);
+  const list=$("business-leads-list");if(!list)return;
+  list.innerHTML=rows.length?rows.map(row=>{
+   let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
+   let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
+   const score=Number(row.audit_score||0);
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":""),actions,row.status||"Discovered");
+  }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
+  if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
+ }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
+}
+async function runBusinessDiscovery(){
+ if(!cloudMode){toast("Sign in to the secure cloud workspace before running discovery.");return;}
+ const button=$("run-business-discovery"),status=$("business-discovery-status");
+ const market=$("business-market")?.value||"both",segment=$("business-segments")?.value||"both";
+ const segments=segment==="both"?["home_services","coaching"]:[segment];
+ button.disabled=true;button.textContent="Searching and auditing…";
+ if(status)status.textContent="Searching public business websites and checking candidate homepages. This may take a minute.";
+ try{
+  const result=await api("/api/business-discovery/run",{method:"POST",body:JSON.stringify({market,segments})});
+  if(status)status.textContent="Discovery finished: "+result.businessesFound+" candidates found, "+result.websitesAudited+" websites audited, "+result.leadsSaved+" leads saved.";
+  await refreshBusinessLeads();await refreshActivity();
+ }catch(error){if(status)status.textContent="Discovery failed: "+error.message;toast(error.message);}
+ finally{button.disabled=false;button.textContent="Find and audit businesses";}
+}
+$("run-business-discovery")?.addEventListener("click",runBusinessDiscovery);
+$("refresh-business-leads")?.addEventListener("click",refreshBusinessLeads);
+document.querySelector('[data-view="business-discovery"]')?.addEventListener("click",()=>refreshBusinessLeads());
+$("business-leads-list")?.addEventListener("click",async event=>{
+ const button=event.target.closest("[data-action]");if(!button)return;
+ const id=button.dataset.id,actionName=button.dataset.action;
+ button.disabled=true;
+ try{
+  if(actionName==="business-email-reconcile"){
+    if(!confirm("Open Gmail Sent and verify that this BusinessFix message was NOT sent. Only confirm if you have checked. Release the duplicate-send lock?"))return;
+    await api("/api/businesses/"+encodeURIComponent(id)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});
+    toast("Email attempt reconciled. You can prepare a fresh draft and retry.");await refreshBusinessLeads();
+   }else if(actionName==="business-audit"){
+   const result=await api("/api/businesses/"+encodeURIComponent(id)+"/audit",{method:"POST",body:"{}"});
+   toast("Website re-audited. Score: "+result.score);await refreshBusinessLeads();
+  }else if(actionName==="business-whatsapp-draft"){
+   const draft=await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-draft",{method:"POST",body:"{}"});
+   const digits=String(draft.phone||"").replace(/\D/g,"");
+   const waUrl="https://wa.me/"+digits+"?text="+encodeURIComponent(draft.body);
+   $("modal-body").innerHTML='<div class="eyebrow">WHATSAPP PROPOSAL · NOT SENT</div><h2>AI search and website improvement</h2><p class="helper">Recipient: '+esc(draft.phone||"No verified number")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Permission required.</strong> A publicly listed phone number is not WhatsApp marketing consent. Do not send unsolicited proposals. Use the chat link only where contact is lawful and appropriate.</div><div class="form-actions"><button class="primary-btn" id="open-business-wa" type="button" '+(draft.whatsappOptIn?'':'disabled')+'>Open WhatsApp</button><button class="secondary-btn" id="close-business-wa">Close</button></div><div class="form-grid"><label>Consent evidence (where/how permission was given)<input id="business-wa-consent-source" placeholder="e.g. Website opt-in form, date and wording"></label><label class="checkbox-row"><input id="business-wa-consent-confirm" type="checkbox"> I verified explicit WhatsApp opt-in for this number.</label></div><div class="form-actions"><button class="secondary-btn" id="save-business-wa-consent">Record verified opt-in</button>' + '<button class="secondary-btn" id="revoke-business-wa-consent" '+(draft.whatsappOptIn?'':'hidden')+'>Revoke WhatsApp opt-in</button>' + '<button class="primary-btn" id="send-business-wa-api" '+(draft.whatsappOptIn?'':'disabled')+'>Send approved WhatsApp template</button>' +'</div><p class="helper" id="business-wa-status">'+(draft.whatsappOptIn?"Opt-in already recorded. Sending still requires an approved Meta template and configured API credentials.":"API sending disabled until explicit opt-in is recorded.")+'</p>';
+   $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+   $("close-business-wa").onclick=closeModal;$("open-business-wa").onclick=()=>{if(!$("open-business-wa").disabled)window.open(waUrl,"_blank","noopener,noreferrer");};
+   $("save-business-wa-consent").onclick=async()=>{try{if(!$("business-wa-consent-confirm").checked)throw new Error("Confirm that explicit opt-in was verified.");await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:true,confirmed:true,consentSource:$("business-wa-consent-source").value})});$("business-wa-status").textContent="WhatsApp opt-in recorded. You may now use the approved-template API send option.";$("send-business-wa-api").disabled=false;$("open-business-wa").disabled=false;toast("WhatsApp opt-in recorded.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}};
+   $("revoke-business-wa-consent").onclick=async()=>{if(!confirm("Record that this business has withdrawn WhatsApp permission?"))return;try{await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:false,confirmed:true,consentSource:"Owner revoked consent in dashboard"})});$("business-wa-status").textContent="WhatsApp permission withdrawn. API sending and chat launch are disabled.";$("send-business-wa-api").disabled=true;$("open-business-wa").disabled=true;$("revoke-business-wa-consent").hidden=true;toast("WhatsApp opt-in revoked.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}};
+   $("send-business-wa-api").onclick=async()=>{if(!confirm("Send the approved WhatsApp marketing template to this opted-in business now?"))return;try{$("send-business-wa-api").disabled=true;const sent=await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-send",{method:"POST",body:"{}"});$("business-wa-status").textContent="Meta accepted the message request. Message ID: "+(sent.messageId||"not returned");toast("WhatsApp message accepted by Meta.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}finally{$("send-business-wa-api").disabled=false;}};
+   await refreshBusinessLeads();
+  }else if(actionName==="business-draft"){
+   const draft=await api("/api/businesses/"+encodeURIComponent(id)+"/outreach-draft",{method:"POST",body:"{}"});
+   $("modal-body").innerHTML='<div class="eyebrow">BUSINESSFIX EMAIL · OWNER REVIEW</div><h2>'+esc(draft.subject)+'</h2><p class="helper">Recipient: '+esc(draft.recipient||"No public email found — email sending unavailable")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Not sent yet.</strong> A public email address is not automatically permission to send marketing. Verify the recipient, findings and applicable local marketing/privacy rules before sending.</div><div class="form-grid"><label class="checkbox-row"><input type="checkbox" id="business-email-lawful-basis"> I reviewed this recipient and confirm I have a lawful basis/required consent to contact this business.</label></div><p class="helper" id="business-email-status">Sending uses the connected sanjivsinha06@gmail.com account, with a one-email-per-hour and ten-per-day workspace limit.</p><div class="form-actions"><button class="secondary-btn" id="copy-business-draft">Copy draft</button><button class="primary-btn" id="send-business-email" '+(draft.recipient?'':'disabled')+'>Approve and send email</button><button class="secondary-btn" id="close-business-draft">Close</button></div>';
+   $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+   $("close-business-draft").onclick=closeModal;
+   $("copy-business-draft").onclick=()=>navigator.clipboard?.writeText(draft.body).then(()=>toast("Draft copied. Nothing was sent."),()=>toast("Copy unavailable in this browser."));
+   $("send-business-email").onclick=async()=>{if(!$("business-email-lawful-basis").checked){$("business-email-status").textContent="Confirm the lawful basis/required consent before sending.";return;}if(!confirm("Send this reviewed proposal to "+draft.recipient+" from sanjivsinha06@gmail.com?"))return;const sendButton=$("send-business-email");sendButton.disabled=true;sendButton.textContent="Sending…";try{const sent=await api("/api/businesses/"+encodeURIComponent(id)+"/email-send",{method:"POST",body:JSON.stringify({draftId:draft.id,approved:true,lawfulBasisConfirmed:true})});$("business-email-status").textContent="Gmail accepted the email to "+sent.to+". Message ID: "+sent.messageId;sendButton.textContent="Email sent";toast("BusinessFix proposal accepted by Gmail.");await refreshBusinessLeads();await refreshActivity();}catch(error){$("business-email-status").textContent=error.message;sendButton.disabled=false;sendButton.textContent="Approve and send email";toast(error.message);}};
+   await refreshBusinessLeads();
+  }
+ }catch(error){toast(error.message);}
+ finally{button.disabled=false;}
+});
+
 render();restoreSession();

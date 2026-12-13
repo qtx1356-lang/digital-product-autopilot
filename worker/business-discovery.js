@@ -1,0 +1,366 @@
+const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$)/i;
+
+function safePublicUrl(value) {
+  try {
+    const u = new URL(String(value || ""));
+    if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (!host || BLOCKED_HOSTS.has(host) || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".localhost")) return null;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":")) return null;
+    if (SKIP_HOSTS.test(host)) return null;
+    u.hash = "";
+    return u;
+  } catch { return null; }
+}
+
+function extractContactUrl(html, baseUrl) {
+  const anchors = [...String(html || "").matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)];
+  for (const anchor of anchors) {
+    const href = (anchor[1].match(/href=["']([^"']+)["']/i) || [])[1] || "";
+    const label = (anchor[2] || "").replace(/<[^>]+>/g, " ");
+    if (!href || !/(contact|appointment|book|quote|enquir|admission)/i.test(href + " " + label)) continue;
+    try { const u = new URL(href, baseUrl); if (u.hostname === new URL(baseUrl).hostname && safePublicUrl(u.toString())) return u.toString(); } catch {}
+  }
+  return "";
+}
+
+function extractEmail(html) {
+  const matches = String(html || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+  return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x =>
+    !/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(x) &&
+    !/^(no-?reply|do-?not-?reply|mailer-daemon)@/i.test(x)
+  ) || "";
+}
+
+function extractPhone(html) {
+  const source = String(html || "");
+  // WhatsApp click-to-chat links use an international number without the leading plus.
+  const wa = source.match(/(?:wa\.me\/|api\.whatsapp\.com\/send\?phone=)(\+?[0-9]{8,15})/i)?.[1];
+  if (wa) {
+    const digits = wa.replace(/\D/g, "");
+    return digits.length >= 8 && digits.length <= 15 ? digits : "";
+  }
+  // Do not guess a country code for a local tel: number; that can message the wrong person.
+  const tel = source.match(/href=["']tel:([^"']+)["']/i)?.[1] || "";
+  if (!/^\s*\+/.test(tel)) return "";
+  const digits = tel.replace(/\D/g, "");
+  return digits.length >= 8 && digits.length <= 15 ? digits : "";
+}
+
+function auditAeo(html, visibleText) {
+  const lower = String(html || "").toLowerCase();
+  const findings = [];
+  const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
+  const jsonLd = [...String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+  const schemas = jsonLd.map(x => x[1]).join(" ").toLowerCase();
+  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
+  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
+  if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
+  if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
+  if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
+  if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(visibleText)) add("proof", "No customer proof, reviews or case-study language was detected", "low", 10);
+  if (!/<h1\b/i.test(html) || !/<h2\b/i.test(html)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
+  if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(visibleText)) add("offer_clarity", "Specific services, products or course information may need clearer explanation", "medium", 12);
+  const score = Math.max(0, 100 - findings.reduce((n, f) => n + f.points, 0));
+  return { score, findings, schemaTypesDetected: (schemas.match(/"@type"\s*:\s*"[^"]+"/g) || []).slice(0, 12) };
+}
+
+function textFromHtml(html) {
+  return String(html || "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim().slice(0, 12000);
+}
+
+async function inspectPage(url) {
+  let current = url;
+  let response = null;
+  for (let hop = 0; hop < 4; hop++) {
+    const safe = safePublicUrl(current);
+    if (!safe) throw new Error("Website URL or redirect target is not an allowed public HTTP(S) address.");
+    response = await fetch(safe.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: { "user-agent": "BusinessFixAudit/1.0 (+public homepage checks)", "accept": "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(10000)
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      if (!location || hop === 3) throw new Error("Website redirect could not be safely followed.");
+      const next = new URL(location, safe).toString();
+      const nextSafe = safePublicUrl(next);
+      if (!nextSafe || nextSafe.hostname !== safe.hostname) throw new Error("Cross-domain redirect blocked during website audit.");
+      current = nextSafe.toString();
+      continue;
+    }
+    break;
+  }
+  const type = response?.headers.get("content-type") || "";
+  if (!response?.ok) throw new Error("Website returned HTTP " + (response?.status || "unknown") + ".");
+  if (!/text\/html|application\/xhtml\+xml/i.test(type)) throw new Error("Website did not return an HTML page.");
+  const html = (await response.text()).slice(0, 350000);
+  const title = (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 240);
+  const description = html.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)[\"']/i)?.[1] ||
+    html.match(/<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+name=[\"']description[\"']/i)?.[1] || "";
+  const lower = html.toLowerCase();
+  const findings = [];
+  const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
+  if (!safePublicUrl(current)?.protocol.startsWith("https")) add("https", "Website does not use HTTPS", "high", 20);
+  if (!title) add("title", "Homepage has no detectable page title", "medium", 8);
+  if (!description.trim()) add("meta_description", "Homepage has no meta description", "low", 6);
+  if (!/<meta[^>]+name=[\"']viewport[\"']/i.test(html)) add("mobile_viewport", "No mobile viewport declaration was detected", "high", 18);
+  if (!/<form\b/i.test(html)) add("contact_form", "No HTML form was detected on the homepage", "medium", 12);
+  if (!/(contact|enquir|quote|book|appointment|call now|get started|request)/i.test(textFromHtml(html))) add("clear_cta", "No clear contact, booking or quote action was detected in homepage text", "high", 20);
+  if (!/(href=[\"']tel:|href=[\"']mailto:|wa\.me\/|api\.whatsapp\.com)/i.test(html)) add("direct_contact", "No telephone, email or WhatsApp link was detected", "medium", 12);
+  if (!/(book now|booking|appointment|schedule|reserve)/i.test(textFromHtml(html))) add("booking_path", "No booking or appointment language was detected", "low", 8);
+  if (!/<link[^>]+rel=["']canonical["']/i.test(html)) add("canonical", "No canonical URL declaration was detected on the homepage", "low", 6);
+  if (!/<h1\b/i.test(html)) add("h1", "No primary H1 heading was detected", "medium", 8);
+  if (!/<meta[^>]+property=["']og:title["']/i.test(html)) add("open_graph", "No Open Graph title was detected for social sharing", "low", 4);
+  if (/<meta[^>]+name=["']robots["'][^>]+content=["'][^"']*noindex/i.test(html) || /<meta[^>]+content=["'][^"']*noindex[^"']*["'][^>]+name=["']robots["']/i.test(html)) add("noindex", "Homepage declares noindex and may be excluded from search indexing", "high", 20);
+  const images = [...html.matchAll(/<img\b([^>]*)>/gi)];
+  if (images.length && images.filter(img => /\balt=["'][^"']+["']/i.test(img[1])).length / images.length < 0.8) add("image_alt", "Some homepage images appear to lack descriptive alternative text", "low", 6);
+  const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
+  const visibleText = textFromHtml(html);
+  const aeo = auditAeo(html, visibleText);
+  return {
+    finalUrl: current, httpStatus: response.status, title, metaDescription: description.slice(0, 500),
+    email: extractEmail(html), phone: extractPhone(html), contactUrl: extractContactUrl(html, current),
+    findings, score, aeoScore: aeo.score, aeoFindings: aeo.findings, schemaTypesDetected: aeo.schemaTypesDetected,
+    text: visibleText
+  };
+}
+
+function businessNameFromResult(item, url) {
+  const raw = String(item.title || "").split(/[|–—-]/)[0].trim();
+  if (raw.length >= 3 && raw.length <= 120) return raw;
+  return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
+}
+
+function segmentOffer(segment, findings, aeoFindings = []) {
+  const keys = findings.map(f => f.key);
+  if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
+  if (keys.includes("clear_cta") || keys.includes("contact_form") || keys.includes("direct_contact")) {
+    return segment === "coaching" ? "Admission Enquiry Conversion Setup" : "Website Enquiry & Quote Conversion Fix";
+  }
+  if (keys.includes("mobile_viewport") || keys.includes("https")) return "Website Reliability & Mobile Fix";
+  return "Website Conversion Audit and Improvement";
+}
+
+function makeProblemSummary(findings) {
+  if (!findings.length) return "No high-confidence homepage issue detected in this limited automated check. Manual review is required before outreach.";
+  return findings.slice(0, 4).map(f => f.label).join("; ");
+}
+
+export async function runBusinessDiscovery(env, input = {}) {
+  if (!env.TAVILY_API_KEY) throw new Error("TAVILY_API_KEY is not configured. Add the existing search API secret in Cloudflare before running business discovery.");
+  const market = ["india", "international", "both"].includes(input.market) ? input.market : "both";
+  const allowedSegments = ["home_services", "coaching"];
+  const segments = Array.isArray(input.segments) ? input.segments.filter(s => allowedSegments.includes(s)) : allowedSegments;
+  if (!segments.length) throw new Error("Select at least one supported business segment.");
+  const regions = market === "india" ? [{ market: "india", label: "India" }]
+    : market === "international" ? [{ market: "international", label: "international markets" }]
+    : [{ market: "india", label: "India" }, { market: "international", label: "international markets" }];
+  const queries = [];
+  for (const region of regions) for (const segment of segments) {
+    const service = segment === "home_services" ? "plumbing HVAC electrical cleaning roofing home repair service companies" : "coaching centres tutoring institutes training academies";
+    queries.push({ region: region.market, segment, query: region.market === "india"
+      ? service + " business website contact quote enquiry booking India"
+      : service + " small business website contact quote booking in the United States United Kingdom Canada Australia New Zealand and UAE" });
+  }
+  const candidates = new Map();
+  const diagnostics = [];
+  for (const item of queries) {
+    try {
+      const response = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "content-type": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
+        body: JSON.stringify({ query: item.query, topic: "general", search_depth: "basic", max_results: 8, include_raw_content: false })
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Search provider HTTP " + response.status);
+      let accepted = 0;
+      for (const result of payload.results || []) {
+        const parsed = safePublicUrl(result.url);
+        if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
+        const website = parsed.origin + "/";
+        const key = parsed.hostname;
+        if (candidates.has(key)) continue;
+        candidates.set(key, { name: businessNameFromResult(result, parsed), website, sourceUrl: result.url, segment: item.segment, market: item.region, snippet: String(result.content || "").slice(0, 1200) });
+        accepted++;
+      }
+      diagnostics.push({ segment: item.segment, market: item.region, results: (payload.results || []).length, candidates: accepted });
+    } catch (error) {
+      diagnostics.push({ segment: item.segment, market: item.region, error: String(error?.message || error).slice(0, 160) });
+    }
+  }
+
+  let audited = 0, saved = 0;
+  const samples = [];
+  for (const candidate of [...candidates.values()].slice(0, 12)) {
+    try {
+      const audit = await inspectPage(candidate.website);
+      audited++;
+      const findings = audit.findings;
+      const summary = makeProblemSummary(findings);
+      const id = crypto.randomUUID();
+      const result = await env.DB.prepare(
+        "INSERT INTO business_leads (id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,problem_summary,findings_json,recommended_offer,status,last_audited_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'discovered',CURRENT_TIMESTAMP) ON CONFLICT(website_url) DO UPDATE SET business_name=excluded.business_name,source_url=excluded.source_url,public_email=COALESCE(excluded.public_email,business_leads.public_email),contact_url=COALESCE(excluded.contact_url,business_leads.contact_url),phone_number=COALESCE(excluded.phone_number,business_leads.phone_number),audit_score=excluded.audit_score,seo_score=excluded.seo_score,aeo_score=excluded.aeo_score,aeo_findings_json=excluded.aeo_findings_json,problem_summary=excluded.problem_summary,findings_json=excluded.findings_json,recommended_offer=excluded.recommended_offer,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP RETURNING id"
+      ).bind(id,candidate.name,candidate.website,candidate.segment,candidate.market,candidate.sourceUrl,audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,100-audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),summary,JSON.stringify(findings),segmentOffer(candidate.segment,findings,audit.aeoFindings)).first();
+      const leadId = result?.id || id;
+      await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),leadId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(findings)).run();
+      saved++;
+      if (samples.length < 12) samples.push({ name: candidate.name, website: candidate.website, score: audit.score, findings: findings.length });
+    } catch (error) {
+      if (samples.length < 12) samples.push({ name: candidate.name, website: candidate.website, error: String(error?.message || error).slice(0, 140) });
+    }
+  }
+  const runId = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO business_discovery_runs (id,market,segments_json,businesses_found,websites_audited,leads_saved,summary_json) VALUES (?,?,?,?,?,?,?)")
+    .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples })).run();
+  await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_run','business','Business discovery completed',?)")
+    .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved })).run();
+  return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, diagnostics, samples };
+}
+
+export async function auditBusinessWebsite(env, businessId) {
+  const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  const audit = await inspectPage(lead.website_url);
+  await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),businessId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(audit.findings)).run();
+  await env.DB.prepare("UPDATE business_leads SET public_email=COALESCE(?,public_email),contact_url=COALESCE(?,contact_url),phone_number=COALESCE(?,phone_number),audit_score=?,seo_score=?,aeo_score=?,aeo_findings_json=?,problem_summary=?,findings_json=?,recommended_offer=?,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,100-audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),makeProblemSummary(audit.findings),JSON.stringify(audit.findings),segmentOffer(lead.segment,audit.findings,audit.aeoFindings),businessId).run();
+  return { businessId, businessName: lead.business_name, website: lead.website_url, ...audit };
+}
+
+export async function createBusinessWhatsAppDraft(env, businessId) {
+  const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  if (!lead.phone_number) throw new Error("No publicly listed business phone or WhatsApp number was detected. Verify a number manually first.");
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]");
+  const website = JSON.parse(lead.findings_json || "[]");
+  const body = "Hello " + lead.business_name + ", I reviewed your public website " + lead.website_url + ". A limited check found potential improvements in website discovery and AI answer readiness: " +
+    aeo.slice(0,2).map(f => f.label).join("; ") + (website.length ? ". I also noticed: " + website.slice(0,2).map(f => f.label).join("; ") : "") +
+    ". AEO (Answer Engine Optimization) helps make useful business information clearer and easier for answer engines to interpret, alongside sound SEO foundations. It cannot guarantee AI citations or rankings. Would you like a short, no-obligation improvement plan?";
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO business_outreach_drafts (id,business_id,channel,recipient,subject,body,status) VALUES (?,?, 'whatsapp',?,?,?,'draft')")
+    .bind(id,businessId,lead.phone_number,"AEO and website improvement proposal",body).run();
+  await env.DB.prepare("INSERT INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','draft_created',?,'draft','{}')")
+    .bind(crypto.randomUUID(),businessId,lead.phone_number).run();
+  return { id, businessId, phone: lead.phone_number, body, whatsappOptIn: !!lead.whatsapp_opt_in, status: "draft", requiresOwnerReview: true };
+}
+
+export async function setBusinessWhatsAppConsent(env, businessId, input = {}) {
+  const lead = await env.DB.prepare("SELECT id,phone_number,whatsapp_opt_in FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  if (!lead.phone_number) throw new Error("A verified WhatsApp number is required before recording consent.");
+
+  if (input.optedIn === false) {
+    if (input.confirmed !== true) throw new Error("Confirm that WhatsApp permission has been withdrawn.");
+    await env.DB.prepare("UPDATE business_leads SET whatsapp_opt_in=0,whatsapp_opt_in_source=NULL,whatsapp_opt_in_at=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(businessId).run();
+    await env.DB.prepare("INSERT INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','opt_out_recorded',?,'revoked',?)")
+      .bind(crypto.randomUUID(),businessId,lead.phone_number,JSON.stringify({source:String(input.consentSource || "Owner revoked consent").slice(0,240)})).run();
+    return { businessId, whatsappOptIn: false, phone: lead.phone_number };
+  }
+
+  if (input.optedIn !== true || input.confirmed !== true) throw new Error("Consent can only be recorded after you confirm that the business explicitly opted in to WhatsApp messages.");
+  const source = String(input.consentSource || "").trim().slice(0, 240);
+  if (source.length < 5) throw new Error("Record where and when the business gave permission.");
+  await env.DB.prepare("UPDATE business_leads SET whatsapp_opt_in=1,whatsapp_opt_in_source=?,whatsapp_opt_in_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    .bind(source,businessId).run();
+  await env.DB.prepare("INSERT INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','opt_in_recorded',?,'verified',?)")
+    .bind(crypto.randomUUID(),businessId,lead.phone_number,JSON.stringify({source})).run();
+  return { businessId, whatsappOptIn: true, phone: lead.phone_number };
+}
+
+export async function sendBusinessWhatsAppTemplate(env, businessId) {
+  const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
+  if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
+
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]");
+  const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
+  const version = env.WHATSAPP_GRAPH_API_VERSION || "v27.0";
+
+  // The partial unique index makes this lock atomic across concurrent requests.
+  // Keep ambiguous attempts locked: Meta may have accepted a message even if the
+  // network response was lost. Manual reconciliation is safer than duplicate contact.
+  const attemptId = crypto.randomUUID();
+  const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending','{}')")
+    .bind(attemptId,businessId,lead.phone_number).run();
+  if (Number(lock.meta?.changes || 0) !== 1) throw new Error("A WhatsApp message is already sending or was previously accepted for this business.");
+
+  const failAttempt = async (details) => {
+    await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?")
+      .bind(JSON.stringify(details).slice(0,2000),attemptId).run();
+  };
+
+  try {
+    const response = await fetch("https://graph.facebook.com/" + version + "/" + env.WHATSAPP_PHONE_NUMBER_ID + "/messages", {
+      method: "POST",
+      headers: { "authorization": "Bearer " + env.WHATSAPP_ACCESS_TOKEN, "content-type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: lead.phone_number,
+        type: "template",
+        template: {
+          name: env.WHATSAPP_TEMPLATE_NAME,
+          language: { code: env.WHATSAPP_TEMPLATE_LANGUAGE || "en" },
+          components: [{ type: "body", parameters: [
+            { type: "text", text: String(lead.business_name).slice(0,256) },
+            { type: "text", text: String(lead.website_url).slice(0,256) },
+            { type: "text", text: summary.slice(0,256) },
+            { type: "text", text: String(lead.recommended_offer || "Website and AEO improvement plan").slice(0,256) }
+          ] }]
+        }
+      })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const details = {httpStatus:response.status,error:payload.error?.message || "WhatsApp API rejected the request"};
+      // A 5xx may occur after provider-side acceptance; retain the lock in that case.
+      if (response.status < 500) await failAttempt(details);
+      throw new Error(response.status >= 500
+        ? "WhatsApp provider returned a server error. Delivery status is uncertain; check Meta message history before retrying."
+        : "WhatsApp API send failed: " + String(details.error || "Check template approval, token, phone number ID and recipient format").slice(0,180));
+    }
+    const messageId = payload.messages?.[0]?.id || null;
+    await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
+      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API"}),attemptId).run();
+    await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+    return { businessId, phone: lead.phone_number, messageId, status: "accepted_by_provider" };
+  } catch (error) {
+    const current = await env.DB.prepare("SELECT event_type FROM business_channel_events WHERE id=?").bind(attemptId).first();
+    if (current?.event_type === "send_started") {
+      await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?")
+        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
+      throw new Error("WhatsApp delivery status is uncertain. Do not retry until the Meta message history is checked.");
+    }
+    throw error;
+  }
+}
+
+export async function createBusinessOutreachDraft(env, businessId) {
+  const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  const findings = JSON.parse(lead.findings_json || "[]");
+  const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
+  if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
+  const subject = "Website and AI search visibility opportunities for " + lead.business_name;
+  const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
+    findings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") +
+    "\n\nAI answer readiness (AEO) observations:\n" + (aeoFindings.length ? aeoFindings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") : "No obvious homepage gaps detected by this limited check.") +
+    "\n\nAEO complements SEO: it focuses on making accurate, useful business information easier for AI-powered answer experiences to understand and potentially reference. It does not replace SEO, and no provider can guarantee AI citations or rankings. I can prepare a fixed-scope plan covering content clarity, entity information, relevant structured data where appropriate, FAQs and technical foundations.\n\nWould you like a short, no-obligation improvement plan?\n\nRegards,\nSanjiv Sinha";
+  const id = crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO business_outreach_drafts (id,business_id,recipient,subject,body,status) VALUES (?,?,?,?,?,'draft')")
+    .bind(id,businessId,lead.public_email || null,subject,body).run();
+  await env.DB.prepare("UPDATE business_leads SET status='outreach_draft',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+  return { id, businessId, recipient: lead.public_email || null, subject, body, status: "draft", requiresOwnerReview: true };
+}
