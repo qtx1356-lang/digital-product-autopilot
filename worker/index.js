@@ -1,6 +1,6 @@
 import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
 import { prepareContactFormSubmission } from "./contact-form-submit.js";
-import { validateBusinessProjectConversion } from "./business-project-conversion.js";
+import { validateBusinessProjectConversion } from "./business-project-conversion.js";\nimport { checkBusinessGmailReplies } from "./business-gmail-replies.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -701,8 +701,10 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
         }
+        const businessReplyTracking = await checkBusinessGmailReplies(env, headers, connection.email);
         return withCors(json({
           checked, repliesFound, bouncesFound,
+          businessReplyTracking,
           diagnostics: { messageFetchFailures, threadFetchFailures, missingThreadIds, sentMessageNotFound, samples: diagnostics },
           replies: results.filter(item => item.type !== "bounce"),
           bounces: results.filter(item => item.type === "bounce")
