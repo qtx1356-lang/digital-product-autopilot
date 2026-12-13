@@ -284,10 +284,13 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
   if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
 
-  // A unique partial index makes this lock atomic across concurrent requests.
-  // Stale locks are released after ten minutes so an interrupted request can be retried.
-  await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='interrupted',details_json='{\"reason\":\"stale send lock expired\"}' WHERE business_id=? AND channel='whatsapp' AND event_type='send_started' AND created_at < datetime('now','-10 minutes')")
-    .bind(businessId).run();
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]");
+  const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
+  const version = env.WHATSAPP_GRAPH_API_VERSION || "v27.0";
+
+  // The partial unique index makes this lock atomic across concurrent requests.
+  // Keep ambiguous attempts locked: Meta may have accepted a message even if the
+  // network response was lost. Manual reconciliation is safer than duplicate contact.
   const attemptId = crypto.randomUUID();
   const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending','{}')")
     .bind(attemptId,businessId,lead.phone_number).run();
@@ -299,9 +302,6 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
   };
 
   try {
-    const aeo = JSON.parse(lead.aeo_findings_json || "[]");
-    const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
-    const version = env.WHATSAPP_GRAPH_API_VERSION || "v27.0";
     const response = await fetch("https://graph.facebook.com/" + version + "/" + env.WHATSAPP_PHONE_NUMBER_ID + "/messages", {
       method: "POST",
       headers: { "authorization": "Bearer " + env.WHATSAPP_ACCESS_TOKEN, "content-type": "application/json" },
@@ -335,7 +335,11 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
     return { businessId, phone: lead.phone_number, messageId, status: "accepted_by_provider" };
   } catch (error) {
     const current = await env.DB.prepare("SELECT event_type FROM business_channel_events WHERE id=?").bind(attemptId).first();
-    if (current?.event_type === "send_started") await failAttempt({error:String(error?.message || error).slice(0,500)});
+    if (current?.event_type === "send_started") {
+      await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?")
+        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
+      throw new Error("WhatsApp delivery status is uncertain. Do not retry until the Meta message history is checked.");
+    }
     throw error;
   }
 }
