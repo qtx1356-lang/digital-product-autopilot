@@ -26,6 +26,10 @@ crons = ["30 4-22/2 * * *", "*/15 * * *", "0 2,14 * * *"]
 [ai]
 binding = "AI"
 
-# Keep Worker Previews isolated from the production D1 database.
-# A dedicated staging database can be added here when preview data testing is required.
+# Worker Previews use a separate D1 database; never point preview code at production data.
 [previews]
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "freelancepilot-preview-db"
+database_id = "ef0cf86e-308e-4091-8fbe-aa95a45ada2e"
