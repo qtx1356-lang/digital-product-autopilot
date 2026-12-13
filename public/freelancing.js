@@ -706,7 +706,7 @@ async function refreshBusinessLeads(){
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
    const facts=findings.slice(0,4).map(f=>f.label).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
-   const actions=action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Audit score "+score+(row.public_email?" · "+row.public_email:"")+(row.contact_url?" · Contact page found":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
