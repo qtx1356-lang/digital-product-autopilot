@@ -618,19 +618,37 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
         const headers = { authorization: "Bearer " + tokenData.access_token };
         const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
         let checked = 0, repliesFound = 0, bouncesFound = 0;
+        let messageFetchFailures = 0, threadFetchFailures = 0, missingThreadIds = 0, sentMessageNotFound = 0;
+        const diagnostics = [];
         const results = [];
         for (const proposal of proposals.results || []) {
           checked++;
           const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
-          if (!sentResponse.ok) continue;
+          if (!sentResponse.ok) {
+            messageFetchFailures++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_message_lookup", httpStatus: sentResponse.status });
+            continue;
+          }
           const sentMessage = await sentResponse.json();
-          if (!sentMessage.threadId) continue;
+          if (!sentMessage.threadId) {
+            missingThreadIds++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "missing_thread_id" });
+            continue;
+          }
           const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
-          if (!threadResponse.ok) continue;
+          if (!threadResponse.ok) {
+            threadFetchFailures++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_thread_lookup", httpStatus: threadResponse.status });
+            continue;
+          }
           const thread = await threadResponse.json();
           const messages = thread.messages || [];
           const sentIndex = messages.findIndex(message => message.id === proposal.gmail_message_id);
-          if (sentIndex < 0) continue;
+          if (sentIndex < 0) {
+            sentMessageNotFound++;
+            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "sent_message_not_in_thread", threadMessageCount: messages.length });
+            continue;
+          }
           const laterMessages = messages.slice(sentIndex + 1);
           const bounceMessage = laterMessages.find(message => {
             const messageHeaders = message.payload?.headers || [];
@@ -680,7 +698,12 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
         }
-        return withCors(json({ checked, repliesFound, bouncesFound, replies: results.filter(item => item.type !== "bounce"), bounces: results.filter(item => item.type === "bounce") }), origin, allowedOrigins);
+        return withCors(json({
+          checked, repliesFound, bouncesFound,
+          diagnostics: { messageFetchFailures, threadFetchFailures, missingThreadIds, sentMessageNotFound, samples: diagnostics },
+          replies: results.filter(item => item.type !== "bounce"),
+          bounces: results.filter(item => item.type === "bounce")
+        }), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Could not check Gmail replies.").slice(0, 240) }, 502), origin, allowedOrigins);
       }
