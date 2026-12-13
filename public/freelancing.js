@@ -706,7 +706,8 @@ async function refreshBusinessLeads(){
    let findings=[];try{findings=JSON.parse(row.findings_json||"[]")}catch{}
    let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} let contactForms=[];try{contactForms=JSON.parse(row.contact_forms_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
    const score=Number(row.audit_score||0);
-   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   const leadStatus=String(row.status||"").toLowerCase();
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(!["interested","won","not_a_fit"].includes(leadStatus)?action("Mark interested","business-mark-interested",row.id):"")+((["interested","won"].includes(leadStatus)&&!row.converted_project_id)?action("Start project","business-convert-project",row.id,"primary"):"")+(row.converted_project_id?`<span class="tag">Project created</span>`:"")+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">${contactForms.length?"Review contact form":"Contact page"}</a>`:"")+(contactForms.some(f=>f.readyForOwnerReview&&f.method==="post")?action("Prepare form","business-form-queue",row.id):"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(contactForms.length?" · "+contactForms.length+" contact form(s) detected":"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":""),actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   await refreshContactFormSubmissions();
@@ -761,7 +762,36 @@ $("business-leads-list")?.addEventListener("click",async event=>{
  const id=button.dataset.id,actionName=button.dataset.action;
  button.disabled=true;
  try{
-  if(actionName==="business-email-reconcile"){
+  if(actionName==="business-mark-interested"){
+    if(!confirm("Confirm that this business has replied positively or explicitly expressed interest? Do not mark cold prospects as interested."))return;
+    await api("/api/businesses/"+encodeURIComponent(id)+"/status",{method:"PATCH",body:JSON.stringify({status:"interested"})});
+    toast("Lead marked interested. You can create a project only after the client agrees to price, deadline and scope.");
+    await refreshBusinessLeads();
+  }else if(actionName==="business-convert-project"){
+    const data=await api("/api/businesses");
+    const lead=(data.businesses||[]).find(x=>x.id===id);
+    if(!lead)throw new Error("Business lead not found. Refresh the list.");
+    if(!["interested","won"].includes(String(lead.status||"").toLowerCase()))throw new Error("Mark this lead as interested only after the client responds positively.");
+    if(lead.converted_project_id)throw new Error("A project has already been created for this business.");
+    const defaultName=String(lead.business_name||"Client project")+" — "+String(lead.recommended_offer||"Website improvement").slice(0,90);
+    const suggestedScope=["Service discussed: "+String(lead.recommended_offer||"Confirm the agreed service with the client."),"Observed website issue: "+String(lead.problem_summary||"Confirm the specific website issues and requested outcomes."),"Confirm exact deliverables, exclusions, access requirements and acceptance criteria with the client before approval."].join("\n\n");
+    $("modal-body").innerHTML='<div class="eyebrow">CLIENT ONBOARDING · OWNER APPROVAL</div><h2 id="modal-title">Start an approved client project</h2><p class="helper">Only continue after the client has accepted the work and agreed the exact price, deadline and scope. This creates a project workspace, task plan and pending payment record. It does not send an invoice or payment link.</p><form id="business-convert-project-form" class="entry-form"><label>Project name *<input name="name" required maxlength="160" value="'+esc(defaultName)+'"></label><label>Client name *<input name="clientName" required maxlength="160" value="'+esc(lead.business_name||"")+'"></label><label>Client email (optional)<input name="clientEmail" type="email" value="'+esc(lead.public_email||"")+'"></label><label>Agreed project price (₹) *<input name="amount" type="number" min="1" max="100000000" step="0.01" required placeholder="Enter the amount agreed with the client"></label><label>Agreed delivery deadline *<input name="dueDate" type="date" required></label><label>Agreed scope and deliverables *<textarea name="scope" rows="6" maxlength="10000" required>'+esc(suggestedScope)+'</textarea></label><label class="checkbox-row"><input type="checkbox" name="approved" required> I confirm the client accepted this project and the price, deadline and scope above are agreed.</label><div class="form-actions"><button type="button" class="secondary-btn" id="cancel-business-project">Cancel</button><button type="submit" class="primary-btn">Create project and task plan</button></div><p class="helper" id="business-project-status"></p></form>';
+    $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+    $("cancel-business-project").onclick=closeModal;
+    $("business-convert-project-form").onsubmit=async event=>{
+      event.preventDefault();
+      const form=event.currentTarget,submit=form.querySelector('button[type="submit"]'),status=$("business-project-status");
+      const values=Object.fromEntries(new FormData(form).entries());
+      values.approved=form.elements.approved.checked===true;
+      submit.disabled=true;submit.textContent="Creating project…";
+      try{
+        const result=await api("/api/businesses/"+encodeURIComponent(id)+"/convert-to-project",{method:"POST",body:JSON.stringify(values)});
+        status.textContent=result.duplicate?"This business already has a project linked.":"Project created with "+result.taskCount+" planned tasks. A pending payment record was added; no payment link was sent.";
+        submit.textContent="Project created";toast(result.duplicate?"Existing project found.":"Client project and task plan created.");
+        await refreshBusinessLeads();await refreshActivity();
+      }catch(error){status.textContent=error.message;submit.disabled=false;submit.textContent="Create project and task plan";toast(error.message);}
+    };
+  }else if(actionName==="business-email-reconcile"){
     if(!confirm("Open Gmail Sent and verify that this BusinessFix message was NOT sent. Only confirm if you have checked. Release the duplicate-send lock?"))return;
     await api("/api/businesses/"+encodeURIComponent(id)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});
     toast("Email attempt reconciled. You can prepare a fresh draft and retry.");await refreshBusinessLeads();
