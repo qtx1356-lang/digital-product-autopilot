@@ -1,3 +1,4 @@
+import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -507,7 +508,7 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
       const part = match[1];
       const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\/" + name + ">", "i"));
         return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
       };
       return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
@@ -1384,6 +1385,9 @@ function cleanRecord(input, fields) {
 export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === "*/15 * * * *") ctx.waitUntil(processScheduledProposalEmails(env));
+    else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching"] }).catch(async error => {
+      try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
+    }));
     else ctx.waitUntil(runScheduledAutopilot(env));
   },
   async fetch(request, env, ctx) {
@@ -1497,6 +1501,72 @@ export default {
     if (!url.pathname.startsWith("/api/") && env.ASSETS) return env.ASSETS.fetch(request);
 
 
+
+    const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    if (url.pathname.startsWith("/api/business") && !ownerOk) {
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/businesses" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
+      const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
+      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0) } }), origin, allowedOrigins);
+    }
+
+    if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        const result = await runBusinessDiscovery(env, {
+          market: body.market || "both",
+          segments: Array.isArray(body.segments) ? body.segments : ["home_services", "coaching"]
+        });
+        return withCors(json(result), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Business discovery failed.").slice(0, 260) }, 502), origin, allowedOrigins);
+      }
+    }
+
+    const businessAuditMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/audit$/);
+    if (businessAuditMatch && request.method === "POST") {
+      try { return withCors(json(await auditBusinessWebsite(env, businessAuditMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Website audit failed.").slice(0, 240) }, 502), origin, allowedOrigins); }
+    }
+
+    const businessDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/outreach-draft$/);
+    if (businessDraftMatch && request.method === "POST") {
+      try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppDraftMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-draft$/);
+    if (businessWhatsAppDraftMatch && request.method === "POST") {
+      try { return withCors(json(await createBusinessWhatsAppDraft(env, businessWhatsAppDraftMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare WhatsApp draft.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppConsentMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-consent$/);
+    if (businessWhatsAppConsentMatch && request.method === "PATCH") {
+      try { return withCors(json(await setBusinessWhatsAppConsent(env, businessWhatsAppConsentMatch[1], await request.json().catch(() => ({})))), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Could not record WhatsApp consent.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-send$/);
+    if (businessWhatsAppSendMatch && request.method === "POST") {
+      try { return withCors(json(await sendBusinessWhatsAppTemplate(env, businessWhatsAppSendMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessStatusMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/status$/);
+    if (businessStatusMatch && request.method === "PATCH") {
+      const body = await request.json().catch(() => ({}));
+      const status = String(body.status || "");
+      if (!["discovered","qualified","outreach_draft","contacted","interested","won","not_a_fit"].includes(status)) return withCors(json({ error: "Invalid business lead status." }, 400), origin, allowedOrigins);
+      const row = await env.DB.prepare("UPDATE business_leads SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? RETURNING id,status").bind(status,businessStatusMatch[1]).first();
+      if (!row) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+      return withCors(json(row), origin, allowedOrigins);
+    }
 
     if (url.pathname === "/api/activity" && request.method === "GET") {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
