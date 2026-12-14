@@ -699,6 +699,16 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
   }catch(error){save();toast("Stopped after "+checked+" checks: "+error.message);}
   finally{b.textContent=original;b.disabled=false;}
  }
+ if(a==="business-reply-view"){
+  const rows=await api("/api/businesses");
+  const lead=(rows.businesses||[]).find(x=>x.id===key);
+  if(!lead?.email_reply_draft_body){toast("No business reply draft is available.");return;}
+  const body=lead.email_reply_draft_body;
+  $("modal-body").innerHTML='<div class="eyebrow">BUSINESSFIX AI · OWNER REVIEW</div><h2 id="modal-title">'+esc(lead.email_reply_draft_subject||"Client reply draft")+'</h2><p class="helper">Prepared from the client’s reply. This is a draft only; nothing has been sent.</p><pre class="proposal-text">'+esc(body)+'</pre><div class="form-actions"><button class="secondary-btn" id="copy-business-reply">Copy reply draft</button><button class="primary-btn" id="close-business-reply">Close</button></div>';
+  $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
+  $("close-business-reply").onclick=closeModal;
+  $("copy-business-reply").onclick=()=>navigator.clipboard?.writeText(body).then(()=>toast("Copied reply draft. Nothing was sent."),()=>toast("Copy unavailable in this browser."));
+ }
  if(a==="copy-reply-draft"){const p=db.proposals.find(x=>x.id===key);if(p?.replyDraftBody){try{await navigator.clipboard.writeText(p.replyDraftBody);toast("Reply draft copied. Nothing was sent.");}catch{toast("Could not copy reply draft in this browser.");}}}
   if(a==="draft"){const o=db.opportunities.find(x=>x.id===key);if(o)await draftProposal(o)}
  if(a==="source"){const o=db.opportunities.find(x=>x.id===key);if(o?.url)window.open(o.url,"_blank","noopener");else toast("No source URL was saved.")}
@@ -797,7 +807,7 @@ async function refreshBusinessLeads(){
    let replyDetails={};try{replyDetails=JSON.parse(row.email_reply_details||"{}")}catch{}
    const score=Number(row.audit_score||0);
    const replySummary=row.email_reply_classification?" · Client reply ("+row.email_reply_classification+"): "+String(replyDetails.snippet||"").slice(0,180):"";
-   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(!["interested","won","not_a_fit"].includes(String(row.status||"").toLowerCase())?action("Mark client interested","business-interested",row.id):"")+(["interested","won"].includes(String(row.status||"").toLowerCase())?action("Create approved project","business-convert",row.id,"primary"):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(!["interested","won","not_a_fit"].includes(String(row.status||"").toLowerCase())?action("Mark client interested","business-interested",row.id):"")+(["interested","won"].includes(String(row.status||"").toLowerCase())?action("Create approved project","business-convert",row.id,"primary"):"")+(row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+(row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+(row.email_reply_draft_body?action("View reply draft","business-reply-view",row.id):"")+action("Re-audit","business-audit",row.id)+action("Prepare outreach draft","business-draft",row.id,"primary");
    return card(row.business_name,row.problem_summary||facts,row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":"")+replySummary,actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
