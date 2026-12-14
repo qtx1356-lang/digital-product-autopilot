@@ -51,13 +51,13 @@ jobs:
       - name: Verify stable Pages address
         run: |
           for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error https://businessfix-ai-preview.pages.dev/ -o /tmp/businessfix-index.html; then
-              if grep -qi "BusinessFix AI" /tmp/businessfix-index.html; then
-                echo "BusinessFix AI stable Pages address returned the expected dashboard."
+            if curl --fail --silent --show-error https://businessfix-ai-preview.pages.dev/freelancing.html -o /tmp/businessfix-dashboard.html; then
+              if grep -qi "BusinessFix AI" /tmp/businessfix-dashboard.html; then
+                echo "BusinessFix AI dashboard route returned the expected content."
                 exit 0
               fi
             fi
             sleep 10
           done
-          echo "Deployment did not pass the stable URL content check."
+          echo "Deployment did not pass the dashboard route content check."
           exit 1
