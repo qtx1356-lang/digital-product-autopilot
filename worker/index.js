@@ -1515,7 +1515,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
+      return withCors(json({ ok: true, service: "businessfix-ai-api" }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/auth/login" && request.method === "POST") {
