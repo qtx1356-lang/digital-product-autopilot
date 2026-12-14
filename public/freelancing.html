@@ -20,7 +20,8 @@
     <nav id="navigation">
       <button class="nav-link active" data-view="overview"><span>◫</span> Overview</button>
       <button class="nav-link attention-nav" data-view="attention"><span>!</span> Needs Your Attention <b id="count-attention">0</b></button>
-      <button class="nav-link" data-view="business-discovery"><span>⌖</span> Business Discovery <b id="count-business-leads">0</b></button><button class="nav-link" data-view="opportunities"><span>⌕</span> Legacy Opportunities <b id="count-opportunities">0</b></button>
+      <button class="nav-link" data-view="business-discovery"><span>⌖</span> Business Discovery <b id="count-business-leads">0</b></button>
+      <button class="nav-link" data-view="services"><span>▤</span> Service Playbook</button><button class="nav-link" data-view="opportunities"><span>⌕</span> Legacy Opportunities <b id="count-opportunities">0</b></button>
       <button class="nav-link" data-view="discovery"><span>⌕</span> Legacy Job Discovery</button>
       <button class="nav-link" data-view="proposals"><span>✉</span> Proposals <b id="count-proposals">0</b></button>
       <button class="nav-link" data-view="clients"><span>♙</span> Clients</button>
@@ -111,6 +112,21 @@
       <div class="section-heading"><div><h2>Verified business opportunities</h2><p>Review the evidence and offer a specific fix.</p></div></div>
       <div id="business-leads-list" class="cards"><div class="empty">Run discovery to find the first businesses.</div></div>
       <div class="notice"><strong>Quality and compliance:</strong> These are limited public homepage checks, not a full security, accessibility or performance audit. A missing element is an opportunity to review, not proof of lost revenue. Confirm the finding manually before contacting a business. Respect applicable marketing, privacy and website access rules, and honor opt-outs.</div>
+    </section>
+    <section class="view" id="view-services">
+      <div class="page-heading"><div><div class="eyebrow">PRODUCTIZED SERVICES · REVENUE TOOLKIT</div><h1>Service Playbook</h1><p>Clear offers with defined deliverables, scope boundaries and evidence-based India price guidance.</p></div></div>
+      <div class="notice"><strong>Pricing guidance, not automatic quotes:</strong> These indicative ranges are informed by published Indian provider price benchmarks. Final fees must reflect your portfolio, actual effort, client requirements, revisions, taxes and third-party costs. Confirm every scope and price before sending a proposal.</div>
+      <div class="discovery-panel service-quote-panel">
+        <div class="eyebrow">QUICK QUOTE PLANNER</div><h2>Estimate a starting project fee</h2>
+        <div class="form-grid">
+          <label for="service-quote-select">Service package<select id="service-quote-select"></select></label>
+          <label for="service-scope-level">Scope level<select id="service-scope-level"><option value="1">Starter scope</option><option value="1.35">Standard scope</option><option value="1.7">Expanded scope</option></select></label>
+        </div>
+        <div class="quote-result" aria-live="polite"><div><span class="stat-label">Indicative quote range</span><strong id="service-quote-range">Select a service</strong><small id="service-quote-note">Planning estimate only — not a client commitment.</small></div><button class="secondary-btn" id="copy-service-scope" type="button">Copy scope brief</button></div>
+      </div>
+      <div class="section-heading"><div><h2>Services to sell</h2><p>Lead with a specific business outcome, not a generic list of tasks.</p></div></div>
+      <div id="service-catalogue" class="service-catalogue"></div>
+      <div class="notice"><strong>AEO positioning:</strong> Sell measurable content clarity, crawlability, technical SEO, structured information where appropriate, and useful answers to customer questions. Do not promise AI citations or claim AEO replaces SEO. Google's guidance says existing SEO fundamentals remain foundational and no special AI schema is required.</div>
     </section>
     <section class="view" id="view-opportunities"><div class="page-heading"><div><div class="eyebrow">LEAD PIPELINE</div><h1>Opportunities</h1><p>Record potential projects and decide which ones deserve a proposal.</p></div><button class="primary-btn" data-add="opportunity">＋ Add opportunity</button></div><div class="toolbar"><input id="opportunity-search" placeholder="Search opportunities…"><button class="secondary-btn" data-action="bulk-refresh-contacts" type="button">Refresh all contact details</button><select id="opportunity-filter"><option value="">All statuses</option><option>New</option><option>Shortlisted</option><option>Proposal drafted</option><option>Won</option><option>Closed</option></select></div><div id="opportunities-list" class="cards"></div><div id="opportunities-empty" class="empty">No opportunities yet. Add a lead to start your pipeline.</div></section>
     <section class="view" id="view-discovery">
