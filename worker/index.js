@@ -1252,8 +1252,8 @@ async function discoverProjects(env, skills) {
 
 const encoder = new TextEncoder();
 
-const GOOGLE_REDIRECT_URI = "https://freelancepilot-api.qtx1356.workers.dev/oauth/google/callback";
-const APP_RETURN_URL = "https://freelancepilot-api.qtx1356.workers.dev/freelancing.html";
+const GOOGLE_REDIRECT_URI = "https://businessfix-ai-api.sanjivsinha06.workers.dev/oauth/google/callback";
+const APP_RETURN_URL = "https://0a4fa3e7.businessfix-ai-preview.pages.dev/freelancing.html";
 function randomState() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return base64urlEncode(bytes);
