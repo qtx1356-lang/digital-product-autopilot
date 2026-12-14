@@ -127,7 +127,7 @@ async function refreshAutopilotStatus(){
    if(!run)target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Scheduled search and outreach runs every 2 hours. No background run has completed yet.";
    else{
     const d=run.summary?.discovery||{};
-    const contacts=run.summary?.contactRefresh||{};target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(contacts.checked||0)+" saved projects contact-checked · "+(contacts.invitationsVerified||0)+" email invitations verified · "+(run.summary?.proposalsCreated||0)+" proposals prepared · "+(run.summary?.sendAttempts||0)+" send attempts · "+(run.summary?.emailsSent||0)+" emails sent"+(run.summary?.projectWork?.generated||0)+" project work drafts generated"+(run.summary?.projectWork?.error?" · Project work issue: "+run.summary.projectWork.error:"")+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"")+(contacts.errors?.length?" · Contact refresh issue: "+contacts.errors[0]:"");
+    const contacts=run.summary?.contactRefresh||{};target.textContent=(autopilotEnabled?"Enabled":"Paused")+" · Last run: "+run.status+" · "+(d.saved||0)+" new projects saved · "+(contacts.checked||0)+" saved projects contact-checked · "+(contacts.invitationsVerified||0)+" email invitations verified · "+(run.summary?.proposalsCreated||0)+" freelance proposals prepared · "+(run.summary?.businessOutreach?.created||0)+" business outreach drafts prepared · "+(run.summary?.sendAttempts||0)+" send attempts · "+(run.summary?.emailsSent||0)+" emails sent · "+(run.summary?.projectWork?.generated||0)+" project work drafts generated"+(run.summary?.projectWork?.error?" · Project work issue: "+run.summary.projectWork.error:"")+(run.finishedAt?" · "+date(run.finishedAt):"")+(run.summary?.error?" · Issue: "+run.summary.error:"")+(contacts.errors?.length?" · Contact refresh issue: "+contacts.errors[0]:"");
     const sourceTarget=$("autopilot-source-status");
     const sources=Array.isArray(d.sources)?d.sources:[];
     if(sourceTarget)sourceTarget.textContent=sources.length?sources.map(s=>s.source+": "+(s.ok?(s.items+" items, "+s.matched+" matched, "+s.saved+" saved"):"FAILED — "+(s.error||"feed unavailable"))).join(" · "):"Source diagnostics will appear after the next discovery run.";
@@ -147,6 +147,16 @@ async function saveAutopilotSettings(){
  finally{button.disabled=false;button.textContent="Save automation settings";}
 }
 $("save-autopilot-settings")?.addEventListener("click",saveAutopilotSettings);
+$("run-autopilot-now")?.addEventListener("click",async()=>{
+ if(!cloudMode){toast("Sign in to run background automation.");return;}
+ const button=$("run-autopilot-now");button.disabled=true;button.textContent="Starting…";
+ try{
+  const result=await api("/api/automation/run",{method:"POST",body:"{}"});
+  toast(result.started?"Automation run started. Refresh status in a moment.":(result.message||"Automation is already running."));
+  await refreshAutopilotStatus();
+ }catch(error){toast("Could not start automation: "+error.message);}
+ finally{button.disabled=false;button.textContent="Run automation now";}
+});
 $("toggle-autopilot")?.addEventListener("click",async()=>{
  if(!cloudMode){toast("Sign in to control background automation.");return;}
  const skills=[...new Set(($("autopilot-skills")?.value||"").split(",").map(x=>x.trim()).filter(Boolean))].slice(0,8);
