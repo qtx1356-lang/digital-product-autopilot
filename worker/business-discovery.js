@@ -63,7 +63,7 @@ function collectJsonLd(html) {
       if (key !== "@context" && child && typeof child === "object") visit(child);
     }
   };
-  for (const match of String(html || "").matchAll(/<script\\b[^>]*type=["']application\\/ld\\+json["'][^>]*>([\\s\\S]*?)<\\/script>/gi)) {
+  for (const match of String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try { visit(JSON.parse(match[1].trim())); } catch { /* Ignore malformed JSON-LD. */ }
   }
   return { nodes, types: [...new Set(types)] };
@@ -85,11 +85,11 @@ export function auditAeo(html, visibleText) {
   if (!hasEntitySchema) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
   if (!hasSameAs) add("entity_identity_links", "No sameAs identity links were detected in structured data (optional cross-profile consistency improvement)", "low", 4);
   if (!hasContactIdentity && !/(address|telephone|email|contact)/i.test(text)) add("entity_contact", "Business contact identity is not clearly exposed in page content or structured data", "medium", 10);
-  if (!hasFaqSchema && !/(frequently asked questions|\\bfaq\\b)/i.test(text)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
+  if (!hasFaqSchema && !/(frequently asked questions|\bfaq\b)/i.test(text)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
   if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(text)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
   if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(text)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
   if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(text)) add("proof", "No customer proof, reviews or case-study language was detected", "low", 10);
-  if (!/<h1\\b/i.test(source) || !/<h2\\b/i.test(source)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
+  if (!/<h1\b/i.test(source) || !/<h2\b/i.test(source)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
   if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(text) && !hasOfferSchema) add("offer_clarity", "Specific services, products or course information may need clearer explanation", "medium", 12);
   return { score: Math.max(0, 100 - findings.reduce((n, f) => n + f.points, 0)), findings, schemaTypesDetected: structured.types.slice(0, 12) };
 }
