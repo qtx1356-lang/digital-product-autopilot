@@ -1,7 +1,7 @@
 const KEY="freelancepilot.workspace.v1";
 const TOKEN_KEY="freelancepilot.session";
-const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:(location.hostname.startsWith("feat-business-discovery-plat.")?"https://feat-business-discovery-platform-freelancepilot-api.qtx1356.workers.dev":"https://freelancepilot-api.qtx1356.workers.dev");
-let sessionToken=null, cloudMode=false, projectStatusFilter="";
+const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:"https://businessfix-ai-api.sanjivsinha06.workers.dev";
+let sessionToken=sessionStorage.getItem(TOKEN_KEY)||null, cloudMode=false, projectStatusFilter="";
 const $=id=>document.getElementById(id);
 const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
 const authGate=$("auth-gate");
@@ -177,12 +177,13 @@ async function loadCloudWorkspace(){
  const next=blank();
  for(const result of results)next[result.name]=result.rows.map(row=>fromCloud(result.name,row));
  db=next;hydrateProposalContacts();cloudMode=true;render();
- $("mode-pill").innerHTML="<i></i> Cloud database";
+ $("mode-pill").innerHTML="<i></i> Cloud workspace";
  $("auth-gate").classList.add("hidden");
+ const connectButton=$("connect-cloud-workspace");if(connectButton)connectButton.textContent="Disconnect";
  document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";
  document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";
  const notice=document.querySelector(".notice");
- if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";
+ if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured BusinessFix workspace. Local preview data in this browser has been preserved separately and has not been imported.";
  toast("Cloud workspace loaded.");
  // Secondary panels must never undo a successful login or hide its status.
  const tasks=[
@@ -829,4 +830,43 @@ $("business-leads-list")?.addEventListener("click",async event=>{
  finally{button.disabled=false;}
 });
 
-cloudMode=false;sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Public preview · local browser data";render();
+async function initializeWorkspace(){
+ authGate.classList.add("hidden");
+ $("mode-pill").innerHTML="<i></i> Public preview · local browser data";
+ render();
+ const button=$("connect-cloud-workspace");
+ if(button)button.textContent="Connect";
+ if(!sessionToken)return;
+ try{
+  const status=await api("/auth/session");
+  if(status.authenticated){await loadCloudWorkspace();return;}
+ }catch(error){console.warn("Saved cloud session is no longer valid:",error.message);}
+ sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);
+}
+async function connectCloudWorkspace(){
+ const button=$("connect-cloud-workspace");
+ if(cloudMode){
+  sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);cloudMode=false;db=load();render();
+  $("mode-pill").innerHTML="<i></i> Public preview · local browser data";
+  document.querySelector(".sidebar-bottom strong").textContent="Local preview";
+  document.querySelector(".sidebar-bottom small").textContent="Data saved in this browser";
+  if(button)button.textContent="Connect";
+  toast("Disconnected from cloud workspace.");
+  return;
+ }
+ const password=window.prompt("Enter your BusinessFix owner password to connect the secure cloud workspace:");
+ if(!password)return;
+ if(button){button.disabled=true;button.textContent="Connecting…";}
+ try{
+  const response=await fetch(API_BASE+"/auth/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password})});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok||!data.token)throw new Error(data.error||"Could not authenticate with the BusinessFix workspace.");
+  sessionToken=data.token;sessionStorage.setItem(TOKEN_KEY,sessionToken);
+  await loadCloudWorkspace();
+ }catch(error){
+  sessionToken=null;sessionStorage.removeItem(TOKEN_KEY);
+  toast(error.message);
+ }finally{if(button){button.disabled=false;if(!cloudMode)button.textContent="Connect";}}
+}
+$("connect-cloud-workspace")?.addEventListener("click",connectCloudWorkspace);
+void initializeWorkspace();
