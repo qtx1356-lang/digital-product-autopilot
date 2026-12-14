@@ -515,11 +515,9 @@ async function draftProposal(opp,options={}){
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
  const contactEmail=String(inferred.email||"").trim();
- if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)){
-   toast("No verified public client email was found. No proposal was created. The listing remains in Opportunities for contact research.");
-   return;
- }
- const applicationUrl=getOpportunityApplicationRoute(opp,inferred), contactMethod="Verified public email found on source page", eligibilityNote=inferred.eligibilityNote;
+ const applicationUrl=getOpportunityApplicationRoute(opp,inferred);
+ const contactMethod=contactEmail?"Verified public email found on source page":(inferred.contactMethod||"Contact details pending — review the original listing");
+ const eligibilityNote=inferred.eligibilityNote;
  
  const record={id:id(),opportunityId:opp.id,clientEmail:contactEmail,applicationUrl,contactMethod,title:"Proposal: "+opp.title,body:`Hello ${opp.client||"there"},
 
@@ -538,7 +536,7 @@ I can share relevant samples if helpful. I would be happy to confirm a fair quot
 Could you share the expected deliverables, deadline and any reference examples?
 
 Best regards
-Sanjiv Sinha`,status:"Draft — not sent",createdAt:new Date().toISOString()};
+Sanjiv Sinha`,status:contactEmail?"Draft — not sent":"Draft — contact pending",contactMethod,createdAt:new Date().toISOString()};
  if(cloudMode){
    const saved=await api("/api/proposals",{method:"POST",body:JSON.stringify(toCloud("proposals",record))});
    db.proposals.unshift({...record,...fromCloud("proposals",saved),applicationUrl:record.applicationUrl,contactMethod:record.contactMethod});
@@ -577,16 +575,14 @@ async function generateEligibleDrafts(){
   save();
   const eligible=db.opportunities.filter(o=>{
    const sourceText=[o.title,o.description,o.notes].filter(Boolean).join("\n");
-   const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
-   const validEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
    const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
    const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
     /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText);
-   return !existing.has(o.id)&&validEmail&&relevant&&!excluded;
+   return !existing.has(o.id)&&relevant&&!excluded;
   }).slice(0,20);
   if(!eligible.length){
    render();
-   toast("Checked "+checked+" listings. No explicit client email invitations were verified, so no proposals were created."+(contactErrors?" "+contactErrors+" contact checks failed.":""));
+   toast("Checked "+checked+" listings. No new eligible listings were found."+(contactErrors?" "+contactErrors+" contact checks failed.":""));
    return;
   }
   if(button)button.textContent="Generating drafts…";
