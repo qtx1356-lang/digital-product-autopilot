@@ -220,17 +220,17 @@ async function ensureEmailScheduleTables(env) {
 async function getNextProposalEmailSlot(env, requestedAt = Date.now() + 10 * 60000) {
   await ensureEmailScheduleTables(env);
   const now = Date.now();
-  const latestQueued = await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
-  const latestSent = await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
-  const latestTime = Math.max(latestQueued?.latest ? Date.parse(latestQueued.latest) : 0, latestSent?.latest ? Date.parse(latestSent.latest) : 0);
   const sent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at IS NOT NULL").all();
   const queued = await env.DB.prepare("SELECT scheduled_at AS at FROM proposal_email_schedule WHERE status='queued'").all();
   const times = [...(sent.results || []), ...(queued.results || [])].map(row => Date.parse(row.at)).filter(Number.isFinite);
-  let candidate = Math.max(now + 10 * 60000, Number(requestedAt) || 0, latestTime ? latestTime + 60 * 60000 : 0);
   const istDay = timestamp => new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(timestamp));
+  let candidate = Math.max(now + 10 * 60000, Number(requestedAt) || 0);
   for (let pass = 0; pass < 1000; pass++) {
     const day = istDay(candidate);
-    const inDay = times.filter(at => istDay(at) === day && at <= candidate).sort((a,b)=>a-b);
+    const sameDay = times.filter(at => istDay(at) === day).sort((a,b)=>a-b);
+    const latestSameDay = sameDay.length ? sameDay[sameDay.length - 1] : 0;
+    candidate = Math.max(candidate, latestSameDay ? latestSameDay + 60 * 60000 : 0);
+    const inDay = times.filter(at => istDay(at) === day && at <= candidate);
     if (inDay.length < 10) return new Date(candidate).toISOString();
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(new Date(candidate));
     const part = name => Number(parts.find(item => item.type === name)?.value || 0);
