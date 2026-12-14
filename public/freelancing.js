@@ -176,7 +176,18 @@ async function loadCloudWorkspace(){
  }));
  const next=blank();
  for(const result of results)next[result.name]=result.rows.map(row=>fromCloud(result.name,row));
- db=next;hydrateProposalContacts();cloudMode=true;render();
+ db=next;hydrateProposalContacts();cloudMode=true;
+ // Remove unsent legacy drafts that have no recipient email. Sent, scheduled and replied records are preserved.
+ let removedRecipientless=0;
+ for(const proposal of [...db.proposals]){
+  const hasEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(proposal.clientEmail||"").trim());
+  const protectedRecord=!!proposal.sentAt||!!proposal.scheduledAt||!!proposal.replyReceivedAt||["Sent","Scheduled"].includes(String(proposal.status||""));
+  if(!hasEmail&&!protectedRecord){
+   try{await api("/api/proposals/"+encodeURIComponent(proposal.id),{method:"DELETE"});db.proposals=db.proposals.filter(item=>item.id!==proposal.id);removedRecipientless++;}
+   catch(error){console.warn("Could not remove recipient-less proposal "+proposal.id,error);}
+  }
+ }
+ render();
  $("mode-pill").innerHTML="<i></i> Cloud database";
   $("workspace-logout").hidden=false;
  $("auth-gate").classList.add("hidden");
@@ -515,6 +526,10 @@ async function draftProposal(opp,options={}){
  const contactText=[opp.description,opp.notes].filter(Boolean).join("\n");
  const inferred=inferContactDetails(contactText,"");
  const contactEmail=String(inferred.email||"").trim();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)){
+  toast("No verified recipient email found. Proposal not created.");
+  return;
+ }
  const applicationUrl=getOpportunityApplicationRoute(opp,inferred);
  const contactMethod=contactEmail?"Verified public email found on source page":(inferred.contactMethod||"Contact details pending — review the original listing");
  const eligibilityNote=inferred.eligibilityNote;
@@ -578,11 +593,13 @@ async function generateEligibleDrafts(){
    const relevant=/\b(hiring|looking for|seeking|freelance|freelancer|project|need(?:s|ing)?|wanted|job|contract|apply|editor|developer|designer|wordpress|seo|video|social media|thumbnail|graphic|excel|data entry|writer|content)\b/i.test(sourceText);
    const excluded=/\b(Not Eligible|Closed|Won)\b/i.test(String(o.status||"")) ||
     /full[- ]time\b/i.test(sourceText) && !/freelance|project[- ]based|independent contractor|contract\b/i.test(sourceText);
-   return !existing.has(o.id)&&relevant&&!excluded;
+   const contact=inferContactDetails([o.description,o.notes].filter(Boolean).join("\n"),"");
+   const hasVerifiedRecipient=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(contact.email||"").trim());
+   return !existing.has(o.id)&&relevant&&!excluded&&hasVerifiedRecipient;
   }).slice(0,20);
   if(!eligible.length){
    render();
-   toast("Checked "+checked+" listings. No new eligible listings were found."+(contactErrors?" "+contactErrors+" contact checks failed.":""));
+   toast("Checked "+checked+" listings. No new listings with verified recipient emails were found."+(contactErrors?" "+contactErrors+" contact checks failed.":""));
    return;
   }
   if(button)button.textContent="Generating drafts…";
@@ -592,7 +609,7 @@ async function generateEligibleDrafts(){
    catch(error){failed++;console.warn("Draft generation failed for "+opportunity.id,error);}
   }
   render();
-  toast("Checked "+checked+" listings; "+created+" verified proposals created; "+failed+" skipped or failed. No emails were sent.");
+  toast("Checked "+checked+" listings; "+created+" proposals with verified recipient emails created; "+failed+" skipped or failed. Listings without a verified recipient were excluded. No emails were sent.");
  }catch(error){toast("Draft generation stopped: "+error.message);}
  finally{if(button){button.disabled=false;button.textContent="Generate eligible drafts";}}
 }
