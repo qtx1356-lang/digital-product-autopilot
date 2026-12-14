@@ -228,6 +228,25 @@ $("login-form").addEventListener("submit",async e=>{
   button.disabled=false;button.textContent="Sign in securely";
  }
 });
+const changePasswordForm=$("change-password-form");
+changePasswordForm?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(!cloudMode||!sessionToken){toast("Sign in to your cloud workspace before changing its password.");return;}
+ const currentPassword=$("current-workspace-password").value;
+ const newPassword=$("new-workspace-password").value;
+ const confirmPassword=$("confirm-workspace-password").value;
+ const help=$("change-password-help"),button=$("change-password-submit");
+ if(newPassword.length<12){help.textContent="Use at least 12 characters for the new password.";return;}
+ if(newPassword!==confirmPassword){help.textContent="The new passwords do not match.";return;}
+ button.disabled=true;button.textContent="Updating…";help.textContent="Verifying your current password…";
+ try{
+  const result=await api("/auth/change-password",{method:"POST",body:JSON.stringify({currentPassword,newPassword})});
+  help.textContent=result.message||"Password updated successfully.";
+  changePasswordForm.reset();
+  toast("Workspace password updated.");
+ }catch(error){help.textContent=error.message||"Could not update password. Please retry.";}
+ finally{button.disabled=false;button.textContent="Update password";}
+});
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
 const titles={overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
