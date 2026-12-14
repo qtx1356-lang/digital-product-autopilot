@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  auditAeo,
   setBusinessWhatsAppConsent,
   sendBusinessWhatsAppTemplate
 } from "./business-discovery.js";
@@ -121,4 +122,26 @@ test("an existing send lock blocks a duplicate request before contacting Meta", 
     globalThis.fetch = originalFetch;
   }
   assert.equal(fetchCalled, false);
+});
+
+test("AEO audit parses nested JSON-LD graphs and recognizes business identity signals", () => {
+  const html = `<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"LocalBusiness","name":"Example Services","sameAs":["https://www.linkedin.com/company/example"],"address":{"@type":"PostalAddress","streetAddress":"1 Main Street"},"telephone":"+911234567890"},{"@type":"Service","name":"Repairs"}]}</script><h1>Example Services</h1><h2>Repairs</h2>`;
+  const result = auditAeo(html, "About us. Certified experts. Areas served in Patna. Customer reviews. Repair services and pricing. Contact our team.");
+  assert.ok(result.schemaTypesDetected.includes("LocalBusiness"));
+  assert.ok(result.schemaTypesDetected.includes("Service"));
+  assert.equal(result.findings.some(item => item.key === "entity_schema"), false);
+  assert.equal(result.findings.some(item => item.key === "entity_identity_links"), false);
+  assert.equal(result.findings.some(item => item.key === "entity_contact"), false);
+});
+
+test("AEO audit reports malformed or missing JSON-LD without pretending it is valid", () => {
+  const result = auditAeo('<script type="application/ld+json">{bad json}</script>', "A local service website.");
+  assert.deepEqual(result.schemaTypesDetected, []);
+  assert.ok(result.findings.some(item => item.key === "entity_schema"));
+  assert.ok(result.findings.some(item => item.key === "entity_identity_links"));
+});
+
+test("AEO audit recognizes FAQPage JSON-LD", () => {
+  const result = auditAeo('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What areas do you serve?"}]}</script>', "Services and pricing.");
+  assert.equal(result.findings.some(item => item.key === "faq_content"), false);
 });
