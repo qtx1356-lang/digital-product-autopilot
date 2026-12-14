@@ -1741,6 +1741,40 @@ export default {
       catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
     }
 
+    const businessConvertMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/convert-to-project$/);
+    if (businessConvertMatch && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        const businessId = businessConvertMatch[1];
+        const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+        if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+        if (body.termsConfirmed !== true) return withCors(json({ error: "Confirm that the client has accepted the scope, price and timeline before creating a project." }, 400), origin, allowedOrigins);
+        const scope = String(body.scope || "").trim();
+        const amount = Number(body.agreedAmount);
+        const dueDate = String(body.dueDate || "").trim();
+        const clientEmail = String(body.clientEmail || lead.public_email || "").trim();
+        if (scope.length < 20 || scope.length > 10000) return withCors(json({ error: "Enter the agreed project scope (20–10,000 characters)." }, 400), origin, allowedOrigins);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return withCors(json({ error: "Enter a valid agreed project amount greater than zero." }, 400), origin, allowedOrigins);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(Date.parse(dueDate + "T00:00:00Z"))) return withCors(json({ error: "Enter the agreed delivery date." }, 400), origin, allowedOrigins);
+        if (clientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) return withCors(json({ error: "Enter a valid client email address." }, 400), origin, allowedOrigins);
+        const existing = await env.DB.prepare("SELECT id,name FROM projects WHERE source_business_lead_id=? LIMIT 1").bind(businessId).first();
+        if (existing) return withCors(json({ error: "A project already exists for this business lead.", projectId: existing.id, projectName: existing.name }, 409), origin, allowedOrigins);
+        const clientId = crypto.randomUUID();
+        const projectId = crypto.randomUUID();
+        const projectName = String(body.projectName || (lead.business_name + " — agreed project")).trim().slice(0,160);
+        const clientName = String(body.clientName || lead.business_name).trim().slice(0,160);
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO clients (id,name,email,website,notes) VALUES (?,?,?,?,?)").bind(clientId,clientName,clientEmail || null,lead.website_url,"Created from an owner-confirmed BusinessFix AI agreement."),
+          env.DB.prepare("INSERT INTO projects (id,name,client_name,agreed_amount,due_date,status,scope,source_business_lead_id,client_email) VALUES (?,?,?,?,?,'Client approved',?,?,?)").bind(projectId,projectName,clientName,amount,dueDate,scope,businessId,clientEmail || null),
+          env.DB.prepare("UPDATE business_leads SET status='won',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId),
+          env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_project_created','project',?,?,?)").bind(projectId,"Owner-confirmed business lead converted to an approved project",JSON.stringify({businessId,clientId,agreedAmount:amount,dueDate,clientEmail:clientEmail || null}))
+        ]);
+        return withCors(json({ created:true, clientId, projectId, projectName, clientName, agreedAmount:amount, dueDate }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not create the approved project.").slice(0,240) }, 400), origin, allowedOrigins);
+      }
+    }
+
     const businessStatusMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/status$/);
     if (businessStatusMatch && request.method === "PATCH") {
       const body = await request.json().catch(() => ({}));
