@@ -1358,6 +1358,11 @@ async function verifySession(token, secret) {
   }
 }
 
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(String(value)));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function sameSecret(candidate, expected) {
   const [a, b] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
@@ -1440,13 +1445,48 @@ export default {
       try {
         const body = await request.json();
         const password = typeof body?.password === "string" ? body.password : "";
-        if (password.length < 1 || password.length > 256 || !(await sameSecret(password, env.APP_LOGIN_PASSWORD))) {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS workspace_auth (id TEXT PRIMARY KEY CHECK(id='owner'), password_hash TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        const storedPassword = await env.DB.prepare("SELECT password_hash FROM workspace_auth WHERE id='owner' LIMIT 1").first();
+        const passwordMatches = storedPassword
+          ? await sameSecret(await sha256Hex(password), storedPassword.password_hash)
+          : await sameSecret(password, env.APP_LOGIN_PASSWORD || "");
+        if (password.length < 1 || password.length > 256 || !passwordMatches) {
           return withCors(json({ error: "Invalid login details." }, 401), origin, allowedOrigins);
         }
         const token = await createSession(env.SESSION_SIGNING_KEY);
         return withCors(json({ token, expiresIn: SESSION_TTL_SECONDS }), origin, allowedOrigins);
       } catch {
         return withCors(json({ error: "Invalid request." }, 400), origin, allowedOrigins);
+      }
+    }
+
+    if (url.pathname === "/auth/change-password" && request.method === "POST") {
+      if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(token, env.SESSION_SIGNING_KEY))) {
+        return withCors(json({ error: "Your session has expired. Sign in again." }, 401), origin, allowedOrigins);
+      }
+      try {
+        const body = await request.json();
+        const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
+        const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+        if (newPassword.length < 12 || newPassword.length > 256) {
+          return withCors(json({ error: "New password must be between 12 and 256 characters." }, 400), origin, allowedOrigins);
+        }
+        if (currentPassword === newPassword) {
+          return withCors(json({ error: "Choose a new password different from your current password." }, 400), origin, allowedOrigins);
+        }
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS workspace_auth (id TEXT PRIMARY KEY CHECK(id='owner'), password_hash TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        const storedPassword = await env.DB.prepare("SELECT password_hash FROM workspace_auth WHERE id='owner' LIMIT 1").first();
+        const currentMatches = storedPassword
+          ? await sameSecret(await sha256Hex(currentPassword), storedPassword.password_hash)
+          : await sameSecret(currentPassword, env.APP_LOGIN_PASSWORD || "");
+        if (!currentMatches) return withCors(json({ error: "Current password is incorrect." }, 401), origin, allowedOrigins);
+        await env.DB.prepare("INSERT INTO workspace_auth (id, password_hash, updated_at) VALUES ('owner', ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET password_hash=excluded.password_hash, updated_at=CURRENT_TIMESTAMP")
+          .bind(await sha256Hex(newPassword)).run();
+        return withCors(json({ changed: true, message: "Workspace password updated." }), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: "Could not update password. Please retry." }, 500), origin, allowedOrigins);
       }
     }
 
