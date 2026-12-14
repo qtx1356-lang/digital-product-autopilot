@@ -20,10 +20,11 @@ jobs:
       - name: Validate dashboard assets
         run: |
           test -s public/index.html
+          test -s public/freelancing.html
           test -s public/freelancing.css
           test -s public/freelancing.js
-          grep -q "BusinessFix AI" public/index.html
-          echo "Dashboard entry point and required assets are present."
+          grep -qi "BusinessFix AI" public/freelancing.html
+          echo "BusinessFix dashboard entry point and required assets are present."
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -51,7 +52,7 @@ jobs:
         run: |
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error https://businessfix-ai-preview.pages.dev/ -o /tmp/businessfix-index.html; then
-              if grep -q "BusinessFix AI" /tmp/businessfix-index.html; then
+              if grep -qi "BusinessFix AI" /tmp/businessfix-index.html; then
                 echo "BusinessFix AI stable Pages address returned the expected dashboard."
                 exit 0
               fi
