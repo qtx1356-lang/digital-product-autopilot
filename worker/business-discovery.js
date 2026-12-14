@@ -49,22 +49,49 @@ function extractPhone(html) {
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
-function auditAeo(html, visibleText) {
-  const lower = String(html || "").toLowerCase();
+function collectJsonLd(html) {
+  const nodes = [];
+  const types = [];
+  const visit = value => {
+    if (Array.isArray(value)) { for (const item of value) visit(item); return; }
+    if (!value || typeof value !== "object") return;
+    nodes.push(value);
+    const rawType = value["@type"];
+    if (Array.isArray(rawType)) types.push(...rawType.map(String));
+    else if (rawType) types.push(String(rawType));
+    for (const [key, child] of Object.entries(value)) {
+      if (key !== "@context" && child && typeof child === "object") visit(child);
+    }
+  };
+  for (const match of String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { visit(JSON.parse(match[1].trim())); } catch { /* Ignore malformed JSON-LD. */ }
+  }
+  return { nodes, types: [...new Set(types)] };
+}
+
+export function auditAeo(html, visibleText) {
+  const source = String(html || "");
+  const text = String(visibleText || "");
   const findings = [];
   const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
-  const jsonLd = [...String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
-  const schemas = jsonLd.map(x => x[1]).join(" ").toLowerCase();
-  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
-  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
-  if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
-  if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
-  if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
-  if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(visibleText)) add("proof", "No customer proof, reviews or case-study language was detected", "low", 10);
-  if (!/<h1\b/i.test(html) || !/<h2\b/i.test(html)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
-  if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(visibleText)) add("offer_clarity", "Specific services, products or course information may need clearer explanation", "medium", 12);
-  const score = Math.max(0, 100 - findings.reduce((n, f) => n + f.points, 0));
-  return { score, findings, schemaTypesDetected: (schemas.match(/"@type"\s*:\s*"[^"]+"/g) || []).slice(0, 12) };
+  const structured = collectJsonLd(source);
+  const normalizedTypes = structured.types.map(type => type.toLowerCase().replace(/[^a-z]/g, ""));
+  const entityTypes = ["organization","localbusiness","professionalservice","educationalorganization","course","plumber","electrician","roofingcontractor","hvacbusiness"];
+  const hasEntitySchema = normalizedTypes.some(type => entityTypes.some(known => type === known || type.endsWith(known)));
+  const hasFaqSchema = normalizedTypes.some(type => type === "faqpage" || type === "question" || type === "answer");
+  const hasSameAs = structured.nodes.some(node => node.sameAs && (Array.isArray(node.sameAs) ? node.sameAs.length : String(node.sameAs).trim()));
+  const hasContactIdentity = structured.nodes.some(node => node.address || node.telephone || node.email || node.contactPoint);
+  const hasOfferSchema = structured.nodes.some(node => node.hasOfferCatalog || node.makesOffer || node.offers || node.hasCourse);
+  if (!hasEntitySchema) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
+  if (!hasSameAs) add("entity_identity_links", "No sameAs identity links were detected in structured data (optional cross-profile consistency improvement)", "low", 4);
+  if (!hasContactIdentity && !/(address|telephone|email|contact)/i.test(text)) add("entity_contact", "Business contact identity is not clearly exposed in page content or structured data", "medium", 10);
+  if (!hasFaqSchema && !/(frequently asked questions|\bfaq\b)/i.test(text)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
+  if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(text)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
+  if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(text)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
+  if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(text)) add("proof", "No customer proof, reviews or case-study language was detected", "low", 10);
+  if (!/<h1\b/i.test(source) || !/<h2\b/i.test(source)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
+  if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(text) && !hasOfferSchema) add("offer_clarity", "Specific services, products or course information may need clearer explanation", "medium", 12);
+  return { score: Math.max(0, 100 - findings.reduce((n, f) => n + f.points, 0)), findings, schemaTypesDetected: structured.types.slice(0, 12) };
 }
 
 function textFromHtml(html) {
