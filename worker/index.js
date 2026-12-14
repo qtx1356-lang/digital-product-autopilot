@@ -220,7 +220,7 @@ async function ensureEmailScheduleTables(env) {
 async function getNextProposalEmailSlot(env, requestedAt = Date.now() + 10 * 60000) {
   await ensureEmailScheduleTables(env);
   const now = Date.now();
-  const sent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at IS NOT NULL").all();
+  const sent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted'").all();
   const queued = await env.DB.prepare("SELECT scheduled_at AS at FROM proposal_email_schedule WHERE status='queued'").all();
   const times = [...(sent.results || []), ...(queued.results || [])].map(row => Date.parse(row.at)).filter(Number.isFinite);
   const istDay = timestamp => new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(timestamp));
@@ -256,7 +256,7 @@ async function processScheduledProposalEmails(env) {
   await ensureEmailScheduleTables(env);
   const now = new Date();
   // The daily cap follows the India calendar day, not a rolling 24-hour window.
-  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes') = date('now', '+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN sent_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM proposals WHERE sent_at IS NOT NULL").first();
+  const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes') = date('now', '+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN datetime(sent_at) >= datetime('now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour, MAX(sent_at) AS last_sent FROM (SELECT sent_at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS sent_at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted')").first();
   if (Number(counts?.sent_day || 0) >= 10) {
     await deferQueuedProposalEmailsToNextISTDay(env, now);
     return;
@@ -266,7 +266,7 @@ async function processScheduledProposalEmails(env) {
   if (!item) return;
   try {
     const session = await createSession(env.SESSION_SIGNING_KEY);
-    const response = await fetch("https://freelancepilot-api.qtx1356.workers.dev/api/proposals/" + encodeURIComponent(item.proposal_id) + "/send", { method:"POST", headers:{authorization:"Bearer "+session,"content-type":"application/json"}, body:JSON.stringify({approved:true,to:item.to_email,subject:item.subject,body:item.body}) });
+    const response = await fetch("https://businessfix-ai-api.sanjivsinha06.workers.dev/api/proposals/" + encodeURIComponent(item.proposal_id) + "/send", { method:"POST", headers:{authorization:"Bearer "+session,"content-type":"application/json"}, body:JSON.stringify({approved:true,to:item.to_email,subject:item.subject,body:item.body}) });
     const result = await response.json().catch(()=>({}));
     if (response.ok) await env.DB.prepare("UPDATE proposal_email_schedule SET status='sent', sent_at=CURRENT_TIMESTAMP, last_error=NULL WHERE id=? AND status='queued'").bind(item.id).run();
     else await env.DB.prepare("UPDATE proposal_email_schedule SET status=?, last_error=? WHERE id=? AND status='queued'").bind(response.status===429||response.status>=500?"queued":"failed",String(result.error||"Scheduled send failed").slice(0,240),item.id).run();
@@ -709,6 +709,29 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       }
 }
 
+async function processBusinessLeadOutreachDrafts(env, limit = 3) {
+  if (!env.DB) return { created: 0, skipped: "Database unavailable." };
+  const candidates = await env.DB.prepare(
+    "SELECT b.id FROM business_leads b WHERE b.status IN ('discovered','qualified') AND b.public_email IS NOT NULL AND trim(b.public_email) != '' AND b.last_audited_at IS NOT NULL AND (b.findings_json != '[]' OR b.aeo_findings_json != '[]') AND NOT EXISTS (SELECT 1 FROM business_outreach_drafts d WHERE d.business_id=b.id AND d.channel='email') ORDER BY b.updated_at ASC LIMIT ?"
+  ).bind(Math.max(1, Math.min(10, Number(limit) || 3))).all();
+  let created = 0;
+  const skipped = [];
+  for (const row of candidates.results || []) {
+    try {
+      const lead = await env.DB.prepare("SELECT public_email FROM business_leads WHERE id=? LIMIT 1").bind(row.id).first();
+      if (!lead || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(lead.public_email || "").trim())) {
+        skipped.push({ businessId: row.id, reason: "No valid public email." });
+        continue;
+      }
+      await createBusinessOutreachDraft(env, row.id);
+      created++;
+    } catch (error) {
+      skipped.push({ businessId: row.id, reason: String(error?.message || error).slice(0, 160) });
+    }
+  }
+  return { created, considered: (candidates.results || []).length, skipped };
+}
+
 async function runScheduledAutopilot(env) {
   if (!env.DB) return;
   await ensureAutomationTables(env);
@@ -788,6 +811,12 @@ async function runScheduledAutopilot(env) {
       summary.projectWork = await processApprovedProjectWork(env);
     } catch (error) {
       summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0, 220) };
+    }
+
+    try {
+      summary.businessOutreach = await processBusinessLeadOutreachDrafts(env, 3);
+    } catch (error) {
+      summary.businessOutreach = { created: 0, error: String(error?.message || error).slice(0, 220) };
     }
 
     if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
@@ -1871,7 +1900,7 @@ export default {
         const ids = [...new Set((Array.isArray(body.proposalIds) ? body.proposalIds : []).map(value => String(value || "").trim()).filter(value => /^[A-Za-z0-9_-]{1,120}$/.test(value)))].slice(0, 50);
         if (!ids.length) return withCors(json({ error: "Select at least one proposal to schedule." }, 400), origin, allowedOrigins);
         const todayIST = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
-        const dayCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at IS NOT NULL AND date(datetime(sent_at), '+330 minutes') = ? THEN 1 ELSE 0 END) AS sent_day FROM proposals").bind(todayIST).first();
+        const dayCounts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes') = ? THEN 1 ELSE 0 END) AS sent_day FROM (SELECT sent_at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS sent_at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted')").bind(todayIST).first();
         const queuedToday = await env.DB.prepare("SELECT COUNT(*) AS total FROM proposal_email_schedule WHERE status='queued' AND date(datetime(scheduled_at), '+330 minutes') = ?").bind(todayIST).first();
         let remaining = Math.max(0, 10 - Number(dayCounts?.sent_day || 0) - Number(queuedToday?.total || 0));
         const scheduled = [], skipped = [];
