@@ -1375,7 +1375,7 @@ async function sameSecret(candidate, expected) {
   return difference === 0;
 }
 
-const PASSWORD_HASH_ITERATIONS = 310000;
+const PASSWORD_HASH_ITERATIONS = 100000;
 const PASSWORD_HASH_PREFIX = "pbkdf2-sha256";
 
 function bytesToHex(bytes) {
@@ -1404,7 +1404,7 @@ async function verifyStoredPassword(password, storedHash) {
     const parts = storedHash.split("$");
     if (parts.length !== 4) return { valid: false, needsUpgrade: false };
     const iterations = Number(parts[1]);
-    if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 600000) {
+    if (!Number.isInteger(iterations) || iterations < 100000 || iterations > 100000) {
       return { valid: false, needsUpgrade: false };
     }
     try {
