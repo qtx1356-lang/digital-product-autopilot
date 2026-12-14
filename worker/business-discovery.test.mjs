@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   auditAeo,
+  extractSearchResults,
+  searchPublicWebFallback,
   setBusinessWhatsAppConsent,
   sendBusinessWhatsAppTemplate
 } from "./business-discovery.js";
@@ -144,4 +146,47 @@ test("AEO audit reports malformed or missing JSON-LD without pretending it is va
 test("AEO audit recognizes FAQPage JSON-LD", () => {
   const result = auditAeo('<script type="application/ld+json">{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What areas do you serve?"}]}</script>', "Services and pricing.");
   assert.equal(result.findings.some(item => item.key === "faq_content"), false);
+});
+
+test("DuckDuckGo parser unwraps redirect URLs and extracts business titles", () => {
+  const html = '<a rel="nofollow" class="result__a" href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F&rut=abc">Example Plumbing</a>';
+  const results = extractSearchResults(html, "ddg");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].url, "https://example.org/");
+  assert.equal(results[0].title, "Example Plumbing");
+});
+
+test("Bing RSS parser extracts result links, titles and snippets", () => {
+  const xml = '<rss><channel><item><title>Example Coaching</title><link>https://coaching.example/</link><description>Local coaching centre</description></item></channel></rss>';
+  const results = extractSearchResults(xml, "bing");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].url, "https://coaching.example/");
+  assert.equal(results[0].title, "Example Coaching");
+  assert.match(results[0].content, /Local coaching centre/);
+});
+
+test("free search falls back to Bing RSS when DuckDuckGo is unavailable", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(String(url));
+    if (calls.length === 1) return new Response("rate limited", { status: 429 });
+    return new Response('<rss><channel><item><title>Fallback Business</title><link>https://fallback.example/</link><description>Fallback snippet</description></item></channel></rss>', { status: 200, headers: { "content-type": "application/rss+xml" } });
+  };
+  try {
+    const result = await searchPublicWebFallback("plumbing company India");
+    assert.equal(result.source, "bing");
+    assert.equal(result.results[0].url, "https://fallback.example/");
+    assert.equal(calls.length, 2);
+    assert.match(calls[0], /duckduckgo/);
+    assert.match(calls[1], /bing.com/);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("free search reports a retryable error when both public providers fail", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("unavailable", { status: 503 });
+  try {
+    await assert.rejects(searchPublicWebFallback("coaching centre India"), /Free public search temporarily unavailable/);
+  } finally { globalThis.fetch = originalFetch; }
 });
