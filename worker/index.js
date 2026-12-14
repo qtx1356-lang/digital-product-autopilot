@@ -223,17 +223,18 @@ async function getNextProposalEmailSlot(env, requestedAt = Date.now() + 10 * 600
   const latestQueued = await env.DB.prepare("SELECT MAX(scheduled_at) AS latest FROM proposal_email_schedule WHERE status='queued'").first();
   const latestSent = await env.DB.prepare("SELECT MAX(sent_at) AS latest FROM proposals WHERE sent_at IS NOT NULL").first();
   const latestTime = Math.max(latestQueued?.latest ? Date.parse(latestQueued.latest) : 0, latestSent?.latest ? Date.parse(latestSent.latest) : 0);
-  const cutoff = new Date(now - 24 * 60 * 60000).toISOString();
-  const recent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at >= ? UNION ALL SELECT scheduled_at AS at FROM proposal_email_schedule WHERE status='queued' AND scheduled_at >= ? ORDER BY at ASC").bind(cutoff, cutoff).all();
-  const times = (recent.results || []).map(row => Date.parse(row.at)).filter(Number.isFinite).sort((a, b) => a - b);
+  const sent = await env.DB.prepare("SELECT sent_at AS at FROM proposals WHERE sent_at IS NOT NULL").all();
+  const queued = await env.DB.prepare("SELECT scheduled_at AS at FROM proposal_email_schedule WHERE status='queued'").all();
+  const times = [...(sent.results || []), ...(queued.results || [])].map(row => Date.parse(row.at)).filter(Number.isFinite);
   let candidate = Math.max(now + 10 * 60000, Number(requestedAt) || 0, latestTime ? latestTime + 60 * 60000 : 0);
-  // Re-check the entire rolling 24-hour window after every shift. This also
-  // clamps manually selected later times when they would create an 11th send.
+  const istDay = timestamp => new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date(timestamp));
   for (let pass = 0; pass < 1000; pass++) {
-    const windowStart = candidate - 24 * 60 * 60000;
-    const inWindow = times.filter(at => at > windowStart && at <= candidate);
-    if (inWindow.length < 10) return new Date(candidate).toISOString();
-    candidate = inWindow[0] + 24 * 60 * 60000 + 60000;
+    const day = istDay(candidate);
+    const inDay = times.filter(at => istDay(at) === day && at <= candidate).sort((a,b)=>a-b);
+    if (inDay.length < 10) return new Date(candidate).toISOString();
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(new Date(candidate));
+    const part = name => Number(parts.find(item => item.type === name)?.value || 0);
+    candidate = Date.UTC(part("year"), part("month") - 1, part("day") + 1) - 330 * 60000 + 10 * 60000;
   }
   throw new Error("Could not find an available email slot within the scheduling window.");
 }
