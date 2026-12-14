@@ -709,6 +709,70 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       }
 }
 
+async function processBusinessLeadReplies(env, limit = 20) {
+  if (!env.DB) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Database unavailable." };
+  const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
+  if (!connection) return { checked: 0, repliesFound: 0, draftsCreated: 0, skipped: "Gmail is not connected." };
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Gmail API credentials are not configured." };
+  const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
+  });
+  const tokenData = await tokenResponse.json().catch(() => ({}));
+  if (!tokenResponse.ok || !tokenData.access_token) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Gmail permission needs refreshing." };
+  const headers = { authorization: "Bearer " + tokenData.access_token };
+  const sent = await env.DB.prepare("SELECT e.id,e.business_id,e.recipient,e.provider_message_id,b.business_name,b.public_email,d.subject AS sent_subject FROM business_channel_events e JOIN business_leads b ON b.id=e.business_id LEFT JOIN business_outreach_drafts d ON d.id=json_extract(e.details_json,'$.draftId') WHERE e.channel='email' AND e.event_type='message_accepted' AND e.provider_message_id IS NOT NULL ORDER BY e.created_at DESC LIMIT ?")
+    .bind(Math.max(1, Math.min(50, Number(limit) || 20))).all();
+  let checked = 0, repliesFound = 0, draftsCreated = 0, failures = 0;
+  for (const item of sent.results || []) {
+    checked++;
+    try {
+      const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(item.provider_message_id) + "?format=metadata", { headers });
+      if (!sentResponse.ok) { failures++; continue; }
+      const sentMessage = await sentResponse.json();
+      if (!sentMessage.threadId) continue;
+      const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
+      if (!threadResponse.ok) { failures++; continue; }
+      const thread = await threadResponse.json();
+      const messages = thread.messages || [];
+      const sentIndex = messages.findIndex(message => message.id === item.provider_message_id);
+      if (sentIndex < 0) continue;
+      const inbound = messages.slice(sentIndex + 1).filter(message => {
+        const from = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
+        const match = from.match(/<([^>]+)>/) || from.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+        const sender = (match?.[1] || match?.[0] || "").toLowerCase();
+        return sender && sender !== String(connection.email || "").toLowerCase() && !/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(from);
+      });
+      if (!inbound.length) continue;
+      const latest = inbound[inbound.length - 1];
+      const prior = await env.DB.prepare("SELECT id FROM business_channel_events WHERE channel='email' AND event_type='reply_received' AND provider_message_id=? LIMIT 1").bind(latest.id).first();
+      if (prior) continue;
+      const messageHeaders = latest.payload?.headers || [];
+      const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || item.recipient || "Business contact";
+      const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
+      const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
+      const snippet = String(latest.snippet || "").slice(0, 500);
+      const classification = classifyInboundReply(replySubject, snippet);
+      const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
+      await env.DB.prepare("INSERT INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
+        .bind(crypto.randomUUID(), item.business_id, from, latest.id, classification, JSON.stringify(details)).run();
+      repliesFound++;
+      if (["positive", "question", "needs_review"].includes(classification)) {
+        const replyBody = classification === "positive"
+          ? "Hello,\n\nThank you for your positive reply. I would be glad to discuss the work. Before confirming anything, could you share the exact deliverables, preferred deadline, and any reference material? I will then prepare a clear scope, quote, and milestone plan for your approval.\n\nRegards,\nSanjiv Sinha"
+          : "Hello,\n\nThank you for getting back to me. I appreciate your message. Could you please share a little more detail about your requirements, expected outcome, and preferred timeline? I will review them and suggest a suitable next step.\n\nRegards,\nSanjiv Sinha";
+        const replyDraft = "Reply to: " + from + "\nOriginal message: " + latest.id + "\n\n" + replyBody;
+        await env.DB.prepare("INSERT INTO business_outreach_drafts (id,business_id,channel,recipient,subject,body,status) VALUES (?,?, 'email_reply',?,?,?,'draft')")
+          .bind(crypto.randomUUID(), item.business_id, item.recipient, "Re: " + String(replySubject).slice(0, 180), replyDraft).run();
+        draftsCreated++;
+      }
+      if (classification === "positive") await env.DB.prepare("UPDATE business_leads SET status='interested',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('won','not_a_fit')").bind(item.business_id).run();
+    } catch (error) { failures++; }
+  }
+  return { checked, repliesFound, draftsCreated, failures };
+}
+
 async function processBusinessLeadOutreachDrafts(env, limit = 3) {
   if (!env.DB) return { created: 0, skipped: "Database unavailable." };
   const candidates = await env.DB.prepare(
@@ -817,6 +881,12 @@ async function runScheduledAutopilot(env) {
       summary.businessOutreach = await processBusinessLeadOutreachDrafts(env, 3);
     } catch (error) {
       summary.businessOutreach = { created: 0, error: String(error?.message || error).slice(0, 220) };
+    }
+    
+    try {
+      summary.businessReplyCheck = await processBusinessLeadReplies(env, 20);
+    } catch (error) {
+      summary.businessReplyCheck = { checked: 0, repliesFound: 0, draftsCreated: 0, error: String(error?.message || error).slice(0, 220) };
     }
 
     if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
@@ -1650,11 +1720,12 @@ export default {
     }
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type IN ('send_started','message_accepted','send_failed') ORDER BY created_at DESC LIMIT 1) AS email_send_state,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_classification,(SELECT recipient FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_from,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_details FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
+      const replyStats = await env.DB.prepare("SELECT COUNT(*) AS replies FROM business_channel_events WHERE channel='email' AND event_type='reply_received'").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
-      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0) } }), origin, allowedOrigins);
+      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0), emailReplies: Number(replyStats?.replies || 0) } }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
