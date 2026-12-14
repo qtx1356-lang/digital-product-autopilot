@@ -37,3 +37,15 @@
 
 /* Overview: separated counter groups and distinct status colors. */
 .overview-core-stats{margin-bottom:8px}.overview-counter-group{margin-top:22px}.overview-counter-group .section-heading{margin:0 0 13px}.overview-counter-group .section-heading h2{font-size:15px}.overview-counter-group .section-heading p{font-size:11px}.overview-email-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-project-stats{grid-template-columns:repeat(3,minmax(0,1fr))}.blue{background:#e9f2ff;color:#3977c9}.teal{background:#e4f8f6;color:#15988d}.tracking-label{margin:27px 10px 8px}.nav-shortcut{font-size:11px;padding:9px 11px;gap:10px}.nav-shortcut span{font-size:15px}.stat-card{transition:transform .15s ease,box-shadow .15s ease}.overview-counter-group .stat-card{min-height:112px}@media(max-width:700px){.overview-email-stats,.overview-project-stats{grid-template-columns:1fr 1fr}.nav-shortcut{font-size:0;justify-content:center;padding:10px 4px}.nav-shortcut span{font-size:16px}}@media(max-width:430px){.overview-email-stats,.overview-project-stats{grid-template-columns:1fr}}
+
+/* Owner attention centre */
+.attention-nav{background:#302943;color:#fff!important;border:1px solid #51456b}
+.attention-nav span{color:#f4c56b!important;font-weight:800}
+.attention-nav b{background:#9a6130!important;color:#fff}
+.attention-stats{margin:0 0 24px}
+.attention-item{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;background:#fff;border:1px solid var(--line);border-left:4px solid #d89a3b;border-radius:10px;padding:16px 18px}
+.attention-item h3{font:700 13px Manrope;margin:0 0 5px;color:#29344a}
+.attention-item p{font-size:11px;color:#7c879a;line-height:1.5;margin:0}
+.attention-item .small-btn{flex-shrink:0}
+.attention-empty{padding:26px;background:#fff;border:1px solid var(--line);border-radius:10px;color:#218466;font-size:12px}
+@media(max-width:700px){.attention-item{flex-direction:column}.attention-item .small-btn{width:100%}}
