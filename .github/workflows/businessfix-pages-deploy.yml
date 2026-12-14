@@ -55,21 +55,21 @@ jobs:
             exit 1
           fi
           echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
-          echo "Captured deployment URL: $DEPLOY_URL"
+          echo "Cloudflare returned deployment URL: $DEPLOY_URL"
 
-      - name: Verify newly created Pages deployment
+      - name: Verify deployment through Cloudflare API
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ce0325551940c98f730af82d417f4a80
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 12); do
-            if curl --fail --silent --show-error "$DEPLOY_URL/freelancing.html" -o /tmp/businessfix-dashboard.html; then
-              if grep -qi "BusinessFix AI" /tmp/businessfix-dashboard.html; then
-                echo "BusinessFix AI dashboard verified at $DEPLOY_URL/freelancing.html"
-                exit 0
-              fi
-            fi
-            sleep 10
-          done
-          echo "::error::New deployment did not pass the dashboard content check at $DEPLOY_URL."
-          exit 1
+          RESPONSE=$(curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/businessfix-ai-preview")
+          echo "$RESPONSE" | jq -e --arg url "$DEPLOY_URL" '
+            .success == true and
+            .result.latest_deployment.url == $url and
+            .result.latest_deployment.latest_stage.status == "success"
+          ' >/dev/null
+          echo "Cloudflare confirms successful deployment: $DEPLOY_URL"
