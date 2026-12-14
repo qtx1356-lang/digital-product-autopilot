@@ -429,6 +429,29 @@ function copyServiceBrief(index){
  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(textBody).then(()=>toast("Service brief copied. Review and customise before sending."),()=>toast("Clipboard unavailable in this browser."));}
  else toast("Clipboard unavailable in this browser.");
 }
+function recommendServicePackage(opportunity){
+ const text=[opportunity?.title,opportunity?.description,opportunity?.notes].filter(Boolean).join(" ").toLowerCase();
+ const rules=[
+  ["aeo-seo",/\\b(aeo|geo|seo|search visibility|ai search|search engine|organic traffic|schema)\\b/],
+  ["wordpress-fix",/\\b(wordpress|broken page|website repair|site fix|bug fix|website issue|plugin conflict|page speed)\\b/],
+  ["business-site",/\\b(new website|build (?:a )?website|website development|web design|business website|landing page)\\b/],
+  ["local-presence",/\\b(local seo|google business profile|google maps|map pack|local search)\\b/],
+  ["social-content",/\\b(social media|instagram|facebook|content calendar|social posts)\\b/],
+  ["reels-pack",/\\b(video editing|reels|short[- ]form video|youtube shorts|video editor)\\b/],
+  ["content-pack",/\\b(article|blog writing|website content|copywriting|content writer)\\b/]
+ ];
+ const match=rules.find(([,pattern])=>pattern.test(text));
+ return match?servicePackages.find(p=>p.id===match[0])||null:null;
+}
+function serviceProposalSection(pkg){
+ if(!pkg)return "";
+ return "Recommended service package (confirm fit before accepting): "+pkg.name+"\\n"+
+  "Indicative planning range: "+formatINR(pkg.range[0])+"–"+formatINR(pkg.range[1])+" ("+pkg.unit+"); this is not a binding quote.\\n"+
+  "Typical effort: "+pkg.effort+".\\n"+
+  "Included deliverables:\\n- "+pkg.deliverables.join("\\n- ")+"\\n"+
+  "Exclusions / boundaries: "+pkg.excludes+"\\n"+
+  "Final scope, fee, timeline, revisions and third-party costs must be agreed in writing before work begins.\\n\\n";
+}
 function renderAttentionCenter(){
  const items=[];
  const add=(type,title,detail,view,label)=>items.push({type,title,detail,view,label});
@@ -607,7 +630,7 @@ ${sourceLine}
 
 ${focus}
 
-My proposed approach:
+${serviceProposalSection(recommendServicePackage(opp))}My proposed approach:
 1. Confirm the scope, deliverables, format and acceptance criteria.
 2. Agree on the price, milestones and deadline before work starts.
 3. Complete the work and share a review version for your feedback.
