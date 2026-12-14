@@ -396,7 +396,10 @@ async function generateProjectTaskArtifact(env, taskId) {
   const row = await env.DB.prepare("SELECT t.*, p.name AS project_name, p.client_name, p.scope AS project_scope, p.status AS project_status, p.due_date FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=? LIMIT 1").bind(taskId).first();
   if (!row) throw new Error("Project task not found.");
   if (!["Client approved", "In progress", "Review"].includes(String(row.project_status || ""))) throw new Error("Work can only be generated for an approved or active client project.");
-  if (row.status === "Completed") throw new Error("This task is already marked completed.");
+  if (row.status !== "Planned") throw new Error("This task is not available for generation. Refresh the project queue; an existing run or review may already be in progress.");
+  // Atomic claim: only one request can move a planned task into production.
+  const claim = await env.DB.prepare("UPDATE project_tasks SET status='In progress', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='Planned'").bind(taskId).run();
+  if (Number(claim.meta?.changes || 0) !== 1) throw new Error("This task was claimed by another run. Refresh the project queue before trying again.");
   const prompt = [
     "You are a careful freelance production assistant. Create a useful first-draft work product for the task below.",
     "Do not claim external websites, accounts, files, deployments, or integrations were changed unless the supplied information proves it.",
@@ -411,23 +414,30 @@ async function generateProjectTaskArtifact(env, taskId) {
     "Acceptance criteria: " + String(row.acceptance_criteria || "").slice(0, 3000),
     "Return the deliverable itself in Markdown. Avoid generic advice in place of the requested work."
   ].join("\n\n");
-  let content = "";
-  if (env.OPENAI_API_KEY) {
-    const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(String(payload.error?.message || "OpenAI could not generate the work output.").slice(0, 260));
-    content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
-  } else {
-    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
-    content = String(result?.response || result?.output || "").trim();
+  try {
+    let content = "";
+    if (env.OPENAI_API_KEY) {
+      const response = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ model: env.OPENAI_MODEL || "gpt-4.1-mini", input: prompt, max_output_tokens: 5000 }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(String(payload.error?.message || "OpenAI could not generate the work output.").slice(0, 260));
+      content = String(payload.output_text || (payload.output || []).flatMap(item => item.content || []).map(item => item.text || "").join("\n")).trim();
+    } else {
+      const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast", { messages: [{ role: "system", content: "Create accurate, practical freelance deliverables. Never invent client facts or claim external changes. Mark missing inputs clearly." }, { role: "user", content: prompt }] });
+      content = String(result?.response || result?.output || "").trim();
+    }
+    if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
+    const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
+    await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
+    await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run();
+    await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
+    await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
+    return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
+  } catch (error) {
+    // Release the claim only when no artifact was committed; never reset a task already moved to review.
+    const artifact = await env.DB.prepare("SELECT id FROM project_artifacts WHERE task_id=? AND status='Draft — owner review required' LIMIT 1").bind(taskId).first().catch(() => null);
+    if (!artifact) await env.DB.prepare("UPDATE project_tasks SET status='Planned', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run().catch(() => {});
+    throw error;
   }
-  if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
-  const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
-  await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
-  await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(taskId).run();
-  await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
-  await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
-  return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
 }
 
 async function fetchPublicPageText(url) {
