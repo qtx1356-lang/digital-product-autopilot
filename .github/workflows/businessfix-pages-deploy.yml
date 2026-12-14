@@ -1,0 +1,53 @@
+name: BusinessFix AI Pages deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: businessfix-ai-pages-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out selected BusinessFix source
+        uses: actions/checkout@v4
+
+      - name: Validate dashboard assets
+        run: |
+          test -s public/index.html
+          test -s public/freelancing.css
+          test -s public/freelancing.js
+          grep -q "BusinessFix AI" public/index.html
+          echo "Dashboard entry point and required assets are present."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy with Cloudflare Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ce0325551940c98f730af82d417f4a80
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN" && exit 1)
+          npx --yes wrangler@4.171.1 pages deploy public --project-name=businessfix-ai-preview --branch=main
+
+      - name: Verify stable Pages address
+        run: |
+          for attempt in $(seq 1 12); do
+            if curl --fail --silent --show-error https://businessfix-ai-preview.pages.dev/ -o /tmp/businessfix-index.html; then
+              if grep -q "BusinessFix AI" /tmp/businessfix-index.html; then
+                echo "BusinessFix AI stable Pages address returned the expected dashboard."
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "Deployment did not pass the stable URL content check."
+          exit 1
