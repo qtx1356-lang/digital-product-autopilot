@@ -271,9 +271,10 @@ changePasswordForm?.addEventListener("submit",async event=>{
  finally{button.disabled=false;button.textContent="Update password";}
 });
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
-const titles={overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+const titles={attention:"Needs Your Attention",overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
+document.querySelectorAll("[data-attention-refresh]").forEach(b=>b.addEventListener("click",()=>{render();toast("Attention list refreshed.");}));
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
 document.querySelectorAll("[data-jump]").forEach(b=>b.addEventListener("click",()=>{projectStatusFilter=b.dataset.projectStatus||"";const view=b.dataset.jumpView||"overview";go(view);if(view==="projects")render();requestAnimationFrame(()=>$(b.dataset.jump)?.scrollIntoView({behavior:"smooth",block:"start"}));}));
 document.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>openForm(b.dataset.add)));
@@ -398,11 +399,37 @@ function isDemoRecord(record){
  const label=[record.name,record.title,record.client,record.scope,record.description].filter(Boolean).join(" ");
  return /\b(?:demo|test)\b/i.test(label);
 }
+function renderAttentionCenter(){
+ const items=[];
+ const add=(type,title,detail,view,label)=>items.push({type,title,detail,view,label});
+ const replies=db.proposals.filter(p=>!!p.replyReceivedAt);
+ replies.forEach(p=>add("reply","Client reply: "+(p.replySubject||p.title||"Proposal"),p.replySnippet||"A client reply was detected. Review the conversation and decide the next step.","overview","Review client reply"));
+ db.proposals.filter(p=>p.deliveryStatus==="bounced").forEach(p=>add("email","Email bounced: "+(p.title||"Proposal"),(p.clientEmail||"Recipient not recorded")+" · "+(p.deliveryError||"Gmail reported a delivery failure."),"proposals","Open proposal"));
+ db.proposals.filter(p=>p.deliveryStatus==="uncertain"||p.sendState==="uncertain").forEach(p=>add("email","Email send needs reconciliation: "+(p.title||"Proposal"),"Check Gmail Sent before retrying to avoid duplicate outreach.","proposals","Reconcile send"));
+ db.proposals.filter(p=>!p.sentAt&&!p.replyReceivedAt&&["Draft","Drafted","Proposal drafted","Ready for review"].includes(String(p.status||""))).forEach(p=>add("proposal","Proposal awaiting your review: "+(p.title||"Untitled proposal"),"Review recipient, scope and message before deciding whether to send.","proposals","Review proposal"));
+ const now=new Date();
+ db.projects.filter(p=>!isDemoRecord(p)&&p.status!=="Completed").forEach(p=>{
+  const due=p.dueDate||p.due_date;
+  if(due&&new Date(due+"T23:59:59")<now)add("project","Project deadline overdue: "+(p.name||p.title||"Client project"),"Check the delivery plan, blockers and client communication.","projects","Open projects");
+  if(/blocked|on hold|needs input/i.test(String(p.status||"")))add("project","Project blocked: "+(p.name||p.title||"Client project"),"Review the project status and remove the blocker.","projects","Open projects");
+ });
+ db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/demo|test/i.test(String(p.client||"")+" "+String(p.name||""))).forEach(p=>add("payment",(p.status==="Overdue"?"Overdue payment: ":"Payment awaiting collection: ")+(p.name||p.client||"Client payment"),"Amount "+money(Number(p.amount)||0)+". Verify the invoice and payment status.","payments","Open payments"));
+ $("attention-total").textContent=items.length;
+ $("attention-replies").textContent=replies.length;
+ $("attention-email").textContent=items.filter(x=>x.type==="email").length;
+ $("attention-payments").textContent=items.filter(x=>x.type==="payment").length;
+ $("count-attention").textContent=items.length;
+ const list=$("attention-list");
+ if(!list)return;
+ list.innerHTML=items.length?items.map(item=>'<article class="attention-item"><div><h3>'+esc(item.title)+'</h3><p>'+esc(item.detail)+'</p></div><button class="small-btn" type="button" data-attention-go="'+esc(item.view)+'">'+esc(item.label)+'</button></article>').join(""):'<div class="attention-empty">✓ You’re all caught up. No owner action is currently required based on the records loaded.</div>';
+ list.querySelectorAll("[data-attention-go]").forEach(button=>button.addEventListener("click",()=>go(button.dataset.attentionGo)));
+}
 function render(){
  db.proposals.forEach(p=>{p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha")});
  const visibleProposalCount=db.proposals.filter(p=>String(p.status||"")!=="Not Interested").length;$("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=visibleProposalCount;
  $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=visibleProposalCount;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt).length;$("stat-scheduled-emails").textContent=db.proposals.filter(p=>p.status==="Scheduled").length;$("stat-projects").textContent=db.projects.filter(p=>String(p.status||"").trim()==="In progress"&&!isDemoRecord(p)).length;$("stat-projects-won").textContent=db.projects.filter(p=>["Client approved","Won"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length;$("stat-projects-delivered").textContent=db.projects.filter(p=>String(p.status||"").trim()==="Completed"&&!isDemoRecord(p)).length;$("stat-client-replies").textContent=db.proposals.filter(p=>!!p.replyReceivedAt).length;
  $("stat-due").textContent=money(db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/\b(?:demo|test)\b/i.test(String(p.client||"")+" "+String(p.name||""))).reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0));
+ renderAttentionCenter();
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
  const overviewSentProposals=db.proposals.filter(p=>p.sentAt||p.status==="Sent"||p.deliveryStatus==="bounced").sort((a,b)=>new Date(b.sentAt||b.createdAt||0)-new Date(a.sentAt||a.createdAt||0)).slice(0,8);$("overview-sent-proposals").innerHTML=overviewSentProposals.length?overviewSentProposals.map(p=>{const bounced=p.deliveryStatus==="bounced";const label=bounced?"BOUNCED — NOT DELIVERED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT — DELIVERY NOT CONFIRMED";const detail=bounced?(p.deliveryError||"Gmail reported that this address could not receive the email."):(p.clientEmail||"Recipient not recorded");return card(p.title,detail,date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),label);}).join(''):'<div class="empty">No proposal emails have been sent yet.</div>';
  const emailAttempts=db.proposals.filter(p=>!!p.sentAt||p.deliveryStatus==="bounced");
