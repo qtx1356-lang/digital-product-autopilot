@@ -614,6 +614,20 @@ async function generateEligibleDrafts(){
  finally{if(button){button.disabled=false;button.textContent="Generate eligible drafts";}}
 }
 $("generate-drafts")?.addEventListener("click",generateEligibleDrafts);
+$("schedule-approved-batch")?.addEventListener("click",async()=>{
+ if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+ const ready=db.proposals.filter(p=>p.status!=="Sent"&&p.status!=="Scheduled"&&p.status!=="Not Interested"&&!p.sentAt&&isSchedulableEmail(p.clientEmail)&&String(p.subject||"").trim()&&String(p.body||"").trim());
+ if(!ready.length){toast("No ready drafts with verified email recipients are available to schedule.");return;}
+ if(!confirm("Schedule "+ready.length+" ready proposal drafts into available hourly slots, up to 10 emails per India calendar day? Each selected draft will be queued for sending. No unselected drafts will be included."))return;
+ const button=$("schedule-approved-batch");button.disabled=true;button.textContent="Scheduling…";
+ try{
+  const result=await api("/api/proposals/schedule-approved",{method:"POST",body:JSON.stringify({approved:true,proposalIds:ready.map(p=>p.id)})});
+  const latest=await api("/api/proposals");db.proposals=latest.map(row=>fromCloud("proposals",row));render();
+  toast("Scheduled "+(result.scheduled||[]).length+" proposals. "+(result.skipped||[]).length+" skipped; available slots are filled for today where possible.");
+  await refreshActivity();
+ }catch(error){toast("Batch scheduling failed: "+error.message);}
+ finally{button.disabled=false;button.textContent="Schedule all ready drafts";}
+});
 async function openScheduleProposal(p){
  if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
  let slot;
