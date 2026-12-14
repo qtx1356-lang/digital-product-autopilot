@@ -272,6 +272,8 @@ export async function createBusinessWhatsAppDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (!lead.phone_number) throw new Error("No publicly listed business phone or WhatsApp number was detected. Verify a number manually first.");
+  const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+  if (existing) return { id:existing.id, businessId, phone:existing.recipient, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, whatsappOptIn:!!lead.whatsapp_opt_in, requiresOwnerReview:true };
   const aeo = JSON.parse(lead.aeo_findings_json || "[]");
   const website = JSON.parse(lead.findings_json || "[]");
   const body = "Hello " + lead.business_name + ", I reviewed your public website " + lead.website_url + ". A limited check found potential improvements in website discovery and AI answer readiness: " +
@@ -383,6 +385,8 @@ export async function createBusinessOutreachDraft(env, businessId) {
   if (!lead) throw new Error("Business lead not found.");
   const findings = JSON.parse(lead.findings_json || "[]");
   const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
+  const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+  if (existing) return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
   if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
   const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
