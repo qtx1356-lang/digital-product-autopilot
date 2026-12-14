@@ -187,7 +187,7 @@ function makeProblemSummary(findings) {
 function decodeSearchHtml(value) {
   return String(value || "").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ");
 }
-function extractSearchResults(html, source) {
+export function extractSearchResults(html, source) {
   const text=String(html||"");
   const found=[];
   if(source==="ddg"){
@@ -203,7 +203,7 @@ function extractSearchResults(html, source) {
   }
   return found;
 }
-async function searchPublicWebFallback(query) {
+export async function searchPublicWebFallback(query) {
   const headers={"user-agent":"Mozilla/5.0 (compatible; BusinessFixBot/1.0; +https://businessfix-ai-preview.pages.dev)","accept":"text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8"};
   const attempts=[
     {source:"ddg",url:"https://html.duckduckgo.com/html/?q="+encodeURIComponent(query)},
