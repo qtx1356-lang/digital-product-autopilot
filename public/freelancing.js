@@ -178,6 +178,7 @@ async function loadCloudWorkspace(){
  for(const result of results)next[result.name]=result.rows.map(row=>fromCloud(result.name,row));
  db=next;hydrateProposalContacts();cloudMode=true;render();
  $("mode-pill").innerHTML="<i></i> Cloud database";
+  $("workspace-logout").hidden=false;
  $("auth-gate").classList.add("hidden");
  document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";
  document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";
@@ -200,6 +201,7 @@ async function loadCloudWorkspace(){
  if(gmailResult){toast(gmailResult==="connected"?"Gmail connected successfully.":"Gmail connection result: "+gmailResult);history.replaceState({},document.title,location.pathname);}
 }
 $("local-mode").addEventListener("click",()=>{sessionToken=null;cloudMode=false;authGate.classList.add("hidden");$("mode-pill").innerHTML="<i></i> Local demo mode";toast("Local demo mode. Data stays in this browser.");});
+ $("workspace-logout")?.addEventListener("click",()=>{sessionToken=null;cloudMode=false;sessionStorage.removeItem(TOKEN_KEY);$("workspace-logout").hidden=true;$("login-password").value="";$("auth-help").dataset.state="";$("auth-help").textContent="You have signed out. Sign in to your secure cloud workspace.";authGate.classList.remove("hidden");$("mode-pill").innerHTML="<i></i> Signed out";toast("Signed out of the cloud workspace.");});
 $("login-form").addEventListener("submit",async e=>{
  e.preventDefault();
  const button=$("login-submit"),help=$("auth-help");
