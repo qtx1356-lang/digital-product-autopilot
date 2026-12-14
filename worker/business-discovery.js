@@ -75,6 +75,34 @@ function textFromHtml(html) {
     .replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim().slice(0, 12000);
 }
 
+async function inspectContactPage(contactUrl, homepageUrl) {
+  const contact = safePublicUrl(contactUrl);
+  const homepage = safePublicUrl(homepageUrl);
+  if (!contact || !homepage || contact.hostname !== homepage.hostname) return { email: "", phone: "" };
+  let response = await fetch(contact.toString(), {
+    method: "GET",
+    redirect: "manual",
+    headers: { "user-agent": "BusinessFixAudit/1.0 (+public contact-page checks)", "accept": "text/html,application/xhtml+xml" },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location");
+    if (!location) return { email: "", phone: "" };
+    const next = safePublicUrl(new URL(location, contact).toString());
+    if (!next || next.hostname !== homepage.hostname) return { email: "", phone: "" };
+    response = await fetch(next.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: { "user-agent": "BusinessFixAudit/1.0 (+public contact-page checks)", "accept": "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(8000)
+    });
+  }
+  const type = response.headers.get("content-type") || "";
+  if (!response.ok || !/text\/html|application\/xhtml\+xml/i.test(type)) return { email: "", phone: "" };
+  const html = (await response.text()).slice(0, 200000);
+  return { email: extractEmail(html), phone: extractPhone(html) };
+}
+
 async function inspectPage(url) {
   let current = url;
   let response = null;
@@ -125,9 +153,18 @@ async function inspectPage(url) {
   const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
   const visibleText = textFromHtml(html);
   const aeo = auditAeo(html, visibleText);
+  const contactUrl = extractContactUrl(html, current);
+  let email = extractEmail(html), phone = extractPhone(html);
+  if (contactUrl && (!email || !phone)) {
+    try {
+      const extra = await inspectContactPage(contactUrl, current);
+      email = email || extra.email;
+      phone = phone || extra.phone;
+    } catch {}
+  }
   return {
     finalUrl: current, httpStatus: response.status, title, metaDescription: description.slice(0, 500),
-    email: extractEmail(html), phone: extractPhone(html), contactUrl: extractContactUrl(html, current),
+    email, phone, contactUrl,
     findings, score, aeoScore: aeo.score, aeoFindings: aeo.findings, schemaTypesDetected: aeo.schemaTypesDetected,
     text: visibleText
   };
