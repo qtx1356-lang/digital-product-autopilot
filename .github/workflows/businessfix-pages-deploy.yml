@@ -36,7 +36,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN. Add a Cloudflare API token with Pages project deployment permissions in Settings > Secrets and variables > Actions."
+            echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN."
             exit 1
           fi
           echo "Cloudflare deployment secret is available."
@@ -47,20 +47,21 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ce0325551940c98f730af82d417f4a80
         run: |
-          set -o pipefail
-          DEPLOY_OUTPUT=$(npx --yes wrangler@4.171.1 pages deploy public --project-name=businessfix-ai-preview --branch=main 2>&1) || { printf '%s\\n' "$DEPLOY_OUTPUT"; exit 1; }
-          printf '%s\\n' "$DEPLOY_OUTPUT"
-          DEPLOY_URL=$(printf '%s\\n' "$DEPLOY_OUTPUT" | grep -Eo 'https://[a-z0-9-]+\\.businessfix-ai-preview\\.pages\\.dev' | tail -n 1)
+          set -euo pipefail
+          npx --yes wrangler@4.171.1 pages deploy public --project-name=businessfix-ai-preview --branch=main 2>&1 | tee /tmp/wrangler-deploy.log
+          DEPLOY_URL=$(grep -Eo 'https://[a-z0-9-]+[.]businessfix-ai-preview[.]pages[.]dev' /tmp/wrangler-deploy.log | tail -n 1 || true)
           if [ -z "$DEPLOY_URL" ]; then
-            echo "::error::Wrangler succeeded but did not return a deployment URL."
+            echo "::error::Wrangler completed but no unique Pages deployment URL was found in its output."
             exit 1
           fi
           echo "url=$DEPLOY_URL" >> "$GITHUB_OUTPUT"
+          echo "Captured deployment URL: $DEPLOY_URL"
 
       - name: Verify newly created Pages deployment
         env:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
+          set -euo pipefail
           for attempt in $(seq 1 12); do
             if curl --fail --silent --show-error "$DEPLOY_URL/freelancing.html" -o /tmp/businessfix-dashboard.html; then
               if grep -qi "BusinessFix AI" /tmp/businessfix-dashboard.html; then
@@ -70,5 +71,5 @@ jobs:
             fi
             sleep 10
           done
-          echo "New deployment did not pass the dashboard content check at $DEPLOY_URL."
+          echo "::error::New deployment did not pass the dashboard content check at $DEPLOY_URL."
           exit 1
