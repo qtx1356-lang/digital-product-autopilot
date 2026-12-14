@@ -2,6 +2,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft
 import { prepareContactFormSubmission } from "./contact-form-submit.js";
 import { validateBusinessProjectConversion } from "./business-project-conversion.js";
 import { checkBusinessGmailReplies } from "./business-gmail-replies.js";
+import { verifyWhatsAppWebhookSignature, processWhatsAppStatusWebhook } from "./whatsapp-webhook.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1405,6 +1406,27 @@ export default {
     }
 
 
+    if (url.pathname === "/webhooks/whatsapp" && request.method === "GET") {
+      const mode = url.searchParams.get("hub.mode");
+      const token = url.searchParams.get("hub.verify_token");
+      const challenge = url.searchParams.get("hub.challenge") || "";
+      if (mode !== "subscribe" || !env.WHATSAPP_VERIFY_TOKEN || token !== env.WHATSAPP_VERIFY_TOKEN) return new Response("Forbidden", { status: 403 });
+      return new Response(challenge, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+
+    if (url.pathname === "/webhooks/whatsapp" && request.method === "POST") {
+      if (!env.WHATSAPP_APP_SECRET) return json({ error: "WhatsApp webhook signature secret is not configured." }, 503);
+      const rawBody = await request.text();
+      const signature = request.headers.get("x-hub-signature-256") || "";
+      if (!(await verifyWhatsAppWebhookSignature(rawBody, signature, env.WHATSAPP_APP_SECRET))) return json({ error: "Invalid WhatsApp webhook signature." }, 401);
+      try {
+        const summary = await processWhatsAppStatusWebhook(env, JSON.parse(rawBody));
+        return json({ ok: true, ...summary });
+      } catch {
+        return json({ error: "Invalid WhatsApp webhook payload." }, 400);
+      }
+    }
+
     if (url.pathname === "/oauth/google/callback" && request.method === "GET") {
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return redirectToApp("config_missing");
       const code = url.searchParams.get("code") || "";
@@ -1513,7 +1535,7 @@ export default {
     }
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,contact_forms_json,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT id FROM projects WHERE source_business_lead_id=business_leads.id LIMIT 1) AS converted_project_id,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_status,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_details,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='bounce_detected' ORDER BY created_at DESC LIMIT 1) AS latest_bounce_status FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,contact_forms_json,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT id FROM projects WHERE source_business_lead_id=business_leads.id LIMIT 1) AS converted_project_id,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_status,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_details,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='bounce_detected' ORDER BY created_at DESC LIMIT 1) AS latest_bounce_status,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1) AS latest_whatsapp_status,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='whatsapp' AND provider_message_id IS NOT NULL ORDER BY created_at DESC LIMIT 1) AS latest_whatsapp_details FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
