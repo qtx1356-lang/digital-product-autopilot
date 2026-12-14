@@ -734,8 +734,15 @@ $("contact-form-submissions-list")?.addEventListener("click",async event=>{
  }catch(error){toast(error.message);button.disabled=false;}
 });
 async function runBusinessDiscovery(){
- if(!cloudMode){toast("Sign in to the secure cloud workspace before running discovery.");return;}
  const button=$("run-business-discovery"),status=$("business-discovery-status");
+ if(!cloudMode){
+  if(status)status.textContent="Secure cloud connection required. Enter your owner password to continue.";
+  await connectCloudWorkspace();
+  if(!cloudMode || !sessionToken){
+   if(status)status.textContent="Not connected. Tap Find and audit businesses again after signing in.";
+   return;
+  }
+ }
  const market=$("business-market")?.value||"both",segment=$("business-segments")?.value||"both";
  const segments=segment==="both"?["home_services","coaching"]:[segment];
  button.disabled=true;button.textContent="Searching and auditing…";
