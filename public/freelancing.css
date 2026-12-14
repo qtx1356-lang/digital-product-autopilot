@@ -49,3 +49,21 @@
 .attention-item .small-btn{flex-shrink:0}
 .attention-empty{padding:26px;background:#fff;border:1px solid var(--line);border-radius:10px;color:#218466;font-size:12px}
 @media(max-width:700px){.attention-item{flex-direction:column}.attention-item .small-btn{width:100%}}
+
+/* Productized service catalogue and quote planner */
+.service-quote-panel{border-left:4px solid #7465d7}
+.quote-result{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding:16px;border:1px solid var(--line);border-radius:10px;background:#fafaff}
+.quote-result strong{display:block;font:800 22px Manrope;color:#29344a;margin:5px 0}
+.quote-result small{display:block;color:#80899b;font-size:10px;line-height:1.5}
+.service-catalogue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.service-card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:19px;min-width:0}
+.service-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.service-card-top>strong{font:800 13px Manrope;color:#5145a4;text-align:right}
+.service-card h3{font:700 16px Manrope;color:#29344a;margin:14px 0 7px}
+.service-problem{font-size:11px;line-height:1.55;color:#778297;min-height:34px}
+.service-meta{font-size:10px;color:#8b93a3;padding:8px 0 12px;border-bottom:1px solid #edf0f5}
+.service-deliverable-title{display:block;font-size:11px;color:#48536a;margin:12px 0 7px}
+.service-card ul{padding-left:17px;margin:0 0 12px}
+.service-card li{font-size:10px;line-height:1.55;color:#6f7a8e;margin:4px 0}
+.service-excludes{font-size:10px;line-height:1.55;color:#8a7180;background:#fff9fb;padding:9px;border-radius:7px}
+@media(max-width:700px){.service-catalogue{grid-template-columns:1fr}.quote-result{align-items:flex-start;flex-direction:column}.quote-result .secondary-btn{width:100%}}
