@@ -2,6 +2,14 @@ name: BusinessFix AI Worker deployment
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'public/freelancing.html'
+      - 'public/freelancing.js'
+      - 'wrangler.businessfix.toml'
+      - '.github/workflows/businessfix-worker-deploy.yml'
 
 permissions:
   contents: read
