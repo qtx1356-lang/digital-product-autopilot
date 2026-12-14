@@ -1523,27 +1523,43 @@ export default {
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(token, env.SESSION_SIGNING_KEY))) {
         return withCors(json({ error: "Your session has expired. Sign in again." }, 401), origin, allowedOrigins);
       }
+      let passwordChangeStage = "parse_request";
       try {
         const body = await request.json();
         const currentPassword = typeof body?.currentPassword === "string" ? body.currentPassword : "";
         const newPassword = typeof body?.newPassword === "string" ? body.newPassword : "";
+        passwordChangeStage = "validate_new_password";
         if (newPassword.length < 12 || newPassword.length > 256) {
           return withCors(json({ error: "New password must be between 12 and 256 characters." }, 400), origin, allowedOrigins);
         }
         if (currentPassword === newPassword) {
           return withCors(json({ error: "Choose a new password different from your current password." }, 400), origin, allowedOrigins);
         }
+        passwordChangeStage = "read_password_record";
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS workspace_auth (id TEXT PRIMARY KEY CHECK(id='owner'), password_hash TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
         const storedPassword = await env.DB.prepare("SELECT password_hash FROM workspace_auth WHERE id='owner' LIMIT 1").first();
+        passwordChangeStage = "verify_current_password";
         const currentCheck = storedPassword
           ? await verifyStoredPassword(currentPassword, storedPassword.password_hash)
           : { valid: await sameSecret(currentPassword, env.APP_LOGIN_PASSWORD || "") };
         if (!currentCheck.valid) return withCors(json({ error: "Current password is incorrect." }, 401), origin, allowedOrigins);
+        passwordChangeStage = "hash_new_password";
+        const newPasswordHash = await hashPassword(newPassword);
+        passwordChangeStage = "save_password_record";
         await env.DB.prepare("INSERT INTO workspace_auth (id, password_hash, updated_at) VALUES ('owner', ?, CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET password_hash=excluded.password_hash, updated_at=CURRENT_TIMESTAMP")
-          .bind(await hashPassword(newPassword)).run();
+          .bind(newPasswordHash).run();
         return withCors(json({ changed: true, message: "Workspace password updated." }), origin, allowedOrigins);
       } catch (error) {
-        return withCors(json({ error: "Could not update password. Please retry." }, 500), origin, allowedOrigins);
+        const diagnosticId = crypto.randomUUID();
+        console.error("workspace_password_change_failed", {
+          diagnosticId,
+          stage: passwordChangeStage,
+          error: String(error?.stack || error?.message || error).slice(0, 1200)
+        });
+        return withCors(json({
+          error: "Password update failed during " + passwordChangeStage + ". Please retry.",
+          diagnosticId
+        }, 500), origin, allowedOrigins);
       }
     }
 
