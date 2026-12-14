@@ -24,3 +24,14 @@ crons = ["30 4-22/2 * * *", "*/15 * * * *", "0 2,14 * * *"]
 
 [ai]
 binding = "AI"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
