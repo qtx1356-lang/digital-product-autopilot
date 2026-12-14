@@ -32,7 +32,9 @@ jobs:
           test -s public/freelancing.js
           grep -q 'auth/change-password' worker/index.js
           grep -q 'change-password-form' public/freelancing.js
+          ! grep -qi 'TAVILY_API_KEY\|api.tavily.com' worker/index.js worker/business-discovery.js
           node --check worker/index.js
+          node --check worker/business-discovery.js
           echo "Password-change endpoint and dashboard controls are present."
 
       - name: Set up Node.js
