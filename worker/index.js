@@ -1858,6 +1858,45 @@ export default {
       return withCors(json({ ok: true, status: "Not Interested" }), origin, allowedOrigins);
     }
 
+    if (url.pathname === "/api/proposals/schedule-approved" && request.method === "POST") {
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
+      await ensureEmailScheduleTables(env);
+      try {
+        const body = await request.json();
+        if (body?.approved !== true) return withCors(json({ error: "Explicit owner approval is required to schedule this batch." }, 400), origin, allowedOrigins);
+        const ids = [...new Set((Array.isArray(body.proposalIds) ? body.proposalIds : []).map(value => String(value || "").trim()).filter(value => /^[A-Za-z0-9_-]{1,120}$/.test(value)))].slice(0, 50);
+        if (!ids.length) return withCors(json({ error: "Select at least one proposal to schedule." }, 400), origin, allowedOrigins);
+        const todayIST = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
+        const dayCounts = await env.DB.prepare("SELECT SUM(CASE WHEN sent_at IS NOT NULL AND date(datetime(sent_at), '+330 minutes') = ? THEN 1 ELSE 0 END) AS sent_day FROM proposals").bind(todayIST).first();
+        const queuedToday = await env.DB.prepare("SELECT COUNT(*) AS total FROM proposal_email_schedule WHERE status='queued' AND date(datetime(scheduled_at), '+330 minutes') = ?").bind(todayIST).first();
+        let remaining = Math.max(0, 10 - Number(dayCounts?.sent_day || 0) - Number(queuedToday?.total || 0));
+        const scheduled = [], skipped = [];
+        for (const id of ids) {
+          if (remaining <= 0) { skipped.push({ id, reason:"Daily limit of 10 reached for India time." }); continue; }
+          const proposal = await env.DB.prepare("SELECT * FROM proposals WHERE id=? LIMIT 1").bind(id).first();
+          if (!proposal) { skipped.push({ id, reason:"Proposal not found." }); continue; }
+          if (proposal.sent_at || proposal.gmail_message_id || ["Sent","Scheduled","Not Interested"].includes(String(proposal.status || ""))) { skipped.push({ id, reason:"Already sent, scheduled or excluded." }); continue; }
+          const to = String(proposal.client_email || "").trim(), subject = String(proposal.subject || "").trim(), message = String(proposal.body || "").trim();
+          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || !subject || !message) { skipped.push({ id, reason:"Valid recipient, subject or message missing." }); continue; }
+          const existing = await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(id).first();
+          if (existing) { skipped.push({ id, reason:"Already queued." }); continue; }
+          const slot = await getNextProposalEmailSlot(env, Date.now() + 10 * 60000);
+          const slotDate = new Date(slot);
+          const slotIST = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).format(slotDate);
+          if (slotIST !== todayIST) { skipped.push({ id, reason:"No hourly slot remains today; it can be scheduled tomorrow." }); break; }
+          const scheduleId = crypto.randomUUID();
+          await env.DB.prepare("INSERT INTO proposal_email_schedule (id,proposal_id,to_email,subject,body,scheduled_at,status) VALUES (?,?,?,?,?,?,'queued')").bind(scheduleId,id,to,subject,message,slotDate.toISOString()).run();
+          await env.DB.prepare("UPDATE proposals SET status='Scheduled', updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+          await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('email_scheduled','proposal',?,?,?)").bind(id,"Proposal email scheduled by owner-approved batch",JSON.stringify({scheduledAt:slotDate.toISOString(),to})).run();
+          scheduled.push({ id, scheduledAt:slotDate.toISOString(), to });
+          remaining--;
+        }
+        return withCors(json({ ok:true, scheduled, skipped, dailyLimit:10, remainingToday:remaining }), origin, allowedOrigins);
+      } catch(error) { return withCors(json({ error:String(error?.message || "Could not schedule the approved batch.").slice(0,220) }, 400), origin, allowedOrigins); }
+    }
+
     if (url.pathname === "/api/proposals/next-slot" && request.method === "GET") {
       const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
