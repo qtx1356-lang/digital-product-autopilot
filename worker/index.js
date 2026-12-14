@@ -1536,6 +1536,17 @@ export default {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
 
+    if (url.pathname === "/api/integrations/status" && request.method === "GET") {
+      if (!ownerOk) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+      const gmailConnection = await env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner' LIMIT 1").first();
+      return withCors(json({
+        discovery: { ready: !!env.DB, provider: "DuckDuckGo HTML with Bing RSS fallback", apiKeyRequired: false },
+        gmail: { oauthConfigured: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_TOKEN_ENCRYPTION_KEY), connected: !!gmailConnection, account: gmailConnection?.email || null },
+        whatsapp: { sendConfigured: !!(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_TEMPLATE_NAME), webhookConfigured: !!(env.WHATSAPP_VERIFY_TOKEN && env.WHATSAPP_APP_SECRET) },
+        razorpay: { apiConfigured: !!(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET), webhookConfigured: !!env.RAZORPAY_WEBHOOK_SECRET }
+      }), origin, allowedOrigins);
+    }
+
     if (url.pathname === "/api/businesses" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,contact_forms_json,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT id FROM projects WHERE source_business_lead_id=business_leads.id LIMIT 1) AS converted_project_id,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' ORDER BY created_at DESC LIMIT 1) AS email_send_state,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_status,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS latest_reply_details,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='bounce_detected' ORDER BY created_at DESC LIMIT 1) AS latest_bounce_status,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1) AS latest_whatsapp_status,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='whatsapp' AND provider_message_id IS NOT NULL ORDER BY created_at DESC LIMIT 1) AS latest_whatsapp_details FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();

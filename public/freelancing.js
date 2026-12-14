@@ -192,7 +192,8 @@ async function loadCloudWorkspace(){
   ["Activity",refreshActivity],
   ["Automation status",refreshAutopilotStatus],
   ["Project queue",refreshExecutionQueue],
-  ["Business discovery",refreshBusinessLeads]
+  ["Business discovery",refreshBusinessLeads],
+  ["Integration status",refreshIntegrationStatus]
  ];
  const outcomes=await Promise.allSettled(tasks.map(([,run])=>run()));
  const failed=outcomes.map((result,index)=>result.status==="rejected"?tasks[index][0]:null).filter(Boolean);
@@ -686,6 +687,26 @@ async function refreshBusinessLeads(){
   if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
  }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
 }
+async function refreshIntegrationStatus(){
+ if(!cloudMode)return;
+ const set=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+ try{
+  const data=await api("/api/integrations/status");
+  set("integration-search-status",data.discovery?.ready?"Ready · "+data.discovery.provider:"Unavailable");
+  const gmail=data.gmail||{};
+  set("integration-gmail-status",gmail.connected?"Connected · "+(gmail.account||"owner account"):gmail.oauthConfigured?"OAuth ready · Gmail not connected":"Needs Google OAuth setup");
+  const whatsapp=data.whatsapp||{};
+  set("integration-whatsapp-status",whatsapp.sendConfigured?(whatsapp.webhookConfigured?"Sending and receipts configured":"Sending configured · webhook setup needed"):"Needs Meta token, phone ID and approved template");
+  const razorpay=data.razorpay||{};
+  set("integration-razorpay-status",razorpay.apiConfigured?(razorpay.webhookConfigured?"API and webhook configured":"API ready · webhook secret needed"):"Needs Razorpay API credentials");
+ }catch(error){
+  set("integration-search-status","Could not check status");
+  set("integration-gmail-status",error.message);
+  set("integration-whatsapp-status","Unavailable");
+  set("integration-razorpay-status","Unavailable");
+ }
+}
+$("refresh-integration-status")?.addEventListener("click",refreshIntegrationStatus);
 async function refreshContactFormSubmissions(){
  if(!cloudMode)return;
  const list=$("contact-form-submissions-list");if(!list)return;
