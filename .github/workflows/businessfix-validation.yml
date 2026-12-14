@@ -34,3 +34,5 @@ jobs:
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/contact-forms.test.mjs worker/contact-form-submit.test.mjs worker/contact-form-response.test.mjs worker/business-project-conversion.test.mjs worker/business-gmail-replies.test.mjs worker/whatsapp-webhook.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
+      - name: Validate dedicated BusinessFix Worker configuration
+        run: npx --yes wrangler@4.171.1 deploy --config wrangler.businessfix.toml --dry-run --outdir=/tmp/businessfix-api-build

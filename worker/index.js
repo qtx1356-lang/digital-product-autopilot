@@ -1297,7 +1297,9 @@ const DEFAULT_ALLOWED_ORIGINS = [
   "https://digital-product-autopilot.pages.dev",
   "https://feature-freelancing-autopilo.digital-product-autopilot.pages.dev",
   "https://cc5d1e5f.digital-product-autopilot.pages.dev",
-  "https://freelancepilot-api.qtx1356.workers.dev"
+  "https://freelancepilot-api.qtx1356.workers.dev",
+  "https://businessfix-ai-preview.pages.dev",
+  "https://0a4fa3e7.businessfix-ai-preview.pages.dev"
 ];
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
@@ -1455,7 +1457,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return withCors(json({ ok: true, service: "freelancepilot-api" }), origin, allowedOrigins);
+      return withCors(json({ ok: true, service: "businessfix-ai-api" }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/auth/login" && request.method === "POST") {
