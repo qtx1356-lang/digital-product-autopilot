@@ -1721,11 +1721,31 @@ export default {
 
     if (url.pathname === "/api/businesses" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,whatsapp_opt_in,whatsapp_opt_in_source,problem_summary,findings_json,recommended_offer,status,last_audited_at,created_at,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type IN ('send_started','message_accepted','send_failed') ORDER BY created_at DESC LIMIT 1) AS email_send_state,(SELECT status FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_classification,(SELECT recipient FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_from,(SELECT details_json FROM business_channel_events WHERE business_id=business_leads.id AND channel='email' AND event_type='reply_received' ORDER BY created_at DESC LIMIT 1) AS email_reply_details,(SELECT subject FROM business_outreach_drafts WHERE business_id=business_leads.id AND channel='email_reply' ORDER BY created_at DESC LIMIT 1) AS email_reply_draft_subject,(SELECT body FROM business_outreach_drafts WHERE business_id=business_leads.id AND channel='email_reply' ORDER BY created_at DESC LIMIT 1) AS email_reply_draft_body FROM business_leads ORDER BY audit_score DESC, aeo_score ASC, updated_at DESC LIMIT 200").all();
+      const businesses = (rows.results || []).map(row => {
+        const issueScore = Math.max(0, Math.min(100, Number(row.audit_score) || 0));
+        const aeoGap = 100 - Math.max(0, Math.min(100, Number(row.aeo_score) || 0));
+        const hasEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(row.public_email || ""));
+        const hasPhone = String(row.phone_number || "").replace(/\\D/g, "").length >= 8;
+        const hasContactPage = Boolean(row.contact_url);
+        const auditedAt = Date.parse(row.last_audited_at || "");
+        const fresh = Number.isFinite(auditedAt) && Date.now() - auditedAt <= 30 * 86400000;
+        const priorityScore = Math.max(0, Math.min(100, Math.round(issueScore * 0.32 + aeoGap * 0.23 + (hasEmail ? 18 : 0) + (hasPhone ? 8 : 0) + (hasContactPage ? 6 : 0) + (fresh ? 5 : 0))));
+        const priority = priorityScore >= 70 ? "Hot" : priorityScore >= 45 ? "Warm" : "Nurture";
+        const priorityReasons = [];
+        if (issueScore >= 30) priorityReasons.push("clear website improvement findings");
+        if (aeoGap >= 35) priorityReasons.push("significant AI-answer readiness gap");
+        if (hasEmail) priorityReasons.push("public email available");
+        if (hasPhone) priorityReasons.push("public phone available");
+        if (!fresh) priorityReasons.push("audit should be refreshed");
+        return { ...row, priority_score: priorityScore, priority, priority_reasons: priorityReasons };
+      }).sort((a, b) => b.priority_score - a.priority_score || Number(b.audit_score || 0) - Number(a.audit_score || 0));
       const summary = await env.DB.prepare("SELECT COUNT(*) AS discovered, SUM(CASE WHEN audit_score >= 30 THEN 1 ELSE 0 END) AS qualified, SUM(CASE WHEN status='interested' THEN 1 ELSE 0 END) AS interested, SUM(CASE WHEN status='won' THEN 1 ELSE 0 END) AS won, SUM(CASE WHEN aeo_score < 65 THEN 1 ELSE 0 END) AS aeoNeedsWork FROM business_leads").first();
       const replyStats = await env.DB.prepare("SELECT COUNT(*) AS replies FROM business_channel_events WHERE channel='email' AND event_type='reply_received'").first();
+      const hotLeadCount = businesses.filter(row => row.priority === "Hot").length;
+      const warmLeadCount = businesses.filter(row => row.priority === "Warm").length;
       const drafts = await env.DB.prepare("SELECT COUNT(*) AS count FROM business_outreach_drafts WHERE status='draft'").first();
       const emailStats = await env.DB.prepare("SELECT SUM(CASE WHEN event_type='message_accepted' THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN event_type='send_failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN event_type='send_started' THEN 1 ELSE 0 END) AS pending FROM business_channel_events WHERE channel='email'").first();
-      return withCors(json({ businesses: rows.results || [], summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0), emailReplies: Number(replyStats?.replies || 0) } }), origin, allowedOrigins);
+      return withCors(json({ businesses, summary: { discovered: Number(summary?.discovered || 0), qualified: Number(summary?.qualified || 0), interested: Number(summary?.interested || 0), won: Number(summary?.won || 0), aeoNeedsWork: Number(summary?.aeoNeedsWork || 0), hotLeads: hotLeadCount, warmLeads: warmLeadCount, outreachDrafts: Number(drafts?.count || 0), emailSent: Number(emailStats?.sent || 0), emailFailed: Number(emailStats?.failed || 0), emailPending: Number(emailStats?.pending || 0), emailReplies: Number(replyStats?.replies || 0) } }), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/business-discovery/run" && request.method === "POST") {
