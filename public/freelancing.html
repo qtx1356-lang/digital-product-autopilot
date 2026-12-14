@@ -19,6 +19,7 @@
     <div class="workspace-label">WORKSPACE</div>
     <nav id="navigation">
       <button class="nav-link active" data-view="overview"><span>◫</span> Overview</button>
+      <button class="nav-link attention-nav" data-view="attention"><span>!</span> Needs Your Attention <b id="count-attention">0</b></button>
       <button class="nav-link" data-view="business-discovery"><span>⌖</span> Business Discovery <b id="count-business-leads">0</b></button><button class="nav-link" data-view="opportunities"><span>⌕</span> Legacy Opportunities <b id="count-opportunities">0</b></button>
       <button class="nav-link" data-view="discovery"><span>⌕</span> Legacy Job Discovery</button>
       <button class="nav-link" data-view="proposals"><span>✉</span> Proposals <b id="count-proposals">0</b></button>
@@ -37,6 +38,18 @@
   </aside>
   <main class="main">
     <header class="topbar"><div class="breadcrumb">Business growth workspace <span>/</span> <strong id="crumb">Overview</strong></div><div class="top-actions"><a class="back-link" href="https://businessfix-ai-preview.pages.dev/freelancing.html">BusinessFix AI</a><span class="mode-pill" id="mode-pill"><i></i> Local demo mode</span><button class="text-btn" id="workspace-logout" type="button" hidden>Sign out</button></div></header>
+    <section class="view" id="view-attention">
+      <div class="page-heading"><div><div class="eyebrow">OWNER ACTION CENTRE</div><h1>Needs Your Attention</h1><p>Only decisions, exceptions and blockers that need your review. Routine automation stays in the background.</p></div><button class="secondary-btn" type="button" data-attention-refresh>Refresh list</button></div>
+      <div class="stats-grid attention-stats">
+        <article class="stat-card"><div class="stat-label">Items requiring attention</div><div class="stat-number" id="attention-total">0</div><div class="stat-note">Across your workspace</div></article>
+        <article class="stat-card"><div class="stat-label">Client replies</div><div class="stat-number" id="attention-replies">0</div><div class="stat-note">Review and respond</div></article>
+        <article class="stat-card"><div class="stat-label">Email issues</div><div class="stat-number" id="attention-email">0</div><div class="stat-note">Bounces or uncertain sends</div></article>
+        <article class="stat-card"><div class="stat-label">Payment actions</div><div class="stat-number" id="attention-payments">0</div><div class="stat-note">Pending or overdue</div></article>
+      </div>
+      <div class="section-heading"><div><h2>Action required</h2><p>Open an item to resolve it in the relevant workspace section.</p></div></div>
+      <div id="attention-list" class="stack"><div class="empty">No attention items currently available.</div></div>
+      <div class="notice"><strong>Automation boundary:</strong> BusinessFix AI can research, prepare drafts, plan work and run checks automatically. You retain control over client commitments, outbound messages, pricing, payment actions and final delivery.</div>
+    </section>
     <section class="view active" id="view-overview">
       <div class="welcome"><div><div class="eyebrow">BUSINESS DISCOVERY & GROWTH</div><h1>Find business problems. <em>Win paid fixes.</em></h1><p>Discover businesses, verify website problems, prepare tailored offers and track paid work in one workspace.</p></div><button class="primary-btn" data-add="opportunity">＋ Add opportunity</button></div>
       <div class="stats-grid overview-core-stats">
