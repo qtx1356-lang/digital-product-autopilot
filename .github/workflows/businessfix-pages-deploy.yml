@@ -2,6 +2,11 @@ name: BusinessFix AI Pages deployment
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'public/**'
+      - '.github/workflows/businessfix-pages-deploy.yml'
 
 permissions:
   contents: read
