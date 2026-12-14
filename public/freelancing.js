@@ -271,7 +271,7 @@ changePasswordForm?.addEventListener("submit",async event=>{
  finally{button.disabled=false;button.textContent="Update password";}
 });
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
-const titles={attention:"Needs Your Attention",overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
+const titles={services:"Service Playbook",attention:"Needs Your Attention",overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
 function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
 document.querySelectorAll("[data-attention-refresh]").forEach(b=>b.addEventListener("click",()=>{render();toast("Attention list refreshed.");}));
@@ -398,6 +398,36 @@ function opportunityFitLabel(score){return score>=55?"Strong match":score>=30?"P
 function isDemoRecord(record){
  const label=[record.name,record.title,record.client,record.scope,record.description].filter(Boolean).join(" ");
  return /\b(?:demo|test)\b/i.test(label);
+}
+const servicePackages=[
+ {id:"aeo-seo",name:"SEO + AI Search Readiness Sprint",range:[7500,15000],unit:"one-time",effort:"3–5 working days",problem:"Important pages are hard to discover, understand or trust.",deliverables:["Technical and on-page SEO review for up to 5 priority pages","Search intent and content-gap recommendations","Clear answer-led sections for real customer questions","Structured data review only where it is valid and useful","Prioritised implementation checklist and measurement plan"],excludes:"No ranking, AI citation or traffic guarantees; no paid links or mass-generated pages."},
+ {id:"wordpress-fix",name:"WordPress Website Repair",range:[5000,12000],unit:"one-time",effort:"2–5 working days",problem:"A site has usability, layout, broken-page or basic performance issues.",deliverables:["Review of up to 5 agreed pages","Fix up to 5 clearly scoped issues","Mobile layout and form checks","Basic image and asset optimisation","Before/after QA notes"],excludes:"New custom features, premium licences, hosting and major redesigns are quoted separately."},
+ {id:"business-site",name:"Small Business Website",range:[15000,35000],unit:"one-time",effort:"2–4 weeks",problem:"A business needs a credible mobile-friendly site that generates enquiries.",deliverables:["Up to 5 core pages using an agreed theme or starter design","Responsive layout and contact/enquiry form","Basic technical SEO and metadata","Analytics/Search Console setup where access is provided","Launch checklist and handover"],excludes:"E-commerce, custom integrations, copywriting beyond agreed pages, hosting and paid themes are separate."},
+ {id:"local-presence",name:"Local Search & Business Profile Care",range:[5000,10000],unit:"per month",effort:"Monthly retainer",problem:"A local business has incomplete business information and weak local discovery signals.",deliverables:["Google Business Profile completeness review","Business details and service-area consistency checks","Local landing-page recommendations","Review-response templates and Q&A content plan","Monthly activity and visibility review"],excludes:"No fake reviews, guaranteed map-pack positions or review gating."},
+ {id:"social-content",name:"Social Content Starter",range:[8000,15000],unit:"per month",effort:"Monthly retainer",problem:"A business needs a consistent, useful social presence.",deliverables:["12 post concepts and captions","12 branded static creative assets","Monthly content calendar","One revision round per asset batch","Performance summary using available platform data"],excludes:"Ad spend, community management, influencer fees and video production are separate."},
+ {id:"reels-pack",name:"Short-form Video Editing Pack",range:[4000,8000],unit:"4-video pack",effort:"5–7 working days after assets",problem:"A creator or business needs polished short videos from supplied footage.",deliverables:["Four vertical edits up to 60 seconds each","Captions, clean cuts and basic sound balancing","One agreed visual style and title treatment","One revision round per video","Export-ready 9:16 files"],excludes:"Filming, stock/music licences, advanced animation and source footage are client-supplied or separately quoted."},
+ {id:"content-pack",name:"Helpful Website Content Pack",range:[4000,8000],unit:"4-article pack",effort:"5–8 working days",problem:"A site lacks useful, original answers to customer questions.",deliverables:["Four researched articles or service-page drafts","Search intent and audience outline","Clear headings, summaries and internal-link suggestions","Source list and factual review checklist","One revision round per article"],excludes:"Publishing, specialist legal/medical review and guaranteed search rankings are not included."}
+];
+function formatINR(value){return "₹"+Math.round(value).toLocaleString("en-IN")}
+function renderServiceCatalogue(){
+ const host=$("service-catalogue"),select=$("service-quote-select");
+ if(!host||!select)return;
+ select.innerHTML=servicePackages.map((p,i)=>'<option value="'+i+'">'+esc(p.name)+'</option>').join("");
+ host.innerHTML=servicePackages.map((p,i)=>'<article class="service-card"><div class="service-card-top"><span class="tag">'+esc(p.unit)+'</span><strong>'+formatINR(p.range[0])+'–'+formatINR(p.range[1])+'</strong></div><h3>'+esc(p.name)+'</h3><p class="service-problem">'+esc(p.problem)+'</p><div class="service-meta">Typical planning effort: '+esc(p.effort)+'</div><strong class="service-deliverable-title">Included deliverables</strong><ul>'+p.deliverables.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul><p class="service-excludes"><strong>Scope boundary:</strong> '+esc(p.excludes)+'</p><button class="small-btn" type="button" data-service-copy="'+i+'">Copy package brief</button></article>').join("");
+ const updateQuote=()=>{
+  const p=servicePackages[Number(select.value)||0],factor=Number($("service-scope-level").value||1);
+  $("service-quote-range").textContent=formatINR(p.range[0]*factor)+" – "+formatINR(p.range[1]*factor);
+  $("service-quote-note").textContent=p.unit+" · "+p.effort+" · Scope and final fee must be agreed in writing.";
+ };
+ select.onchange=updateQuote;$("service-scope-level").onchange=updateQuote;updateQuote();
+ host.querySelectorAll("[data-service-copy]").forEach(button=>button.addEventListener("click",()=>copyServiceBrief(Number(button.dataset.serviceCopy))));
+ $("copy-service-scope").onclick=()=>copyServiceBrief(Number(select.value)||0);
+}
+function copyServiceBrief(index){
+ const p=servicePackages[index];if(!p)return;
+ const textBody=p.name+"\nProblem solved: "+p.problem+"\nDeliverables:\n- "+p.deliverables.join("\n- ")+"\nScope exclusions: "+p.excludes+"\nIndicative India planning range: "+formatINR(p.range[0])+"–"+formatINR(p.range[1])+" ("+p.unit+"). Final quote subject to agreed scope, effort, revisions, taxes and third-party costs.";
+ if(navigator.clipboard?.writeText){navigator.clipboard.writeText(textBody).then(()=>toast("Service brief copied. Review and customise before sending."),()=>toast("Clipboard unavailable in this browser."));}
+ else toast("Clipboard unavailable in this browser.");
 }
 function renderAttentionCenter(){
  const items=[];
@@ -904,4 +934,5 @@ $("business-leads-list")?.addEventListener("click",async event=>{
  finally{button.disabled=false;}
 });
 
+renderServiceCatalogue();
 render();restoreSession();
