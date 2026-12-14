@@ -432,13 +432,13 @@ function copyServiceBrief(index){
 function recommendServicePackage(opportunity){
  const text=[opportunity?.title,opportunity?.description,opportunity?.notes].filter(Boolean).join(" ").toLowerCase();
  const rules=[
-  ["aeo-seo",/\\b(aeo|geo|seo|search visibility|ai search|search engine|organic traffic|schema)\\b/],
-  ["wordpress-fix",/\\b(wordpress|broken page|website repair|site fix|bug fix|website issue|plugin conflict|page speed)\\b/],
-  ["business-site",/\\b(new website|build (?:a )?website|website development|web design|business website|landing page)\\b/],
-  ["local-presence",/\\b(local seo|google business profile|google maps|map pack|local search)\\b/],
-  ["social-content",/\\b(social media|instagram|facebook|content calendar|social posts)\\b/],
-  ["reels-pack",/\\b(video editing|reels|short[- ]form video|youtube shorts|video editor)\\b/],
-  ["content-pack",/\\b(article|blog writing|website content|copywriting|content writer)\\b/]
+  ["aeo-seo",/\b(aeo|geo|seo|search visibility|ai search|search engine|organic traffic|schema)\b/],
+  ["wordpress-fix",/\b(wordpress|broken page|website repair|site fix|bug fix|website issue|plugin conflict|page speed)\b/],
+  ["business-site",/\b(new website|build (?:a )?website|website development|web design|business website|landing page)\b/],
+  ["local-presence",/\b(local seo|google business profile|google maps|map pack|local search)\b/],
+  ["social-content",/\b(social media|instagram|facebook|content calendar|social posts)\b/],
+  ["reels-pack",/\b(video editing|reels|short[- ]form video|youtube shorts|video editor)\b/],
+  ["content-pack",/\b(article|blog writing|website content|copywriting|content writer)\b/]
  ];
  const match=rules.find(([,pattern])=>pattern.test(text));
  return match?servicePackages.find(p=>p.id===match[0])||null:null;
