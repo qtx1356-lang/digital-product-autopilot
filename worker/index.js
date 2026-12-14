@@ -333,6 +333,45 @@ async function processApprovedProjectWork(env) {
   return { generated: 1, projectId: result.artifact.projectId, taskId: task.id, title: result.artifact.title, status: result.artifact.status };
 }
 
+async function ensureRazorpayWebhookInbox(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS razorpay_webhook_events (event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, received_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  for (const sql of [
+    "ALTER TABLE razorpay_webhook_events ADD COLUMN payload_json TEXT",
+    "ALTER TABLE razorpay_webhook_events ADD COLUMN processing_status TEXT NOT NULL DEFAULT 'received'",
+    "ALTER TABLE razorpay_webhook_events ADD COLUMN processed_at TEXT",
+    "ALTER TABLE razorpay_webhook_events ADD COLUMN last_error TEXT"
+  ]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
+}
+async function processRazorpayWebhookInbox(env, limit = 10) {
+  await ensureRazorpayWebhookInbox(env);
+  const rows = await env.DB.prepare("SELECT event_id,event_type,payload_json FROM razorpay_webhook_events WHERE processing_status IN ('received','failed') ORDER BY received_at ASC LIMIT ?").bind(Math.max(1,Math.min(25,limit))).all();
+  const summary = { processed: 0, failed: 0, ignored: 0 };
+  for (const row of (rows.results || [])) {
+    try {
+      const event = JSON.parse(row.payload_json || "{}");
+      if (row.event_type === "payment_link.paid") {
+        const link = event.payload?.payment_link?.entity;
+        if (!link?.id || String(link.status || "").toLowerCase() !== "paid") throw new Error("Payment-link event lacks a verified paid state.");
+        const payment = await env.DB.prepare("SELECT id,client_name,amount,status FROM payments WHERE razorpay_payment_link_id=? LIMIT 1").bind(String(link.id)).first();
+        if (!payment) throw new Error("No matching internal payment record; manual reconciliation required.");
+        const expectedPaise = Math.round(Number(payment.amount) * 100);
+        const paidPaise = Number(link.amount_paid ?? link.amount);
+        if (!Number.isFinite(expectedPaise) || expectedPaise <= 0 || !Number.isFinite(paidPaise) || paidPaise < expectedPaise || String(link.currency || "INR").toUpperCase() !== "INR") throw new Error("Payment amount or currency does not match the internal invoice.");
+        const changed = await env.DB.prepare("UPDATE payments SET status='Paid',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='Paid' RETURNING id,client_name,amount").bind(payment.id).first();
+        if (changed) await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('payment_received','payment',?,'Razorpay payment verified',?)").bind(changed.id,JSON.stringify({client:changed.client_name,amount:changed.amount,eventId:row.event_id,linkId:link.id})).run();
+      } else {
+        summary.ignored++;
+      }
+      await env.DB.prepare("UPDATE razorpay_webhook_events SET processing_status='processed',processed_at=CURRENT_TIMESTAMP,last_error=NULL WHERE event_id=?").bind(row.event_id).run();
+      summary.processed++;
+    } catch (error) {
+      await env.DB.prepare("UPDATE razorpay_webhook_events SET processing_status='failed',last_error=? WHERE event_id=?").bind(String(error?.message || error).slice(0,300),row.event_id).run();
+      summary.failed++;
+    }
+  }
+  return summary;
+}
+
 async function ensureProjectExecutionTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -865,6 +904,12 @@ async function runScheduledAutopilot(env) {
         "INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) SELECT ?, ?, ?, ?, ?, 'Draft — not sent' WHERE NOT EXISTS (SELECT 1 FROM proposals WHERE opportunity_id = ?)"
       ).bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body, row.id).run();
       if (Number(created.meta?.changes || 0) > 0) summary.proposalsCreated++;
+    }
+
+    try {
+      summary.razorpayWebhookRecovery = await processRazorpayWebhookInbox(env, 10);
+    } catch (error) {
+      summary.razorpayWebhookRecovery = { error: String(error?.message || error).slice(0,180) };
     }
 
     // Proposal emails are never sent by the background autopilot.
@@ -1925,30 +1970,27 @@ export default {
       try {
         if (!env.RAZORPAY_WEBHOOK_SECRET) return withCors(json({ error: "Webhook secret is not configured." }, 503), origin, allowedOrigins);
         const raw = await request.text();
+        if (raw.length > 1024 * 1024) return withCors(json({ error: "Webhook payload is too large." }, 413), origin, allowedOrigins);
         const signature = request.headers.get("x-razorpay-signature") || "";
+        if (!/^[a-f0-9]{64}$/i.test(signature)) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
         const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.RAZORPAY_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
         const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(raw));
         const expected = [...new Uint8Array(digest)].map(v => v.toString(16).padStart(2, "0")).join("");
-        if (signature.length !== expected.length) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
         let mismatch = 0;
         for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ signature.toLowerCase().charCodeAt(i);
         if (mismatch) return withCors(json({ error: "Invalid webhook signature." }, 401), origin, allowedOrigins);
-        const event = JSON.parse(raw);
+        let event;
+        try { event = JSON.parse(raw); } catch { return withCors(json({ error: "Malformed webhook JSON." }, 400), origin, allowedOrigins); }
         const eventId = request.headers.get("x-razorpay-event-id") || "";
-        if (!eventId) return withCors(json({ error: "Missing webhook event ID." }, 400), origin, allowedOrigins);
-        const prior = await env.DB.prepare("SELECT event_id FROM razorpay_webhook_events WHERE event_id = ?").bind(eventId).first();
-        if (prior) return withCors(json({ received: true, duplicate: true }), origin, allowedOrigins);
-        await env.DB.prepare("INSERT INTO razorpay_webhook_events (event_id, event_type) VALUES (?, ?)").bind(eventId, String(event.event || "unknown")).run();
-        if (event.event === "payment_link.paid") {
-          const linkId = event.payload?.payment_link?.entity?.id;
-          if (linkId) {
-            const p = await env.DB.prepare("UPDATE payments SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE razorpay_payment_link_id = ? RETURNING id, client_name, amount").bind("Paid", linkId).first();
-            if (p) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES (?, ?, ?, ?, ?)").bind("payment_received", "payment", p.id, "Razorpay payment received", JSON.stringify({ client: p.client_name, amount: p.amount, eventId })).run();
-          }
-        }
-        return withCors(json({ received: true }), origin, allowedOrigins);
+        if (!eventId || eventId.length > 200) return withCors(json({ error: "Missing or invalid webhook event ID." }, 400), origin, allowedOrigins);
+        await ensureRazorpayWebhookInbox(env);
+        const stored = await env.DB.prepare("INSERT OR IGNORE INTO razorpay_webhook_events (event_id,event_type,payload_json,processing_status) VALUES (?,?,?,'received') RETURNING event_id").bind(eventId,String(event.event || "unknown").slice(0,120),JSON.stringify(event).slice(0,1000000)).first();
+        if (!stored) return withCors(json({ received: true, duplicate: true }), origin, allowedOrigins);
+        // Durable receipt is the acknowledgement boundary; processing can safely retry on later scheduled runs.
+        const processed = await processRazorpayWebhookInbox(env, 1);
+        return withCors(json({ received: true, queued: processed.failed > 0, processed: processed.processed, failed: processed.failed }), origin, allowedOrigins);
       } catch (error) {
-        return withCors(json({ error: String(error?.message || "Webhook processing failed.").slice(0, 200) }, 400), origin, allowedOrigins);
+        return withCors(json({ error: String(error?.message || "Webhook intake failed.").slice(0, 200) }, 503), origin, allowedOrigins);
       }
     }
 
