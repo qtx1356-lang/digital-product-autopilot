@@ -1519,7 +1519,7 @@ export default {
 
     if (url.pathname === "/auth/change-password" && request.method === "POST") {
       if (!allowedOrigins.has(origin)) return json({ error: "Origin not allowed" }, 403);
-      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const token = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(token, env.SESSION_SIGNING_KEY))) {
         return withCors(json({ error: "Your session has expired. Sign in again." }, 401), origin, allowedOrigins);
       }
@@ -1896,7 +1896,7 @@ export default {
     }
 
     if (url.pathname === "/api/gmail/check-replies" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       return checkGmailReplies(env, origin, allowedOrigins);
     }
