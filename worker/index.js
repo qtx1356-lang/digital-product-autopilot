@@ -1861,7 +1861,7 @@ export default {
     }
 
     if (url.pathname === "/api/proposals/schedule-approved" && request.method === "POST") {
-      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+      const auth = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
       if (!env.SESSION_SIGNING_KEY || !(await verifySession(auth, env.SESSION_SIGNING_KEY))) return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
       if (!env.DB) return withCors(json({ error: "Database binding DB is not configured." }, 503), origin, allowedOrigins);
       await ensureEmailScheduleTables(env);
@@ -1881,7 +1881,7 @@ export default {
           if (!proposal) { skipped.push({ id, reason:"Proposal not found." }); continue; }
           if (proposal.sent_at || proposal.gmail_message_id || ["Sent","Scheduled","Not Interested"].includes(String(proposal.status || ""))) { skipped.push({ id, reason:"Already sent, scheduled or excluded." }); continue; }
           const to = String(proposal.client_email || "").trim(), subject = String(proposal.subject || "").trim(), message = String(proposal.body || "").trim();
-          if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(to) || !subject || !message) { skipped.push({ id, reason:"Valid recipient, subject or message missing." }); continue; }
+          if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(to) || !subject || !message) { skipped.push({ id, reason:"Valid recipient, subject or message missing." }); continue; }
           const existing = await env.DB.prepare("SELECT id FROM proposal_email_schedule WHERE proposal_id=? AND status='queued' LIMIT 1").bind(id).first();
           if (existing) { skipped.push({ id, reason:"Already queued." }); continue; }
           const slot = await getNextProposalEmailSlot(env, Date.now() + 10 * 60000);
