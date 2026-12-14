@@ -1724,8 +1724,8 @@ export default {
       const businesses = (rows.results || []).map(row => {
         const issueScore = Math.max(0, Math.min(100, Number(row.audit_score) || 0));
         const aeoGap = 100 - Math.max(0, Math.min(100, Number(row.aeo_score) || 0));
-        const hasEmail = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(String(row.public_email || ""));
-        const hasPhone = String(row.phone_number || "").replace(/\\D/g, "").length >= 8;
+        const hasEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(row.public_email || ""));
+        const hasPhone = String(row.phone_number || "").replace(/\D/g, "").length >= 8;
         const hasContactPage = Boolean(row.contact_url);
         const auditedAt = Date.parse(row.last_audited_at || "");
         const fresh = Number.isFinite(auditedAt) && Date.now() - auditedAt <= 30 * 86400000;
