@@ -230,6 +230,7 @@ async function getNextProposalEmailSlot(env, requestedAt = Date.now() + 10 * 600
     const sameDay = times.filter(at => istDay(at) === day).sort((a,b)=>a-b);
     const latestSameDay = sameDay.length ? sameDay[sameDay.length - 1] : 0;
     candidate = Math.max(candidate, latestSameDay ? latestSameDay + 60 * 60000 : 0);
+    if (istDay(candidate) !== day) continue;
     const inDay = times.filter(at => istDay(at) === day && at <= candidate);
     if (inDay.length < 10) return new Date(candidate).toISOString();
     const parts = new Intl.DateTimeFormat("en-CA", { timeZone:"Asia/Kolkata", year:"numeric", month:"2-digit", day:"2-digit" }).formatToParts(new Date(candidate));
