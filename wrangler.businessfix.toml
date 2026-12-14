@@ -1,4 +1,5 @@
 name = "businessfix-ai-api"
+account_id = "ce0325551940c98f730af82d417f4a80"
 main = "worker/index.js"
 compatibility_date = "2026-12-13"
 compatibility_flags = ["nodejs_compat"]
