@@ -7,7 +7,7 @@ function signature(token, timestamp, eventId, rawBody) {
   return createHmac("sha256", signingKey(token)).update(timestamp + "." + eventId + "." + rawBody, "utf8").digest("hex");
 }
 function verify(token, timestamp, eventId, rawBody, supplied) {
-  if (!/^\\d{10}$/.test(timestamp) || !/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(supplied)) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(supplied)) return false;
   const expected = Buffer.from(signature(token, timestamp, eventId, rawBody), "hex");
   const actual = Buffer.from(supplied, "hex");
   return expected.length === actual.length && timingSafeEqual(expected, actual);
