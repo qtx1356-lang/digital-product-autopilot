@@ -747,20 +747,26 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
           const snippet = String(latest.snippet || "").slice(0, 500);
           const replyClassification = classifyInboundReply(replySubject, snippet);
-          const existingDraft = await env.DB.prepare("SELECT reply_message_id, reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
+          const existingDraft = await env.DB.prepare("SELECT reply_message_id, reply_draft_message_id, reply_draft_subject, reply_draft_body FROM proposals WHERE id=?").bind(proposal.id).first();
           const isNewReply = String(existingDraft?.reply_message_id || "") !== String(latest.id);
           await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
+          let replyDraftPrepared = false;
           if (["service_provider", "employment", "automated"].includes(replyClassification)) {
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=NULL, reply_draft_body=NULL, reply_draft_message_id=?, reply_draft_created_at=NULL WHERE id=?")
               .bind(latest.id, proposal.id).run();
-          } else if (String(existingDraft?.reply_draft_message_id || "") !== String(latest.id)) {
+          } else if (String(existingDraft?.reply_draft_message_id || "") === String(latest.id) &&
+                     String(existingDraft?.reply_draft_subject || "").trim() &&
+                     String(existingDraft?.reply_draft_body || "").trim()) {
+            replyDraftPrepared = true;
+          } else {
             const draft = await createClientReplyDraft(env, proposal, { classification: replyClassification, snippet });
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
               .bind(draft.subject, draft.body, latest.id, proposal.id).run();
+            replyDraftPrepared = true;
           }
           if (isNewReply) repliesFound++;
-          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true, newlyDetected: isNewReply });
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared, newlyDetected: isNewReply });
         }
         return withCors(json({
           checked, repliesFound, bouncesFound,
@@ -812,7 +818,6 @@ async function processBusinessLeadReplies(env, limit = 20) {
       if (!inbound.length) continue;
       const latest = inbound[inbound.length - 1];
       const prior = await env.DB.prepare("SELECT id FROM business_channel_events WHERE channel='email' AND event_type='reply_received' AND provider_message_id=? LIMIT 1").bind(latest.id).first();
-      if (prior) continue;
       const messageHeaders = latest.payload?.headers || [];
       const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || item.recipient || "Business contact";
       const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
@@ -820,17 +825,22 @@ async function processBusinessLeadReplies(env, limit = 20) {
       const snippet = String(latest.snippet || "").slice(0, 500);
       const classification = classifyInboundReply(replySubject, snippet);
       const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
-      await env.DB.prepare("INSERT INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
-        .bind(crypto.randomUUID(), item.business_id, from, latest.id, classification, JSON.stringify(details)).run();
-      repliesFound++;
+      if (!prior) {
+        const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
+          .bind(crypto.randomUUID(), item.business_id, from, latest.id, classification, JSON.stringify(details)).run();
+        if (Number(inserted.meta?.changes || 0) > 0) repliesFound++;
+      }
       if (["positive", "question", "needs_review"].includes(classification)) {
         const replyBody = classification === "positive"
           ? "Hello,\n\nThank you for your positive reply. I would be glad to discuss the work. Before confirming anything, could you share the exact deliverables, preferred deadline, and any reference material? I will then prepare a clear scope, quote, and milestone plan for your approval.\n\nRegards,\nSanjiv Sinha"
           : "Hello,\n\nThank you for getting back to me. I appreciate your message. Could you please share a little more detail about your requirements, expected outcome, and preferred timeline? I will review them and suggest a suitable next step.\n\nRegards,\nSanjiv Sinha";
         const replyDraft = "Reply to: " + from + "\nOriginal message: " + latest.id + "\n\n" + replyBody;
-        await env.DB.prepare("INSERT INTO business_outreach_drafts (id,business_id,channel,recipient,subject,body,status) VALUES (?,?, 'email_reply',?,?,?,'draft')")
-          .bind(crypto.randomUUID(), item.business_id, item.recipient, "Re: " + String(replySubject).slice(0, 180), replyDraft).run();
-        draftsCreated++;
+        const existingReplyDraft = await env.DB.prepare("SELECT id FROM business_outreach_drafts WHERE source_reply_message_id=? LIMIT 1").bind(latest.id).first();
+        if (!existingReplyDraft) {
+          const draftResult = await env.DB.prepare("INSERT OR IGNORE INTO business_outreach_drafts (id,business_id,channel,recipient,subject,body,status,source_reply_message_id) VALUES (?,?, 'email_reply',?,?,?,'draft',?)")
+            .bind(crypto.randomUUID(), item.business_id, item.recipient, "Re: " + String(replySubject).slice(0, 180), replyDraft, latest.id).run();
+          if (Number(draftResult.meta?.changes || 0) > 0) draftsCreated++;
+        }
       }
       if (classification === "positive") await env.DB.prepare("UPDATE business_leads SET status='interested',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('won','not_a_fit')").bind(item.business_id).run();
     } catch (error) { failures++; }
