@@ -163,7 +163,7 @@ async function handleApi(request, env, path, user) {
         const duplicate=await env.DB.prepare("SELECT id FROM learners WHERE tenant_id=? AND phone=? LIMIT 1").bind(user.tenant_id,phone).first();
         if(duplicate){skipped++;continue;}
       }
-      const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||""))?String(value):null;
+      const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):null;
       statements.push(env.DB.prepare("INSERT INTO learners (id,tenant_id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,0,0,?)")
         .bind(randomId(),user.tenant_id,fullName,email,phone,"active",validDate(item.enrolledOn),validDate(item.nextRenewalOn),validDate(item.lastActivityAt),safeText(item.notes,1000)));
       imported++;
