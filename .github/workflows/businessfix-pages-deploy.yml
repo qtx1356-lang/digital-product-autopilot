@@ -28,6 +28,7 @@ jobs:
           test -s public/freelancing.html
           test -s public/freelancing.css
           test -s public/freelancing.js
+          node --check public/freelancing.js
           grep -qi "BusinessFix AI" public/freelancing.html
           echo "BusinessFix dashboard entry point and required assets are present."
 
