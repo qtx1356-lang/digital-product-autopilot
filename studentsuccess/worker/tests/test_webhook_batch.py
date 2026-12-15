@@ -66,14 +66,13 @@ class WebhookBatchTests(unittest.TestCase):
                      AND flag_type=? AND status='open')""",
                 (str(uuid.uuid4()),"t1","l1",flag_type,severity,reason,event_db_id,"t1","l1",flag_type)
             ))
+        event_inserted = False
         with self.db:
-            for sql, params in statements:
-                self.db.execute(sql, params)
-        inserted = self.db.execute(
-            "SELECT COUNT(*) FROM learner_events WHERE tenant_id='t1' AND source='webhook:i1' AND source_event_id=?",
-            (event_id,)
-        ).fetchone()[0] == 1
-        return inserted
+            for index, (sql, params) in enumerate(statements):
+                cursor = self.db.execute(sql, params)
+                if index == 1:
+                    event_inserted = cursor.rowcount == 1
+        return event_inserted
 
     def test_replay_is_idempotent_and_activity_side_effects_run_once(self):
         self.db.execute(
