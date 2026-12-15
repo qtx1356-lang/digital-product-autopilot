@@ -208,7 +208,7 @@ async function handleApi(request, env, path, user) {
     await audit(env,user.tenant_id,user.user_id,"learner_events.imported","learner_event",null);
     return json({ok:true,imported:imported,skipped:skipped,riskFlagsCreated:flagsCreated});
   }
-  const riskMatch=path.match(/^\\/api\\/risks\\/([a-f0-9-]+)\\/resolve$/);
+  const riskMatch=path.match(/^\/api\/risks\/([a-f0-9-]+)\/resolve$/);
   if(riskMatch&&request.method==="POST"){
     const result=await env.DB.prepare("UPDATE risk_flags SET status='resolved',updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='open'").bind(riskMatch[1],user.tenant_id).run();
     if(!result.meta||!result.meta.changes)return json({error:"Open risk flag not found."},404);
