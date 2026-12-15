@@ -1694,9 +1694,13 @@ function cleanRecord(input, fields) {
 
 export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
-    const projectId = String(event.payload?.projectId || "");
-    const workflowKey = String(event.payload?.workflowKey || event.instanceId || "");
-    if (!projectId || !workflowKey) throw new Error("Project workflow payload is missing its project or execution key.");
+    let payload = event.payload || {};
+    if (typeof payload === "string") {
+      try { payload = JSON.parse(payload); } catch { throw new Error("Project workflow payload is not valid JSON."); }
+    }
+    const projectId = String(payload?.projectId || "");
+    const workflowKey = String(payload?.workflowKey || event.instanceId || "");
+    if (!projectId || !workflowKey) throw new Error("Project workflow payload is missing its project or execution key; received keys: " + Object.keys(payload || {}).join(",").slice(0,120));
     const taskIds = await step.do("prepare-approved-project-tasks", async () => {
       const project = await this.env.DB.prepare("SELECT id,status FROM projects WHERE id=? LIMIT 1").bind(projectId).first();
       if (!project || !["Client approved","In progress","Review"].includes(String(project.status || ""))) return [];
