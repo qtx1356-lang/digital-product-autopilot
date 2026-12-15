@@ -125,7 +125,8 @@ $("auth-form").addEventListener("submit",async function(e){
  try{await api(authMode==="register"?"/api/auth/register":"/api/auth/login",{method:"POST",body:JSON.stringify(data)});closeAuth();showApp();toast("Welcome to your workspace.");}
  catch(error){$("auth-error").textContent=error.message;}
 });
-$("record-form").addEventListener("submit",saveRecord);\n$("import-learners").addEventListener("click",function(){$("learner-csv-file").click();});
+$("record-form").addEventListener("submit",saveRecord);
+$("import-learners").addEventListener("click",function(){$("learner-csv-file").click();});
 $("learner-csv-file").addEventListener("change",function(e){importLearnerCsv(e.target.files&&e.target.files[0]);e.target.value="";});
 $("download-learner-template").addEventListener("click",function(){
  const csv="full_name,email,phone,enrolled_on,next_renewal_on,last_activity_at,notes\\nSample Learner,sample@example.com,+15551234567,2026-01-15,2026-12-30,2026-12-10,Replace with synthetic test data\\n";
