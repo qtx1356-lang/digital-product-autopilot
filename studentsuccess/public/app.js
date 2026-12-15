@@ -97,10 +97,17 @@ async function completeTask(id){
  try{await api("/api/tasks/"+id+"/complete",{method:"POST",body:"{}"});toast("Task completed.");await loadWorkspace();}
  catch(error){notice(error.message);}
 }
+async function revokeIntegration(id){
+ if(!confirm("Revoke this integration? Its signing token will stop working immediately."))return;
+ try{await api("/api/integrations/"+id+"/revoke",{method:"POST",body:"{}"});toast("Integration revoked.");await loadWorkspace();}
+ catch(error){notice(error.message);}
+}
 function renderIntegrations(){
  const node=$("integration-list");if(!node)return;
  if(!integrations.length){node.innerHTML='<div class="empty-list">No integrations created yet.</div>';return;}
- node.innerHTML=integrations.map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.name)+'</b><small>Endpoint: /api/webhooks/'+escapeHtml(x.id)+'/events</small></div><span class="row-badge">'+(x.enabled?"Enabled":"Disabled")+'</span></div>';}).join("");
+ node.innerHTML=integrations.map(function(x){
+  return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.name)+'</b><small>Endpoint: /api/webhooks/'+escapeHtml(x.id)+'/events</small></div><span class="row-badge">'+(x.enabled?"Enabled":"Disabled")+'</span>'+(x.enabled?'<button class="row-action" data-revoke-integration="'+escapeHtml(x.id)+'">Revoke</button>':"")+'</div>';
+ }).join("");
 }
 $("integration-form").addEventListener("submit",async function(e){
  e.preventDefault();const name=new FormData(e.currentTarget).get("name");
@@ -113,6 +120,7 @@ document.querySelectorAll("[data-tab]").forEach(function(b){b.addEventListener("
 document.addEventListener("click",function(e){
  const complete=e.target.closest("[data-complete]");if(complete){completeTask(complete.dataset.complete);return;}
  const resolve=e.target.closest("[data-resolve-risk]");if(resolve){resolveRisk(resolve.dataset.resolveRisk);return;}
+ const revoke=e.target.closest("[data-revoke-integration]");if(revoke){revokeIntegration(revoke.dataset.revokeIntegration);return;}
  const go=e.target.closest("[data-go]");if(go){setTab(go.dataset.go);return;}
  const add=e.target.closest("[data-add]");if(add){recordForm(add.dataset.add);return;}
 });
