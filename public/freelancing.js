@@ -127,7 +127,9 @@ async function refreshAutopilotStatus(){
     const health=await api("/api/automation/health");
     const tasks=health.projectTasks||{};
     const warnings=Array.isArray(health.warnings)?health.warnings:[];
-    healthTarget.textContent=(health.status==="healthy"?"System checks healthy":"Attention needed")+" · Gmail "+(health.gmailConnected?"connected":"not connected")+" · Failed runs (24h): "+(health.failedRuns24h||0)+" · Project tasks: "+(tasks.planned||0)+" planned, "+(tasks.blocked||0)+" blocked, "+(tasks.stale||0)+" stale"+(warnings.length?" · "+warnings.join(" "):"");
+    const sync=health.gmailSync;
+    const syncLabel=sync?.lastSyncAt?(" · Gmail sync: "+(sync.mode||"completed")+" at "+new Date(sync.lastSyncAt).toLocaleString()):" · Gmail sync not yet completed";
+    healthTarget.textContent=(health.status==="healthy"?"System checks healthy":"Attention needed")+" · Gmail "+(health.gmailConnected?"connected":"not connected")+syncLabel+" · Failed runs (24h): "+(health.failedRuns24h||0)+" · Project tasks: "+(tasks.planned||0)+" planned, "+(tasks.blocked||0)+" blocked, "+(tasks.stale||0)+" stale"+(warnings.length?" · "+warnings.join(" "):"");
    }catch(error){healthTarget.textContent="Health check unavailable: "+error.message;}
   }
   const target=$("autopilot-run-status");
