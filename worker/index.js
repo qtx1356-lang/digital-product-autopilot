@@ -377,7 +377,8 @@ async function ensureProjectExecutionTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', qa_score INTEGER, qa_status TEXT, qa_report_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  for (const sql of ["ALTER TABLE project_artifacts ADD COLUMN qa_score INTEGER","ALTER TABLE project_artifacts ADD COLUMN qa_status TEXT","ALTER TABLE project_artifacts ADD COLUMN qa_report_json TEXT"]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_artifacts_project ON project_artifacts(project_id, created_at DESC)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifact_reviews (id TEXT PRIMARY KEY, artifact_id TEXT NOT NULL, project_id TEXT NOT NULL, action TEXT NOT NULL, notes TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_artifact_reviews_artifact ON project_artifact_reviews(artifact_id, created_at DESC)").run();
@@ -466,11 +467,21 @@ async function generateProjectTaskArtifact(env, taskId) {
     }
     if (content.length < 80) throw new Error("AI provider returned an empty or incomplete deliverable.");
     const artifactId = crypto.randomUUID(), title = String(row.title || "Project deliverable").slice(0, 240);
-    await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required')").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000)).run();
+    const qaChecks = [
+      { id: "minimum_content", label: "Substantive content (at least 250 characters)", passed: content.length >= 250 },
+      { id: "structured_output", label: "Readable structure (headings or lists)", passed: /^#{1,6}\s/m.test(content) || /^\s*[-*]\s/m.test(content) },
+      { id: "acceptance_criteria", label: "Acceptance criteria or completion checks addressed", passed: /acceptance|completion criteria|success criteria|meets the brief/i.test(content) },
+      { id: "qa_checklist", label: "Quality assurance checklist included", passed: /quality assurance|\bqa checklist\b|\bchecklist\b|validation steps/i.test(content) },
+      { id: "assumptions", label: "Assumptions or missing client inputs identified", passed: /assumptions|client input required|open questions|dependencies/i.test(content) }
+    ];
+    const qaScore = Math.round(100 * qaChecks.filter(check => check.passed).length / qaChecks.length);
+    const qaStatus = content.length >= 250 && qaChecks.filter(check => check.passed).length >= 4 ? "passed" : "needs_review";
+    const qaReport = { version: 1, score: qaScore, status: qaStatus, checks: qaChecks, note: "Structural checks only; owner must still verify factual accuracy, scope fit, links, calculations and client-specific details." };
+    await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status, qa_score, qa_status, qa_report_json) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required', ?, ?, ?)").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000), qaScore, qaStatus, JSON.stringify(qaReport)).run();
     await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run();
     await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
     await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
-    return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required" } };
+    return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required", qaScore, qaStatus, qaReport } };
   } catch (error) {
     // Release the claim only when no artifact was committed; never reset a task already moved to review.
     const artifact = await env.DB.prepare("SELECT id FROM project_artifacts WHERE task_id=? AND status='Draft — owner review required' LIMIT 1").bind(taskId).first().catch(() => null);
@@ -723,7 +734,10 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
             const fromHeader = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
             const emailMatch = fromHeader.match(/<([^>]+)>/) || fromHeader.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
             const sender = (emailMatch?.[1] || emailMatch?.[0] || "").toLowerCase();
-            return sender && sender !== String(connection.email).toLowerCase();
+            const expectedClient = String(proposal.client_email || "").trim().toLowerCase();
+            // Only associate a reply when the sender matches the proposal recipient.
+            // This avoids treating another participant or unrelated thread message as a client reply.
+            return sender && expectedClient && sender === expectedClient && sender !== String(connection.email || "").toLowerCase();
           });
           if (!inbound.length) continue;
           const latest = inbound[inbound.length - 1];
@@ -733,9 +747,10 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || proposal.subject || "Client reply";
           const snippet = String(latest.snippet || "").slice(0, 500);
           const replyClassification = classifyInboundReply(replySubject, snippet);
+          const existingDraft = await env.DB.prepare("SELECT reply_message_id, reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
+          const isNewReply = String(existingDraft?.reply_message_id || "") !== String(latest.id);
           await env.DB.prepare("UPDATE proposals SET reply_received_at = ?, reply_from = ?, reply_subject = ?, reply_snippet = ?, reply_message_id = ?, reply_classification = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
             .bind(replyDate, from, replySubject, snippet, latest.id, replyClassification, proposal.id).run();
-          const existingDraft = await env.DB.prepare("SELECT reply_draft_message_id FROM proposals WHERE id=?").bind(proposal.id).first();
           if (["service_provider", "employment", "automated"].includes(replyClassification)) {
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=NULL, reply_draft_body=NULL, reply_draft_message_id=?, reply_draft_created_at=NULL WHERE id=?")
               .bind(latest.id, proposal.id).run();
@@ -744,8 +759,8 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
             await env.DB.prepare("UPDATE proposals SET reply_draft_subject=?, reply_draft_body=?, reply_draft_message_id=?, reply_draft_created_at=CURRENT_TIMESTAMP WHERE id=?")
               .bind(draft.subject, draft.body, latest.id, proposal.id).run();
           }
-          repliesFound++;
-          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true });
+          if (isNewReply) repliesFound++;
+          results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared: true, newlyDetected: isNewReply });
         }
         return withCors(json({
           checked, repliesFound, bouncesFound,
@@ -791,7 +806,8 @@ async function processBusinessLeadReplies(env, limit = 20) {
         const from = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
         const match = from.match(/<([^>]+)>/) || from.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
         const sender = (match?.[1] || match?.[0] || "").toLowerCase();
-        return sender && sender !== String(connection.email || "").toLowerCase() && !/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(from);
+        const expectedRecipient = String(item.recipient || "").trim().toLowerCase();
+        return sender && expectedRecipient && sender === expectedRecipient && sender !== String(connection.email || "").toLowerCase() && !/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(from);
       });
       if (!inbound.length) continue;
       const latest = inbound[inbound.length - 1];
@@ -2304,7 +2320,7 @@ export default {
     const projectArtifactsMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/artifacts$/);
     if (projectArtifactsMatch && request.method === "GET") {
       await ensureProjectExecutionTables(env);
-      const rows = await env.DB.prepare("SELECT id, project_id, task_id, title, artifact_type, content, status, created_at FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC LIMIT 50").bind(projectArtifactsMatch[1]).all();
+      const rows = await env.DB.prepare("SELECT id, project_id, task_id, title, artifact_type, content, status, qa_score, qa_status, qa_report_json, created_at FROM project_artifacts WHERE project_id=? ORDER BY created_at DESC LIMIT 50").bind(projectArtifactsMatch[1]).all();
       return withCors(json({ artifacts: rows.results || [] }), origin, allowedOrigins);
     }
     const generateTaskMatch = url.pathname.match(/^\/api\/project-tasks\/([A-Za-z0-9_-]+)\/generate$/);
