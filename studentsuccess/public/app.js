@@ -27,6 +27,39 @@ function renderList(target,items,kind){
   return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(name)+'</b><small>'+escapeHtml(detail)+'</small></div><span class="row-badge">'+escapeHtml(kind==="task"?item.status:kind)+'</span>'+action+'</div>';
  }).join("");
 }
+function parseCsv(text){
+ const rows=[];let row=[],field="",quoted=false;
+ for(let i=0;i<text.length;i++){const ch=text[i],next=text[i+1];
+  if(quoted){if(ch==='"'&&next==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}
+  else if(ch==='"'&&field.length===0)quoted=true;
+  else if(ch===","){row.push(field);field="";}
+  else if(ch==="\\n"){row.push(field);rows.push(row);row=[];field="";}
+  else if(ch!=="\\r")field+=ch;
+ }
+ if(quoted)throw new Error("CSV contains an unclosed quoted field.");
+ if(field.length||row.length){row.push(field);rows.push(row);}
+ return rows.filter(function(r){return r.some(function(v){return String(v).trim()!=="";});});
+}
+function csvDate(value){const v=String(value||"").trim();if(!v)return "";if(/^\\d{4}-\\d{2}-\\d{2}$/.test(v))return v;return "";}
+async function importLearnerCsv(file){
+ if(!file)return;
+ const result=$("import-result");result.hidden=false;result.textContent="Reading CSV…";
+ try{
+  if(file.size>2*1024*1024)throw new Error("CSV must be smaller than 2 MB.");
+  const rows=parseCsv(await file.text());if(rows.length<2)throw new Error("Add a header row and at least one learner.");
+  const headers=rows.shift().map(function(x){return String(x).trim().toLowerCase().replace(/[\\s-]+/g,"_");});
+  const index={};headers.forEach(function(x,i){index[x]=i;});
+  if(index.full_name===undefined&&index.name===undefined)throw new Error("CSV needs a full_name or name column.");
+  const get=function(row,key){return index[key]===undefined?"":String(row[index[key]]||"").trim();};
+  const learners=rows.map(function(row){return {fullName:get(row,"full_name")||get(row,"name"),email:get(row,"email"),phone:get(row,"phone"),enrolledOn:csvDate(get(row,"enrolled_on")),nextRenewalOn:csvDate(get(row,"next_renewal_on")),lastActivityAt:csvDate(get(row,"last_activity_at")),notes:get(row,"notes")};}).filter(function(x){return x.fullName;});
+  if(!learners.length)throw new Error("No learner names found in the CSV.");
+  if(learners.length>500)throw new Error("This upload has "+learners.length+" learners. Split it into files of 500 or fewer.");
+  result.textContent="Importing "+learners.length+" learners…";
+  const outcome=await api("/api/learners/import",{method:"POST",body:JSON.stringify({learners:learners})});
+  result.textContent="Import complete: "+outcome.imported+" added, "+outcome.skipped+" duplicates skipped, "+outcome.invalid+" invalid rows skipped. No communication consent was created.";
+  await loadWorkspace();
+ }catch(error){result.textContent="Import not completed: "+error.message;}
+}
 function escapeHtml(value){return String(value==null?"":value).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 async function loadWorkspace(){
  try{
@@ -80,7 +113,13 @@ $("auth-form").addEventListener("submit",async function(e){
  try{await api(authMode==="register"?"/api/auth/register":"/api/auth/login",{method:"POST",body:JSON.stringify(data)});closeAuth();showApp();toast("Welcome to your workspace.");}
  catch(error){$("auth-error").textContent=error.message;}
 });
-$("record-form").addEventListener("submit",saveRecord);
+$("record-form").addEventListener("submit",saveRecord);\n$("import-learners").addEventListener("click",function(){$("learner-csv-file").click();});
+$("learner-csv-file").addEventListener("change",function(e){importLearnerCsv(e.target.files&&e.target.files[0]);e.target.value="";});
+$("download-learner-template").addEventListener("click",function(){
+ const csv="full_name,email,phone,enrolled_on,next_renewal_on,last_activity_at,notes\\nSample Learner,sample@example.com,+15551234567,2026-01-15,2026-12-30,2026-12-10,Replace with synthetic test data\\n";
+ const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download="studentsuccess-learners-template.csv";a.click();URL.revokeObjectURL(url);
+});
+
 $("add-record").addEventListener("click",function(){recordForm(activeTab==="learners"?"learner":activeTab==="tasks"?"task":"lead");});
 $("logout").addEventListener("click",async function(){try{await api("/api/auth/logout",{method:"POST",body:"{}"});}catch{}showMarketing();toast("Signed out.");});
 (async function(){try{await api("/api/me");showApp();}catch{showMarketing();}})();
