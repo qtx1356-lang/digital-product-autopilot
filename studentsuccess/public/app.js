@@ -1,5 +1,5 @@
 const $ = function(id){return document.getElementById(id);};
-let authMode="register", activeTab="overview", leads=[], learners=[], tasks=[], risks=[];
+let authMode="register", activeTab="overview", leads=[], learners=[], tasks=[], risks=[], integrations=[];
 async function api(path,options){
   const response=await fetch(path,Object.assign({credentials:"same-origin",headers:{"content-type":"application/json"}},options||{}));
   const data=await response.json().catch(function(){return {};});
@@ -15,7 +15,7 @@ function setTab(tab){
  activeTab=tab;document.querySelectorAll(".app-nav button").forEach(function(b){b.classList.toggle("active",b.dataset.tab===tab);});
  document.querySelectorAll(".tab-panel").forEach(function(p){p.classList.toggle("active",p.id==="tab-"+tab);});
  $("current-tab").textContent=tab.toUpperCase().replace("-"," ");$("page-title").textContent=tab==="overview"?"Overview":tab==="tasks"?"Follow-up tasks":tab.charAt(0).toUpperCase()+tab.slice(1);
- $("add-record").textContent=tab==="overview"||tab==="leads"?"＋ Add lead":tab==="learners"?"＋ Add learner":"＋ Add task";
+ $("add-record").hidden=tab==="integrations";$("add-record").textContent=tab==="overview"||tab==="leads"?"＋ Add lead":tab==="learners"?"＋ Add learner":"＋ Add task";
 }
 function renderList(target,items,kind){
  const node=$(target);
@@ -63,9 +63,9 @@ async function importLearnerCsv(file){
 function escapeHtml(value){return String(value==null?"":value).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
 async function loadWorkspace(){
  try{
-  const [me,dash,l,lrs,t,r]=await Promise.all([api("/api/me"),api("/api/dashboard"),api("/api/leads"),api("/api/learners"),api("/api/tasks"),api("/api/risks")]);
+  const [me,dash,l,lrs,t,r,ints]=await Promise.all([api("/api/me"),api("/api/dashboard"),api("/api/leads"),api("/api/learners"),api("/api/tasks"),api("/api/risks"),api("/api/integrations")]);
   $("workspace-name").textContent=me.workspace.name;$("user-email").textContent=me.user.email;
-  leads=l.items||[];learners=lrs.items||[];tasks=t.items||[];risks=r.items||[];
+  leads=l.items||[];learners=lrs.items||[];tasks=t.items||[];risks=r.items||[];integrations=ints.items||[];renderIntegrations();
   $("metric-leads").textContent=dash.leads;$("metric-learners").textContent=dash.activeLearners;$("metric-tasks").textContent=dash.openTasks;$("metric-inactive").textContent=dash.inactiveLearners;$("metric-renewals").textContent=dash.renewalsDue;$("metric-risks").textContent=dash.openRiskFlags;
   $("overview-risks").innerHTML=risks.length?risks.slice(0,8).map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.learner_name)+' · '+escapeHtml(x.flag_type.replaceAll("_"," ")) +'</b><small>'+escapeHtml(x.reason)+'</small></div><span class="row-badge">'+escapeHtml(x.severity)+'</span><button class="row-action" data-resolve-risk="'+x.id+'">Resolve</button></div>';}).join(""):'<div class="empty-state">No open risk signals. Log a learner event to test the workflow.</div>';
   const open=tasks.filter(function(x){return x.status==="open";}).slice(0,6);
@@ -97,6 +97,18 @@ async function completeTask(id){
  try{await api("/api/tasks/"+id+"/complete",{method:"POST",body:"{}"});toast("Task completed.");await loadWorkspace();}
  catch(error){notice(error.message);}
 }
+function renderIntegrations(){
+ const node=$("integration-list");if(!node)return;
+ if(!integrations.length){node.innerHTML='<div class="empty-list">No integrations created yet.</div>';return;}
+ node.innerHTML=integrations.map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.name)+'</b><small>Endpoint: /api/webhooks/'+escapeHtml(x.id)+'/events</small></div><span class="row-badge">'+(x.enabled?"Enabled":"Disabled")+'</span></div>';}).join("");
+}
+$("integration-form").addEventListener("submit",async function(e){
+ e.preventDefault();const name=new FormData(e.currentTarget).get("name");
+ try{const created=await api("/api/integrations",{method:"POST",body:JSON.stringify({name:name})});
+ const box=$("integration-token");box.hidden=false;box.textContent="Copy this one-time signing token and store it securely: "+created.signingToken+" | "+created.signatureInstructions;
+ e.currentTarget.reset();await loadWorkspace();
+ }catch(error){notice(error.message);}
+});
 document.querySelectorAll("[data-tab]").forEach(function(b){b.addEventListener("click",function(){setTab(b.dataset.tab);});});
 document.addEventListener("click",function(e){
  const complete=e.target.closest("[data-complete]");if(complete){completeTask(complete.dataset.complete);return;}
