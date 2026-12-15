@@ -121,7 +121,7 @@ async function handleApi(request, env, path, user) {
     return json({ items: rows.results || [] });
   }
   if (path === "/api/integrations" && request.method === "POST") return createIntegration(request,env,user);
-  const integrationRevoke = path.match(/^\\/api\\/integrations\\/([a-f0-9-]+)\\/revoke$/);
+  const integrationRevoke = path.match(/^\/api\/integrations\/([a-f0-9-]+)\/revoke$/);
   if (integrationRevoke && request.method === "POST") {
     const result = await env.DB.prepare("UPDATE integrations SET enabled=0 WHERE id=? AND tenant_id=? AND enabled=1")
       .bind(integrationRevoke[1], user.tenant_id).run();
