@@ -15,10 +15,11 @@ Updated: 15 December 2026
 ## Preview deployment
 - Worker: studentsuccess-ai
 - Preview URL: https://studentsuccess-ai.sanjivsinha06.workers.dev
-- Deployed version: a91fec24-0cea-40e9-a5ee-623e88e1b357
+- Initial preview deployment: a91fec24-0cea-40e9-a5ee-623e88e1b357
 - Static assets are attached to the Worker.
 - D1 binding points to studentsuccess-ai-db.
-- Deployed version: 91ce3588-a94b-4d02-896d-42a1a0be8abf (100% traffic).
+- Learner event/risk queue deployment: 91ce3588-a94b-4d02-896d-42a1a0be8abf (superseded).
+- Latest deployment: b5468557-39d9-49e1-9dc0-663e18f5208f (100% traffic), including CSV import UI/API.
 - Cloudflare reports logs and traces enabled.
 - Added learner event import API, deduplication, event timeline storage and explainable risk flags.
 - Added learner CSV import (up to 500 rows/request), template download, tenant-scoped duplicate checks and explicit no-consent-by-import behavior.
@@ -26,7 +27,7 @@ Updated: 15 December 2026
 - Workers.dev subdomain is enabled.
 
 ## Not production-ready
-- The external runtime/browser smoke test has not been completed in this environment; deployment and bindings are confirmed by Cloudflare, but live page/API behavior still needs an end-to-end test.
+- The external runtime/browser smoke test has not been completed in this environment; Cloudflare confirms the latest version is deployed at 100% traffic with assets and D1 bindings, but live page/API behavior still needs an end-to-end test.
 - Email verification and Turnstile are not implemented.
 - D1-backed signup/login rate limits are present, but they are not a substitute for email verification and bot protection.
 - Risk events currently enter through authenticated manual import and learner CSV import; native LMS webhooks/connectors and signed external event ingestion are not implemented.
