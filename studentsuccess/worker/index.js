@@ -1,0 +1,192 @@
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const SESSION_DAYS = 7;
+const PBKDF2_ITERATIONS = 210000;
+
+function json(data, status, headers) {
+  return new Response(JSON.stringify(data), { status: status || 200, headers: Object.assign({}, JSON_HEADERS, headers || {}) });
+}
+function randomId() { return crypto.randomUUID(); }
+function bytesToHex(bytes) { return Array.from(new Uint8Array(bytes)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
+function hexToBytes(hex) { return new Uint8Array((hex.match(/.{1,2}/g) || []).map(function (x) { return parseInt(x, 16); })); }
+async function digest(value) { return bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))); }
+async function derivePassword(password, saltHex) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: hexToBytes(saltHex), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" }, key, 256);
+  return bytesToHex(bits);
+}
+function randomHex(size) { const bytes = new Uint8Array(size); crypto.getRandomValues(bytes); return bytesToHex(bytes); }
+function cookieValue(request, name) {
+  const raw = request.headers.get("cookie") || "";
+  const item = raw.split(";").map(function (v) { return v.trim(); }).find(function (v) { return v.indexOf(name + "=") === 0; });
+  return item ? decodeURIComponent(item.slice(name.length + 1)) : "";
+}
+function sessionCookie(token, maxAge) {
+  return "ss_session=" + encodeURIComponent(token) + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge;
+}
+function clearCookie() { return "ss_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"; }
+function safeText(value, max) { return String(value == null ? "" : value).trim().slice(0, max || 300); }
+function slugify(value) {
+  return safeText(value, 80).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "workspace";
+}
+async function parseBody(request) {
+  try { return await request.json(); } catch { return null; }
+}
+function validEmail(value) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || "")) && String(value).length <= 254; }
+function originAllowed(request, env) {
+  const origin = request.headers.get("origin");
+  if (!origin) return request.method === "GET" || request.method === "HEAD";
+  const allowed = [env.APP_ORIGIN, "https://studentsuccess-ai.pages.dev", "http://localhost:8788"].filter(Boolean);
+  return allowed.indexOf(origin) >= 0;
+}
+async function audit(env, tenantId, userId, action, type, entityId) {
+  await env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,?,?,?)")
+    .bind(randomId(), tenantId, userId, action, type, entityId || null).run();
+}
+async function authenticate(request, env) {
+  const token = cookieValue(request, "ss_session");
+  if (!token || token.length < 40) return null;
+  const tokenHash = await digest(token);
+  const row = await env.DB.prepare(
+    "SELECT s.user_id,s.expires_at,u.email,u.display_name,m.tenant_id,m.role,t.name AS tenant_name,t.timezone,t.currency,t.locale,t.country_code FROM sessions s JOIN users u ON u.id=s.user_id JOIN memberships m ON m.user_id=u.id JOIN tenants t ON t.id=m.tenant_id WHERE s.token_hash=? AND s.expires_at>CURRENT_TIMESTAMP AND u.disabled_at IS NULL LIMIT 1"
+  ).bind(tokenHash).first();
+  return row || null;
+}
+async function createSession(env, userId) {
+  const token = randomHex(32);
+  const tokenHash = await digest(token);
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86400000).toISOString();
+  await env.DB.prepare("INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)").bind(tokenHash, userId, expiresAt).run();
+  return token;
+}
+async function handleAuth(request, env, path) {
+  if (path === "/api/auth/register" && request.method === "POST") {
+    const body = await parseBody(request);
+    if (!body || !validEmail(body.email) || typeof body.password !== "string" || body.password.length < 12 || body.password.length > 128) return json({ error: "Enter a valid email and a password of at least 12 characters." }, 400);
+    const name = safeText(body.workspaceName, 80);
+    if (name.length < 2) return json({ error: "Workspace name must be at least 2 characters." }, 400);
+    const email = body.email.trim().toLowerCase();
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE email=?").bind(email).first();
+    if (existing) return json({ error: "An account with this email already exists. Sign in instead." }, 409);
+    const userId = randomId(), tenantId = randomId(), salt = randomHex(16);
+    const passwordHash = await derivePassword(body.password, salt);
+    const baseSlug = slugify(name);
+    const slug = baseSlug + "-" + randomHex(3);
+    const statements = [
+      env.DB.prepare("INSERT INTO tenants (id,name,slug) VALUES (?,?,?)").bind(tenantId, name, slug),
+      env.DB.prepare("INSERT INTO users (id,email,password_hash,password_salt,display_name) VALUES (?,?,?,?,?)").bind(userId, email, passwordHash, salt, safeText(body.name, 80)),
+      env.DB.prepare("INSERT INTO memberships (id,tenant_id,user_id,role) VALUES (?,?,?,'owner')").bind(randomId(), tenantId, userId)
+    ];
+    try { await env.DB.batch(statements); } catch (error) { return json({ error: "Could not create the workspace. Please try again." }, 500); }
+    const token = await createSession(env, userId);
+    await audit(env, tenantId, userId, "workspace.created", "tenant", tenantId);
+    return json({ ok: true, user: { email: email, displayName: safeText(body.name, 80), role: "owner" }, workspace: { name: name, slug: slug } }, 201, { "set-cookie": sessionCookie(token, SESSION_DAYS * 86400) });
+  }
+  if (path === "/api/auth/login" && request.method === "POST") {
+    const body = await parseBody(request);
+    if (!body || !validEmail(body.email) || typeof body.password !== "string") return json({ error: "Enter your email and password." }, 400);
+    const row = await env.DB.prepare("SELECT id,email,password_hash,password_salt FROM users WHERE email=? AND disabled_at IS NULL").bind(body.email.trim().toLowerCase()).first();
+    if (!row) return json({ error: "Email or password is incorrect." }, 401);
+    const candidate = await derivePassword(body.password, row.password_salt);
+    if (candidate !== row.password_hash) return json({ error: "Email or password is incorrect." }, 401);
+    const token = await createSession(env, row.id);
+    return json({ ok: true }, 200, { "set-cookie": sessionCookie(token, SESSION_DAYS * 86400) });
+  }
+  if (path === "/api/auth/logout" && request.method === "POST") {
+    const token = cookieValue(request, "ss_session");
+    if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await digest(token)).run();
+    return json({ ok: true }, 200, { "set-cookie": clearCookie() });
+  }
+  return null;
+}
+async function handleApi(request, env, path, user) {
+  if (path === "/api/me" && request.method === "GET") return json({ user: { email: user.email, displayName: user.display_name, role: user.role }, workspace: { name: user.tenant_name, timezone: user.timezone, currency: user.currency, locale: user.locale, countryCode: user.country_code } });
+  if (path === "/api/dashboard" && request.method === "GET") {
+    const id = user.tenant_id;
+    const counts = await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM leads WHERE tenant_id=?").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND status='active'").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM followup_tasks WHERE tenant_id=? AND status='open'").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND status='active' AND (last_activity_at IS NULL OR last_activity_at<datetime('now','-7 days'))").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND next_renewal_on IS NOT NULL AND next_renewal_on<=date('now','+14 days') AND status='active'").bind(id).first()
+    ]);
+    return json({ leads: counts[0].n, activeLearners: counts[1].n, openTasks: counts[2].n, inactiveLearners: counts[3].n, renewalsDue: counts[4].n });
+  }
+  if (path === "/api/leads" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT id,full_name,email,phone,course_interest,source,stage,consent_email,consent_whatsapp,created_at FROM leads WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(user.tenant_id).all();
+    return json({ items: rows.results || [] });
+  }
+  if (path === "/api/leads" && request.method === "POST") {
+    const b = await parseBody(request);
+    if (!b || safeText(b.fullName,100).length < 2) return json({ error: "Lead name is required." }, 400);
+    const id = randomId();
+    await env.DB.prepare("INSERT INTO leads (id,tenant_id,full_name,email,phone,course_interest,source,stage,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(id,user.tenant_id,safeText(b.fullName,100),validEmail(b.email)?b.email.trim().toLowerCase():null,safeText(b.phone,30),safeText(b.courseInterest,120),safeText(b.source,80)||"manual","new",b.consentEmail===true?1:0,b.consentWhatsapp===true?1:0,safeText(b.notes,1000)).run();
+    await audit(env,user.tenant_id,user.user_id,"lead.created","lead",id);
+    return json({ ok:true,id:id },201);
+  }
+  if (path === "/api/learners" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT l.id,l.full_name,l.email,l.phone,l.status,l.enrolled_on,l.next_renewal_on,l.last_activity_at,l.consent_email,l.consent_whatsapp,c.name AS cohort_name FROM learners l LEFT JOIN cohorts c ON c.id=l.cohort_id AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? ORDER BY l.created_at DESC LIMIT 300").bind(user.tenant_id).all();
+    return json({ items: rows.results || [] });
+  }
+  if (path === "/api/learners" && request.method === "POST") {
+    const b = await parseBody(request);
+    if (!b || safeText(b.fullName,100).length < 2) return json({ error: "Learner name is required." },400);
+    const id=randomId();
+    await env.DB.prepare("INSERT INTO learners (id,tenant_id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+      .bind(id,user.tenant_id,safeText(b.fullName,100),validEmail(b.email)?b.email.trim().toLowerCase():null,safeText(b.phone,30),"active",b.enrolledOn||null,b.nextRenewalOn||null,b.lastActivityAt||null,b.consentEmail===true?1:0,b.consentWhatsapp===true?1:0,safeText(b.notes,1000)).run();
+    await audit(env,user.tenant_id,user.user_id,"learner.created","learner",id);
+    return json({ok:true,id:id},201);
+  }
+  if (path === "/api/tasks" && request.method === "GET") {
+    const rows=await env.DB.prepare("SELECT f.id,f.title,f.reason,f.due_at,f.status,f.created_at,l.full_name AS learner_name,d.full_name AS lead_name FROM followup_tasks f LEFT JOIN learners l ON l.id=f.learner_id AND l.tenant_id=f.tenant_id LEFT JOIN leads d ON d.id=f.lead_id AND d.tenant_id=f.tenant_id WHERE f.tenant_id=? ORDER BY CASE f.status WHEN 'open' THEN 0 ELSE 1 END,f.due_at LIMIT 200").bind(user.tenant_id).all();
+    return json({items:rows.results||[]});
+  }
+  if (path === "/api/tasks" && request.method === "POST") {
+    const b=await parseBody(request);
+    if (!b || safeText(b.title,160).length<3 || (!b.learnerId && !b.leadId)) return json({error:"Task title and a linked lead or learner are required."},400);
+    const id=randomId();
+    if (b.learnerId) {
+      const exists=await env.DB.prepare("SELECT id FROM learners WHERE id=? AND tenant_id=?").bind(b.learnerId,user.tenant_id).first();
+      if (!exists) return json({error:"Learner not found in this workspace."},404);
+    }
+    if (b.leadId) {
+      const exists=await env.DB.prepare("SELECT id FROM leads WHERE id=? AND tenant_id=?").bind(b.leadId,user.tenant_id).first();
+      if (!exists) return json({error:"Lead not found in this workspace."},404);
+    }
+    await env.DB.prepare("INSERT INTO followup_tasks (id,tenant_id,learner_id,lead_id,title,reason,due_at) VALUES (?,?,?,?,?,?,?)").bind(id,user.tenant_id,b.learnerId||null,b.leadId||null,safeText(b.title,160),safeText(b.reason,500),b.dueAt||null).run();
+    await audit(env,user.tenant_id,user.user_id,"task.created","task",id);
+    return json({ok:true,id:id},201);
+  }
+  const taskMatch=path.match(/^\/api\/tasks\/([a-f0-9-]+)\/complete$/);
+  if (taskMatch && request.method === "POST") {
+    const result=await env.DB.prepare("UPDATE followup_tasks SET status='done',completed_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='open'").bind(taskMatch[1],user.tenant_id).run();
+    if (!result.meta || !result.meta.changes) return json({error:"Open task not found."},404);
+    await audit(env,user.tenant_id,user.user_id,"task.completed","task",taskMatch[1]);
+    return json({ok:true});
+  }
+  return json({error:"Not found."},404);
+}
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path.startsWith("/api/")) {
+      if (!originAllowed(request,env)) return json({error:"Origin not allowed."},403);
+      if (request.method === "OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type","access-control-allow-origin":request.headers.get("origin")||"","access-control-allow-credentials":"true","vary":"Origin"}});
+      if (request.method !== "GET" && request.method !== "POST") return json({error:"Method not allowed."},405);
+      try {
+        const auth = await handleAuth(request,env,path);
+        if (auth) return auth;
+        if (path === "/api/health") return json({ok:true,service:"studentsuccess-ai",environment:env.ENVIRONMENT||"unknown"});
+        const user = await authenticate(request,env);
+        if (!user) return json({error:"Authentication required."},401);
+        return await handleApi(request,env,path,user);
+      } catch (error) {
+        console.error(JSON.stringify({event:"api_error",path:path,message:String(error && error.message || error)}));
+        return json({error:"The request could not be completed. Please try again."},500);
+      }
+    }
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response("StudentSuccess AI is starting.",{headers:{"content-type":"text/plain; charset=utf-8"}});
+  }
+};
