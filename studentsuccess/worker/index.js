@@ -42,6 +42,11 @@ async function audit(env, tenantId, userId, action, type, entityId) {
   await env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,?,?,?,?)")
     .bind(randomId(), tenantId, userId, action, type, entityId || null).run();
 }
+async function recordConsent(env, tenantId, subjectType, subjectId, channel, granted) {
+  if (!granted) return;
+  await env.DB.prepare("INSERT INTO consent_records (id,tenant_id,subject_type,subject_id,channel,purpose,status,source,policy_version) VALUES (?,?,?,?,?,'requested_followup','granted','owner_recorded','v1')")
+    .bind(randomId(),tenantId,subjectType,subjectId,channel).run();
+}
 async function authenticate(request, env) {
   const token = cookieValue(request, "ss_session");
   if (!token || token.length < 40) return null;
@@ -121,6 +126,8 @@ async function handleApi(request, env, path, user) {
     const id = randomId();
     await env.DB.prepare("INSERT INTO leads (id,tenant_id,full_name,email,phone,course_interest,source,stage,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id,user.tenant_id,safeText(b.fullName,100),validEmail(b.email)?b.email.trim().toLowerCase():null,safeText(b.phone,30),safeText(b.courseInterest,120),safeText(b.source,80)||"manual","new",b.consentEmail===true?1:0,b.consentWhatsapp===true?1:0,safeText(b.notes,1000)).run();
+    await recordConsent(env,user.tenant_id,"lead",id,"email",b.consentEmail===true);
+    await recordConsent(env,user.tenant_id,"lead",id,"whatsapp",b.consentWhatsapp===true);
     await audit(env,user.tenant_id,user.user_id,"lead.created","lead",id);
     return json({ ok:true,id:id },201);
   }
@@ -134,6 +141,8 @@ async function handleApi(request, env, path, user) {
     const id=randomId();
     await env.DB.prepare("INSERT INTO learners (id,tenant_id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id,user.tenant_id,safeText(b.fullName,100),validEmail(b.email)?b.email.trim().toLowerCase():null,safeText(b.phone,30),"active",b.enrolledOn||null,b.nextRenewalOn||null,b.lastActivityAt||null,b.consentEmail===true?1:0,b.consentWhatsapp===true?1:0,safeText(b.notes,1000)).run();
+    await recordConsent(env,user.tenant_id,"learner",id,"email",b.consentEmail===true);
+    await recordConsent(env,user.tenant_id,"learner",id,"whatsapp",b.consentWhatsapp===true);
     await audit(env,user.tenant_id,user.user_id,"learner.created","learner",id);
     return json({ok:true,id:id},201);
   }
