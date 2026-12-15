@@ -116,7 +116,12 @@ async function handleAuth(request, env, path) {
   return null;
 }
 async function handleApi(request, env, path, user) {
-  if (path === "/api/integrations" && request.method === "GET") {\n    const rows = await env.DB.prepare("SELECT id,name,enabled,created_at FROM integrations WHERE tenant_id=? ORDER BY created_at DESC").bind(user.tenant_id).all();\n    return json({ items: rows.results || [] });\n  }\n  if (path === "/api/integrations" && request.method === "POST") return createIntegration(request,env,user);\n  if (path === "/api/me" && request.method === "GET") return json({ user: { email: user.email, displayName: user.display_name, role: user.role }, workspace: { name: user.tenant_name, timezone: user.timezone, currency: user.currency, locale: user.locale, countryCode: user.country_code } });
+  if (path === "/api/integrations" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT id,name,enabled,created_at FROM integrations WHERE tenant_id=? ORDER BY created_at DESC").bind(user.tenant_id).all();
+    return json({ items: rows.results || [] });
+  }
+  if (path === "/api/integrations" && request.method === "POST") return createIntegration(request,env,user);
+  if (path === "/api/me" && request.method === "GET") return json({ user: { email: user.email, displayName: user.display_name, role: user.role }, workspace: { name: user.tenant_name, timezone: user.timezone, currency: user.currency, locale: user.locale, countryCode: user.country_code } });
   if (path === "/api/dashboard" && request.method === "GET") {
     const id = user.tenant_id;
     const counts = await Promise.all([
@@ -352,7 +357,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const webhookMatch = path.match(/^\/api\/webhooks\/([a-f0-9-]+)\/events$/);
-    if (webhookMatch && request.method === "POST") {\n      try { return await receiveSignedWebhook(request, env, webhookMatch[1]); } catch (error) { console.error(JSON.stringify({event:"webhook_error",integrationId:webhookMatch[1],message:String(error && error.message || error)})); return json({error:"Webhook could not be processed."},500); }\n    }\n    if (path.startsWith("/api/")) {
+    if (webhookMatch && request.method === "POST") {
+      try { return await receiveSignedWebhook(request, env, webhookMatch[1]); } catch (error) { console.error(JSON.stringify({event:"webhook_error",integrationId:webhookMatch[1],message:String(error && error.message || error)})); return json({error:"Webhook could not be processed."},500); }
+    }
+    if (path.startsWith("/api/")) {
       if (!originAllowed(request,env)) return json({error:"Origin not allowed."},403);
       if (request.method === "OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type","access-control-allow-origin":request.headers.get("origin")||"","access-control-allow-credentials":"true","vary":"Origin"}});
       if (request.method !== "GET" && request.method !== "POST") return json({error:"Method not allowed."},405);
