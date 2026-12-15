@@ -87,7 +87,7 @@ Disable an integration immediately with the authenticated endpoint:
 
 `POST /api/integrations/{integration_id}/revoke`
 
-The operation is tenant-scoped and audited. A revoked token stops working immediately. To rotate a credential, create a replacement integration, switch the source system, then revoke the old integration.
+The operation is tenant-scoped and audited. The integrations panel provides a Revoke control for enabled integrations. A revoked token stops working immediately. To rotate a credential, create a replacement integration, switch the source system, then revoke the old integration.
 
 ## Security notes and remaining work
 
