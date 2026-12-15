@@ -2253,6 +2253,35 @@ export default {
       return withCors(json({ enabled: Boolean(settings.enabled), skills, updatedAt: settings.updated_at || null, latestRun: latest ? { status: latest.status, startedAt: latest.started_at, finishedAt: latest.finished_at, summary: lastSummary } : null }), origin, allowedOrigins);
     }
 
+    if (url.pathname === "/api/automation/health" && request.method === "GET") {
+      await ensureAutomationTables(env);
+      await ensureProjectExecutionTables(env);
+      const [latest, failures, tasks, gmail] = await Promise.all([
+        env.DB.prepare("SELECT status, started_at, finished_at, summary_json FROM automation_runs ORDER BY started_at DESC LIMIT 1").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM automation_runs WHERE status='failed' AND started_at >= datetime('now','-1 day')").first(),
+        env.DB.prepare("SELECT SUM(CASE WHEN t.status='Planned' THEN 1 ELSE 0 END) AS planned, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked, SUM(CASE WHEN t.status='In progress' AND datetime(t.updated_at) < datetime('now','-30 minutes') THEN 1 ELSE 0 END) AS stale FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review')").first(),
+        env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner' LIMIT 1").first()
+      ]);
+      const lastRunAgeMinutes = latest?.finished_at ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.finished_at)) / 60000)) : null;
+      const warnings = [];
+      if (!gmail?.email) warnings.push("Gmail is not connected; inbound reply monitoring is unavailable.");
+      if (!latest) warnings.push("No scheduled automation run has completed yet.");
+      else if (latest.status === "failed") warnings.push("The latest automation run failed.");
+      else if (lastRunAgeMinutes !== null && lastRunAgeMinutes > 180) warnings.push("The latest automation run is more than 3 hours old.");
+      if (Number(failures?.total || 0) > 0) warnings.push(Number(failures.total) + " automation run(s) failed in the last 24 hours.");
+      if (Number(tasks?.stale || 0) > 0) warnings.push(Number(tasks.stale) + " project task(s) have been in progress for more than 30 minutes.");
+      return withCors(json({
+        status: warnings.length ? "attention" : "healthy",
+        checkedAt: new Date().toISOString(),
+        lastRun: latest ? { status: latest.status, startedAt: latest.started_at, finishedAt: latest.finished_at, ageMinutes: lastRunAgeMinutes } : null,
+        failedRuns24h: Number(failures?.total || 0),
+        gmailConnected: Boolean(gmail?.email),
+        gmailAccount: gmail?.email || null,
+        projectTasks: { planned: Number(tasks?.planned || 0), blocked: Number(tasks?.blocked || 0), stale: Number(tasks?.stale || 0) },
+        warnings
+      }), origin, allowedOrigins);
+    }
+
     if (url.pathname === "/api/automation/settings" && request.method === "POST") {
       await ensureAutomationTables(env);
       const body = await request.json().catch(() => ({}));
