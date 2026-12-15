@@ -188,6 +188,54 @@ async function handleApi(request, env, path, user) {
     await audit(env,user.tenant_id,user.user_id,"learners.csv_imported","learner",null);
     return json({ok:true,imported,skipped,invalid,consentGranted:0},200);
   }
+  const learnerExport = path.match(/^\/api\/learners\/([a-f0-9-]+)\/export$/);
+  if (learnerExport && request.method === "GET") {
+    if (user.role !== "owner" && user.role !== "admin") return json({ error: "Only workspace owners and admins can export learner data." }, 403);
+    const learnerId = learnerExport[1];
+    const learner = await env.DB.prepare("SELECT id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes,created_at,updated_at FROM learners WHERE id=? AND tenant_id=?").bind(learnerId,user.tenant_id).first();
+    if (!learner) return json({ error: "Learner not found." }, 404);
+    const [events,tasks,consent,risks] = await Promise.all([
+      env.DB.prepare("SELECT source,source_event_id,event_type,occurred_at,payload_json,created_at FROM learner_events WHERE learner_id=? AND tenant_id=? ORDER BY occurred_at DESC LIMIT 2000").bind(learnerId,user.tenant_id).all(),
+      env.DB.prepare("SELECT title,reason,due_at,status,created_at,completed_at FROM followup_tasks WHERE learner_id=? AND tenant_id=? ORDER BY created_at DESC LIMIT 1000").bind(learnerId,user.tenant_id).all(),
+      env.DB.prepare("SELECT channel,purpose,status,source,policy_version,recorded_at FROM consent_records WHERE subject_type='learner' AND subject_id=? AND tenant_id=? ORDER BY recorded_at DESC").bind(learnerId,user.tenant_id).all(),
+      env.DB.prepare("SELECT flag_type,severity,reason,status,created_at,updated_at FROM risk_flags WHERE learner_id=? AND tenant_id=? ORDER BY created_at DESC LIMIT 1000").bind(learnerId,user.tenant_id).all()
+    ]);
+    await audit(env,user.tenant_id,user.user_id,"learner.exported","learner",learnerId);
+    return json({ exportedAt:new Date().toISOString(), learner, events:events.results||[], followupTasks:tasks.results||[], consentHistory:consent.results||[], riskHistory:risks.results||[] });
+  }
+  const learnerDelete = path.match(/^\/api\/learners\/([a-f0-9-]+)\/delete$/);
+  if (learnerDelete && request.method === "POST") {
+    if (user.role !== "owner") return json({ error: "Only the workspace owner can permanently delete learner data." }, 403);
+    const learnerId = learnerDelete[1];
+    const body = await parseBody(request);
+    if (!body || body.confirmLearnerId !== learnerId) return json({ error: "Confirm deletion by sending the exact learner ID." }, 400);
+    const result = await env.DB.batch([
+      env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'learner.deleted','learner',? WHERE EXISTS (SELECT 1 FROM learners WHERE id=? AND tenant_id=?)")
+        .bind(randomId(),user.tenant_id,user.user_id,learnerId,learnerId,user.tenant_id),
+      env.DB.prepare("DELETE FROM consent_records WHERE tenant_id=? AND subject_type='learner' AND subject_id=?").bind(user.tenant_id,learnerId),
+      env.DB.prepare("DELETE FROM learners WHERE id=? AND tenant_id=?").bind(learnerId,user.tenant_id)
+    ]);
+    if (!result[2] || !result[2].meta || !result[2].meta.changes) return json({ error: "Learner not found." }, 404);
+    return json({ ok:true, deleted:true });
+  }
+  const learnerConsentRevoke = path.match(/^\/api\/learners\/([a-f0-9-]+)\/consent\/revoke$/);
+  if (learnerConsentRevoke && request.method === "POST") {
+    if (user.role === "analyst") return json({ error: "Analyst role cannot change learner consent." }, 403);
+    const learnerId = learnerConsentRevoke[1];
+    const body = await parseBody(request);
+    const channel = body && body.channel;
+    if (channel !== "email" && channel !== "whatsapp") return json({ error: "Choose email or whatsapp consent to revoke." }, 400);
+    const column = channel === "email" ? "consent_email" : "consent_whatsapp";
+    const result = await env.DB.batch([
+      env.DB.prepare("UPDATE learners SET "+column+"=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(learnerId,user.tenant_id),
+      env.DB.prepare("INSERT INTO consent_records (id,tenant_id,subject_type,subject_id,channel,purpose,status,source,policy_version) SELECT ?,?, 'learner',?,?,'requested_followup','revoked','learner_consent_revocation','v1' WHERE changes()=1")
+        .bind(randomId(),user.tenant_id,learnerId,channel),
+      env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'learner.consent_revoked','learner',? WHERE changes()=1")
+        .bind(randomId(),user.tenant_id,user.user_id,learnerId)
+    ]);
+    if (!result[0] || !result[0].meta || !result[0].meta.changes) return json({ error: "Learner not found." }, 404);
+    return json({ ok:true, revoked:channel });
+  }
   if (path === "/api/learners" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT l.id,l.full_name,l.email,l.phone,l.status,l.enrolled_on,l.next_renewal_on,l.last_activity_at,l.consent_email,l.consent_whatsapp,c.name AS cohort_name FROM learners l LEFT JOIN cohorts c ON c.id=l.cohort_id AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? ORDER BY l.created_at DESC LIMIT 300").bind(user.tenant_id).all();
     return json({ items: rows.results || [] });
