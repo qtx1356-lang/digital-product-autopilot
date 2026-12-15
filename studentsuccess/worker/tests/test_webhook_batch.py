@@ -115,6 +115,19 @@ class WebhookBatchTests(unittest.TestCase):
         self.assertEqual(severity, {"l3":"medium","l4":"high"})
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM risk_flags WHERE flag_type='inactive_learner' AND status='open'").fetchone()[0], 2)
 
+    def test_intervention_outcomes_are_persisted_and_constrained(self):
+        self.db.execute("INSERT INTO users (id,email,password_hash,password_salt) VALUES ('u1','owner@example.com','hash','salt')")
+        self.db.execute("INSERT INTO memberships (id,tenant_id,user_id,role) VALUES ('m1','t1','u1','owner')")
+        self.db.execute("INSERT INTO followup_tasks (id,tenant_id,learner_id,title,assigned_to_user_id) VALUES ('task1','t1','l1','Check in','u1')")
+        self.db.execute("""UPDATE followup_tasks SET status='done',completed_at=CURRENT_TIMESTAMP,
+            completed_by_user_id='u1',outcome_code='reengaged',outcome_notes='Learner resumed lessons',
+            updated_at=CURRENT_TIMESTAMP WHERE id='task1' AND tenant_id='t1'""")
+        self.db.commit()
+        row = self.db.execute("SELECT status,assigned_to_user_id,completed_by_user_id,outcome_code,outcome_notes FROM followup_tasks WHERE id='task1'").fetchone()
+        self.assertEqual(row, ("done","u1","u1","reengaged","Learner resumed lessons"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE followup_tasks SET outcome_code='made_up' WHERE id='task1'")
+
     def test_tenant_scoped_learner_lookup_does_not_cross_tenants(self):
         found = self.db.execute(
             "SELECT id FROM learners WHERE lower(email)=lower(?) AND tenant_id=?",
