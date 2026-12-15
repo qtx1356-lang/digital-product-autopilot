@@ -121,6 +121,14 @@ async function handleApi(request, env, path, user) {
     return json({ items: rows.results || [] });
   }
   if (path === "/api/integrations" && request.method === "POST") return createIntegration(request,env,user);
+  const integrationRevoke = path.match(/^\\/api\\/integrations\\/([a-f0-9-]+)\\/revoke$/);
+  if (integrationRevoke && request.method === "POST") {
+    const result = await env.DB.prepare("UPDATE integrations SET enabled=0 WHERE id=? AND tenant_id=? AND enabled=1")
+      .bind(integrationRevoke[1], user.tenant_id).run();
+    if (!result.meta || !result.meta.changes) return json({ error: "Active integration not found." }, 404);
+    await audit(env, user.tenant_id, user.user_id, "integration.revoked", "integration", integrationRevoke[1]);
+    return json({ ok: true, revoked: true });
+  }
   if (path === "/api/me" && request.method === "GET") return json({ user: { email: user.email, displayName: user.display_name, role: user.role }, workspace: { name: user.tenant_name, timezone: user.timezone, currency: user.currency, locale: user.locale, countryCode: user.country_code } });
   if (path === "/api/dashboard" && request.method === "GET") {
     const id = user.tenant_id;
