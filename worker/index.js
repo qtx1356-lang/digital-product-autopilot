@@ -363,13 +363,20 @@ async function processApprovedProjectWork(env) {
     try {
       const priorId = String(project.workflow_instance_id || "");
       if (priorId) {
-        const prior = await env.PROJECT_EXECUTION_WORKFLOW.get(priorId);
-        const status = await prior.status();
-        if (["queued","running","waiting","paused","waitingForPause"].includes(status.status)) {
-          alreadyRunning.push({ projectId: project.id, instanceId: priorId, status: status.status });
+        let prior = null, priorStatus = null;
+        try {
+          prior = await env.PROJECT_EXECUTION_WORKFLOW.get(priorId);
+          priorStatus = await prior.status();
+        } catch (lookupError) {
+          if (!/404|not found|does not exist/i.test(String(lookupError?.message || lookupError))) throw lookupError;
+          // Workflow instance history may expire after the configured retention period.
+          // A missing historical instance must not permanently block this project.
+        }
+        if (priorStatus && ["queued","running","waiting","paused","waitingForPause"].includes(priorStatus.status)) {
+          alreadyRunning.push({ projectId: project.id, instanceId: priorId, status: priorStatus.status });
           continue;
         }
-        if (status.status === "errored") {
+        if (priorStatus?.status === "errored") {
           await prior.restart();
           await env.DB.prepare("UPDATE project_workspaces SET status='active',workflow_started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(project.id).run();
           started.push({ projectId: project.id, instanceId: priorId, restarted: true });
