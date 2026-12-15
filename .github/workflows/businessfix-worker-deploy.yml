@@ -52,6 +52,7 @@ jobs:
             echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN."
             exit 1
           fi
+          npx --yes wrangler@4.171.1 d1 migrations apply businessfix-ai-db --remote --config wrangler.businessfix.toml
           npx --yes wrangler@4.171.1 deploy --config wrangler.businessfix.toml
 
       - name: Smoke test deployed BusinessFix API
