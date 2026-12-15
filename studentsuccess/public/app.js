@@ -1,5 +1,5 @@
 const $ = function(id){return document.getElementById(id);};
-let authMode="register", activeTab="overview", leads=[], learners=[], tasks=[], risks=[], integrations=[];
+let authMode="register", activeTab="overview", currentRole="coach", leads=[], learners=[], tasks=[], risks=[], integrations=[];
 async function api(path,options){
   const response=await fetch(path,Object.assign({credentials:"same-origin",headers:{"content-type":"application/json"}},options||{}));
   const data=await response.json().catch(function(){return {};});
@@ -23,8 +23,14 @@ function renderList(target,items,kind){
  node.innerHTML=items.map(function(item){
   const name=kind==="task"?item.title:item.full_name;
   const detail=kind==="lead"?(item.course_interest||"Course interest not set")+" · "+item.stage:kind==="learner"?(item.cohort_name||"No cohort assigned")+" · "+item.status:(item.reason||"Follow-up action");
-  const action=kind==="task"&&item.status==="open"?'<button class="row-action" data-complete="'+item.id+'">Mark done</button>':"";
-  return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(name)+'</b><small>'+escapeHtml(detail)+'</small></div><span class="row-badge">'+escapeHtml(kind==="task"?item.status:kind)+'</span>'+action+'</div>';
+  let action=kind==="task"&&item.status==="open"?'<button class="row-action" data-complete="'+item.id+'">Mark done</button>':"";
+  if(kind==="learner"){
+   if(currentRole==="owner"||currentRole==="admin")action+='<button class="row-action" data-export-learner="'+item.id+'">Export</button>';
+   if(currentRole!=="analyst"&&Number(item.consent_email)===1)action+='<button class="row-action" data-revoke-consent="email" data-learner-id="'+item.id+'">Revoke email</button>';
+   if(currentRole!=="analyst"&&Number(item.consent_whatsapp)===1)action+='<button class="row-action" data-revoke-consent="whatsapp" data-learner-id="'+item.id+'">Revoke WhatsApp</button>';
+   if(currentRole==="owner")action+='<button class="row-action danger" data-delete-learner="'+item.id+'">Delete</button>';
+  }
+  return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(name)+'</b><small>'+escapeHtml(detail)+'</small></div><span class="row-badge">'+escapeHtml(kind==="task"?item.status:kind)+'</span><div class="row-actions">'+action+'</div></div>';
  }).join("");
 }
 function parseCsv(text){
@@ -64,7 +70,7 @@ function escapeHtml(value){return String(value==null?"":value).replace(/[&<>"']/
 async function loadWorkspace(){
  try{
   const [me,dash,l,lrs,t,r,ints]=await Promise.all([api("/api/me"),api("/api/dashboard"),api("/api/leads"),api("/api/learners"),api("/api/tasks"),api("/api/risks"),api("/api/integrations")]);
-  $("workspace-name").textContent=me.workspace.name;$("user-email").textContent=me.user.email;
+  $("workspace-name").textContent=me.workspace.name;$("user-email").textContent=me.user.email;currentRole=me.user.role;
   leads=l.items||[];learners=lrs.items||[];tasks=t.items||[];risks=r.items||[];integrations=ints.items||[];renderIntegrations();
   $("metric-leads").textContent=dash.leads;$("metric-learners").textContent=dash.activeLearners;$("metric-tasks").textContent=dash.openTasks;$("metric-inactive").textContent=dash.inactiveLearners;$("metric-renewals").textContent=dash.renewalsDue;$("metric-risks").textContent=dash.openRiskFlags;
   $("overview-risks").innerHTML=risks.length?risks.slice(0,8).map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.learner_name)+' · '+escapeHtml(x.flag_type.replaceAll("_"," ")) +'</b><small>'+escapeHtml(x.reason)+'</small></div><span class="row-badge">'+escapeHtml(x.severity)+'</span><button class="row-action" data-resolve-risk="'+x.id+'">Resolve</button></div>';}).join(""):'<div class="empty-state">No open risk signals. Log a learner event to test the workflow.</div>';
@@ -97,6 +103,20 @@ async function completeTask(id){
  try{await api("/api/tasks/"+id+"/complete",{method:"POST",body:"{}"});toast("Task completed.");await loadWorkspace();}
  catch(error){notice(error.message);}
 }
+async function exportLearner(id){
+ try{const data=await api("/api/learners/"+id+"/export");const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="learner-export-"+id+".json";a.click();URL.revokeObjectURL(url);toast("Learner export prepared.");}
+ catch(error){notice(error.message);}
+}
+async function revokeLearnerConsent(id,channel){
+ if(!confirm("Record withdrawal of "+channel+" follow-up consent for this learner?"))return;
+ try{await api("/api/learners/"+id+"/consent/revoke",{method:"POST",body:JSON.stringify({channel:channel})});toast(channel+" consent revoked.");await loadWorkspace();}
+ catch(error){notice(error.message);}
+}
+async function deleteLearner(id){
+ if(prompt("Permanently delete this learner and related events/tasks? Type the learner ID to confirm:")!==id)return;
+ try{await api("/api/learners/"+id+"/delete",{method:"POST",body:JSON.stringify({confirmLearnerId:id})});toast("Learner data deleted.");await loadWorkspace();}
+ catch(error){notice(error.message);}
+}
 async function revokeIntegration(id){
  if(!confirm("Revoke this integration? Its signing token will stop working immediately."))return;
  try{await api("/api/integrations/"+id+"/revoke",{method:"POST",body:"{}"});toast("Integration revoked.");await loadWorkspace();}
@@ -121,6 +141,9 @@ document.addEventListener("click",function(e){
  const complete=e.target.closest("[data-complete]");if(complete){completeTask(complete.dataset.complete);return;}
  const resolve=e.target.closest("[data-resolve-risk]");if(resolve){resolveRisk(resolve.dataset.resolveRisk);return;}
  const revoke=e.target.closest("[data-revoke-integration]");if(revoke){revokeIntegration(revoke.dataset.revokeIntegration);return;}
+ const exp=e.target.closest("[data-export-learner]");if(exp){exportLearner(exp.dataset.exportLearner);return;}
+ const consent=e.target.closest("[data-revoke-consent]");if(consent){revokeLearnerConsent(consent.dataset.learnerId,consent.dataset.revokeConsent);return;}
+ const del=e.target.closest("[data-delete-learner]");if(del){deleteLearner(del.dataset.deleteLearner);return;}
  const go=e.target.closest("[data-go]");if(go){setTab(go.dataset.go);return;}
  const add=e.target.closest("[data-add]");if(add){recordForm(add.dataset.add);return;}
 });
