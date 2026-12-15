@@ -33,21 +33,21 @@ function parseCsv(text){
   if(quoted){if(ch==='"'&&next==='"'){field+='"';i++;}else if(ch==='"')quoted=false;else field+=ch;}
   else if(ch==='"'&&field.length===0)quoted=true;
   else if(ch===","){row.push(field);field="";}
-  else if(ch==="\\n"){row.push(field);rows.push(row);row=[];field="";}
-  else if(ch!=="\\r")field+=ch;
+  else if(ch==="\n"){row.push(field);rows.push(row);row=[];field="";}
+  else if(ch!=="\r")field+=ch;
  }
  if(quoted)throw new Error("CSV contains an unclosed quoted field.");
  if(field.length||row.length){row.push(field);rows.push(row);}
  return rows.filter(function(r){return r.some(function(v){return String(v).trim()!=="";});});
 }
-function csvDate(value){const v=String(value||"").trim();if(!v)return "";if(/^\\d{4}-\\d{2}-\\d{2}$/.test(v))return v;return "";}
+function csvDate(value){const v=String(value||"").trim();if(!v)return "";if(/^\d{4}-\d{2}-\d{2}$/.test(v))return v;return "";}
 async function importLearnerCsv(file){
  if(!file)return;
  const result=$("import-result");result.hidden=false;result.textContent="Reading CSV…";
  try{
   if(file.size>2*1024*1024)throw new Error("CSV must be smaller than 2 MB.");
   const rows=parseCsv(await file.text());if(rows.length<2)throw new Error("Add a header row and at least one learner.");
-  const headers=rows.shift().map(function(x){return String(x).trim().toLowerCase().replace(/[\\s-]+/g,"_");});
+  const headers=rows.shift().map(function(x){return String(x).trim().toLowerCase().replace(/[\s-]+/g,"_");});
   const index={};headers.forEach(function(x,i){index[x]=i;});
   if(index.full_name===undefined&&index.name===undefined)throw new Error("CSV needs a full_name or name column.");
   const get=function(row,key){return index[key]===undefined?"":String(row[index[key]]||"").trim();};
