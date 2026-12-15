@@ -25,6 +25,7 @@ jobs:
           node --check studentsuccess/worker/index.js
           node --check studentsuccess/public/app.js
           node --test studentsuccess/worker/tests/*.test.js
+          python -m unittest discover -s studentsuccess/worker/tests -p "test_*.py"
       - name: Validate all D1 migrations against SQLite
         run: |
           python - <<'PY'
