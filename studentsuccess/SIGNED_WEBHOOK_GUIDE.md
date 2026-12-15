@@ -81,6 +81,14 @@ await fetch(process.env.STUDENTSUCCESS_WEBHOOK_URL, {
 });
 ```
 
+## Revoke an integration
+
+Disable an integration immediately with the authenticated endpoint:
+
+`POST /api/integrations/{integration_id}/revoke`
+
+The operation is tenant-scoped and audited. A revoked token stops working immediately. To rotate a credential, create a replacement integration, switch the source system, then revoke the old integration.
+
 ## Security notes and remaining work
 
 - Never put the signing token in browser code, source control, analytics, or logs.
