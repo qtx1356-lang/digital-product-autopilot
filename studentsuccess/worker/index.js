@@ -47,7 +47,7 @@ async function authenticate(request, env) {
   if (!token || token.length < 40) return null;
   const tokenHash = await digest(token);
   const row = await env.DB.prepare(
-    "SELECT s.user_id,s.expires_at,u.email,u.display_name,m.tenant_id,m.role,t.name AS tenant_name,t.timezone,t.currency,t.locale,t.country_code FROM sessions s JOIN users u ON u.id=s.user_id JOIN memberships m ON m.user_id=u.id JOIN tenants t ON t.id=m.tenant_id WHERE s.token_hash=? AND s.expires_at>CURRENT_TIMESTAMP AND u.disabled_at IS NULL LIMIT 1"
+    "SELECT s.user_id,s.expires_at,u.email,u.display_name,m.tenant_id,m.role,t.name AS tenant_name,t.timezone,t.currency,t.locale,t.country_code FROM sessions s JOIN users u ON u.id=s.user_id JOIN memberships m ON m.user_id=u.id JOIN tenants t ON t.id=m.tenant_id WHERE s.token_hash=? AND datetime(s.expires_at)>CURRENT_TIMESTAMP AND u.disabled_at IS NULL LIMIT 1"
   ).bind(tokenHash).first();
   return row || null;
 }
