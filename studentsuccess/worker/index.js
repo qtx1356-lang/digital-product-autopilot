@@ -144,6 +144,34 @@ async function handleApi(request, env, path, user) {
     await audit(env,user.tenant_id,user.user_id,"lead.created","lead",id);
     return json({ ok:true,id:id },201);
   }
+  if (path === "/api/learners/import" && request.method === "POST") {
+    const b=await parseBody(request);
+    if(!b||!Array.isArray(b.learners)||b.learners.length<1||b.learners.length>500)return json({error:"Import between 1 and 500 learners per CSV upload."},400);
+    let imported=0,skipped=0,invalid=0;
+    const statements=[];
+    for(const item of b.learners){
+      const fullName=safeText(item.fullName,100);
+      const email=validEmail(item.email)?item.email.trim().toLowerCase():null;
+      const phone=safeText(item.phone,30)||null;
+      if(fullName.length<2){invalid++;continue;}
+      if(!email&&!phone){invalid++;continue;}
+      if(email){
+        const duplicate=await env.DB.prepare("SELECT id FROM learners WHERE tenant_id=? AND lower(email)=? LIMIT 1").bind(user.tenant_id,email).first();
+        if(duplicate){skipped++;continue;}
+      }
+      if(phone){
+        const duplicate=await env.DB.prepare("SELECT id FROM learners WHERE tenant_id=? AND phone=? LIMIT 1").bind(user.tenant_id,phone).first();
+        if(duplicate){skipped++;continue;}
+      }
+      const validDate=value=>/^\\d{4}-\\d{2}-\\d{2}$/.test(String(value||""))?String(value):null;
+      statements.push(env.DB.prepare("INSERT INTO learners (id,tenant_id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,0,0,?)")
+        .bind(randomId(),user.tenant_id,fullName,email,phone,"active",validDate(item.enrolledOn),validDate(item.nextRenewalOn),validDate(item.lastActivityAt),safeText(item.notes,1000)));
+      imported++;
+    }
+    for(let i=0;i<statements.length;i+=50) await env.DB.batch(statements.slice(i,i+50));
+    await audit(env,user.tenant_id,user.user_id,"learners.csv_imported","learner",null);
+    return json({ok:true,imported,skipped,invalid,consentGranted:0},200);
+  }
   if (path === "/api/learners" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT l.id,l.full_name,l.email,l.phone,l.status,l.enrolled_on,l.next_renewal_on,l.last_activity_at,l.consent_email,l.consent_whatsapp,c.name AS cohort_name FROM learners l LEFT JOIN cohorts c ON c.id=l.cohort_id AND c.tenant_id=l.tenant_id WHERE l.tenant_id=? ORDER BY l.created_at DESC LIMIT 300").bind(user.tenant_id).all();
     return json({ items: rows.results || [] });
