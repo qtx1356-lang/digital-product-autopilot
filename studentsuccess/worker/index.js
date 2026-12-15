@@ -158,9 +158,10 @@ async function handleApi(request, env, path, user) {
       env.DB.prepare("SELECT COUNT(*) AS n FROM followup_tasks WHERE tenant_id=? AND status='open'").bind(id).first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND status='active' AND (last_activity_at IS NULL OR last_activity_at<datetime('now','-7 days'))").bind(id).first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND next_renewal_on IS NOT NULL AND next_renewal_on<=date('now','+14 days') AND status='active'").bind(id).first(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM risk_flags WHERE tenant_id=? AND status='open'").bind(id).first()
+      env.DB.prepare("SELECT COUNT(*) AS n FROM risk_flags WHERE tenant_id=? AND status='open'").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM followup_tasks WHERE tenant_id=? AND status='done' AND outcome_code='reengaged' AND completed_at>=datetime('now','-30 days')").bind(id).first()
     ]);
-    return json({ leads: counts[0].n, activeLearners: counts[1].n, openTasks: counts[2].n, inactiveLearners: counts[3].n, renewalsDue: counts[4].n, openRiskFlags: counts[5].n });
+    return json({ leads: counts[0].n, activeLearners: counts[1].n, openTasks: counts[2].n, inactiveLearners: counts[3].n, renewalsDue: counts[4].n, openRiskFlags: counts[5].n, reportedReengagements30d: counts[6].n });
   }
   if (path === "/api/leads" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT id,full_name,email,phone,course_interest,source,stage,consent_email,consent_whatsapp,created_at FROM leads WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(user.tenant_id).all();
