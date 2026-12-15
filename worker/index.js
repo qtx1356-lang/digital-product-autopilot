@@ -860,8 +860,21 @@ async function runScheduledAutopilot(env) {
       await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
       settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
     }
+    // Inbound monitoring and already-approved client delivery work are independent
+    // of outbound discovery/proposal automation. Pausing outreach must not pause these.
+    try {
+      summary.projectWork = await processApprovedProjectWork(env);
+    } catch (error) {
+      summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0, 220) };
+    }
+    try {
+      const replyResponse = await checkGmailReplies(env);
+      summary.replyCheck = await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }));
+    } catch (error) {
+      summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
+    }
     if (!Number(settings.enabled)) {
-      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ reason: "Autopilot is paused." }), runId).run();
+      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ ...summary, reason: "Outbound autopilot is paused; approved project work and inbound reply checks still ran." }), runId).run();
       return;
     }
     // Reuse saved opportunities first. Spend discovery/extraction credits only when there is no
@@ -917,21 +930,6 @@ async function runScheduledAutopilot(env) {
     summary.sendAttempts = 0;
     summary.emailsSent = 0;
     summary.sendFailures = 0;
-    // Poll Gmail replies and bounces during every scheduled autopilot run.
-    // This records inbound client activity; it never sends an automatic reply or accepts a project.
-    try {
-      const replyResponse = await checkGmailReplies(env);
-      summary.replyCheck = await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }));
-    } catch (error) {
-      summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
-    }
-
-    try {
-      summary.projectWork = await processApprovedProjectWork(env);
-    } catch (error) {
-      summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0, 220) };
-    }
-
     try {
       summary.businessOutreach = await processBusinessLeadOutreachDrafts(env, 3);
     } catch (error) {
@@ -2248,9 +2246,9 @@ export default {
 
     if (url.pathname === "/api/execution/queue" && request.method === "GET") {
       await ensureProjectExecutionTables(env);
-      const result = await env.DB.prepare("SELECT p.id, p.name, p.client_name, p.due_date, p.status, CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 'not_set' WHEN date(p.due_date)<date('now') THEN 'overdue' WHEN julianday(p.due_date)-julianday(date('now'))<=2 THEN 'due_soon' ELSE 'on_track' END AS deadline_state, CAST(julianday(p.due_date)-julianday(date('now')) AS INTEGER) AS days_remaining, COUNT(t.id) AS total_tasks, SUM(CASE WHEN t.status='Completed' THEN 1 ELSE 0 END) AS completed_tasks, SUM(CASE WHEN t.status='In progress' THEN 1 ELSE 0 END) AS active_tasks, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked_tasks FROM projects p LEFT JOIN project_tasks t ON t.project_id=p.id WHERE p.status IN ('Client approved','In progress','Review') GROUP BY p.id ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC").all();
-      const projects = (result.results || []).map(p => ({ ...p, total_tasks: Number(p.total_tasks || 0), completed_tasks: Number(p.completed_tasks || 0), active_tasks: Number(p.active_tasks || 0), blocked_tasks: Number(p.blocked_tasks || 0), days_remaining: p.days_remaining === null ? null : Number(p.days_remaining) }));
-      return withCors(json({ projects, activeProjects: projects.length, totalTasks: projects.reduce((n,p)=>n+p.total_tasks,0), blockedTasks: projects.reduce((n,p)=>n+p.blocked_tasks,0), overdueProjects: projects.filter(p=>p.deadline_state==='overdue').length, dueSoonProjects: projects.filter(p=>p.deadline_state==='due_soon').length }), origin, allowedOrigins);
+      const result = await env.DB.prepare("SELECT p.id, p.name, p.client_name, p.due_date, p.status, CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 'not_set' WHEN date(p.due_date)<date('now') THEN 'overdue' WHEN julianday(p.due_date)-julianday(date('now'))<=2 THEN 'due_soon' ELSE 'on_track' END AS deadline_state, CAST(julianday(p.due_date)-julianday(date('now')) AS INTEGER) AS days_remaining, COUNT(t.id) AS total_tasks, SUM(CASE WHEN t.status='Completed' THEN 1 ELSE 0 END) AS completed_tasks, SUM(CASE WHEN t.status='In progress' THEN 1 ELSE 0 END) AS active_tasks, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked_tasks, SUM(CASE WHEN t.status='In progress' AND t.updated_at < datetime('now','-30 minutes') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id) THEN 1 ELSE 0 END) AS stale_tasks FROM projects p LEFT JOIN project_tasks t ON t.project_id=p.id WHERE p.status IN ('Client approved','In progress','Review') GROUP BY p.id ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC").all();
+      const projects = (result.results || []).map(p => ({ ...p, total_tasks: Number(p.total_tasks || 0), completed_tasks: Number(p.completed_tasks || 0), active_tasks: Number(p.active_tasks || 0), blocked_tasks: Number(p.blocked_tasks || 0), stale_tasks: Number(p.stale_tasks || 0), days_remaining: p.days_remaining === null ? null : Number(p.days_remaining) }));
+      return withCors(json({ projects, activeProjects: projects.length, totalTasks: projects.reduce((n,p)=>n+p.total_tasks,0), blockedTasks: projects.reduce((n,p)=>n+p.blocked_tasks,0), staleTasks: projects.reduce((n,p)=>n+p.stale_tasks,0), blockedProjects: projects.filter(p=>p.blocked_tasks>0).length, overdueProjects: projects.filter(p=>p.deadline_state==='overdue').length, dueSoonProjects: projects.filter(p=>p.deadline_state==='due_soon').length }), origin, allowedOrigins);
     }
 
     const projectPlanMatch = url.pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/plan$/);
