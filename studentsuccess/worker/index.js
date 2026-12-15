@@ -124,9 +124,10 @@ async function handleApi(request, env, path, user) {
       env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND status='active'").bind(id).first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM followup_tasks WHERE tenant_id=? AND status='open'").bind(id).first(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND status='active' AND (last_activity_at IS NULL OR last_activity_at<datetime('now','-7 days'))").bind(id).first(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND next_renewal_on IS NOT NULL AND next_renewal_on<=date('now','+14 days') AND status='active'").bind(id).first()
+      env.DB.prepare("SELECT COUNT(*) AS n FROM learners WHERE tenant_id=? AND next_renewal_on IS NOT NULL AND next_renewal_on<=date('now','+14 days') AND status='active'").bind(id).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM risk_flags WHERE tenant_id=? AND status='open'").bind(id).first()
     ]);
-    return json({ leads: counts[0].n, activeLearners: counts[1].n, openTasks: counts[2].n, inactiveLearners: counts[3].n, renewalsDue: counts[4].n });
+    return json({ leads: counts[0].n, activeLearners: counts[1].n, openTasks: counts[2].n, inactiveLearners: counts[3].n, renewalsDue: counts[4].n, openRiskFlags: counts[5].n });
   }
   if (path === "/api/leads" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT id,full_name,email,phone,course_interest,source,stage,consent_email,consent_whatsapp,created_at FROM leads WHERE tenant_id=? ORDER BY created_at DESC LIMIT 200").bind(user.tenant_id).all();
@@ -157,6 +158,62 @@ async function handleApi(request, env, path, user) {
     await recordConsent(env,user.tenant_id,"learner",id,"whatsapp",b.consentWhatsapp===true);
     await audit(env,user.tenant_id,user.user_id,"learner.created","learner",id);
     return json({ok:true,id:id},201);
+  }
+  if (path === "/api/risks" && request.method === "GET") {
+    const rows=await env.DB.prepare("SELECT r.id,r.flag_type,r.severity,r.reason,r.status,r.created_at,l.full_name AS learner_name,l.email AS learner_email,l.id AS learner_id FROM risk_flags r JOIN learners l ON l.id=r.learner_id AND l.tenant_id=r.tenant_id WHERE r.tenant_id=? AND r.status='open' ORDER BY CASE r.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").bind(user.tenant_id).all();
+    return json({items:rows.results||[]});
+  }
+  if (path === "/api/events/import" && request.method === "POST") {
+    const b=await parseBody(request);
+    if (!b || !Array.isArray(b.events) || b.events.length<1 || b.events.length>100) return json({error:"Submit between 1 and 100 learner events per import."},400);
+    let imported=0,skipped=0,flagsCreated=0;
+    const riskMap={
+      attendance_missed:{type:"missed_attendance",severity:"medium",reason:"Missed attendance event imported from "},
+      onboarding_incomplete:{type:"onboarding_incomplete",severity:"low",reason:"Onboarding is marked incomplete in "},
+      renewal_due:{type:"renewal_due",severity:"medium",reason:"A course renewal is approaching according to "},
+      payment_overdue:{type:"payment_overdue",severity:"high",reason:"An overdue payment event was imported from "}
+    };
+    for(const event of b.events){
+      const learnerId=safeText(event.learnerId,80),source=safeText(event.source,80)||"manual_import",sourceEventId=safeText(event.sourceEventId,160);
+      const eventType=safeText(event.eventType,40);
+      const allowed=["activity","attendance_missed","onboarding_incomplete","renewal_due","payment_overdue"];
+      const occurred=event.occurredAt?new Date(event.occurredAt):new Date();
+      if(!learnerId||!sourceEventId||allowed.indexOf(eventType)<0||Number.isNaN(occurred.getTime())){skipped++;continue;}
+      const learner=await env.DB.prepare("SELECT id FROM learners WHERE id=? AND tenant_id=?").bind(learnerId,user.tenant_id).first();
+      if(!learner){skipped++;continue;}
+      const occurredAt=occurred.toISOString();
+      const payloadJson=JSON.stringify(event.payload&&typeof event.payload==="object"?event.payload:{}).slice(0,4000);
+      const eventId=randomId();
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO learner_events (id,tenant_id,learner_id,source,source_event_id,event_type,occurred_at,payload_json) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(eventId,user.tenant_id,learnerId,source,sourceEventId,eventType,occurredAt,payloadJson).run();
+      if(!inserted.meta||!inserted.meta.changes){skipped++;continue;}
+      imported++;
+      if(eventType==="activity"){
+        await env.DB.prepare("UPDATE learners SET last_activity_at=CASE WHEN last_activity_at IS NULL OR last_activity_at<? THEN ? ELSE last_activity_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+          .bind(occurredAt,occurredAt,learnerId,user.tenant_id).run();
+        await env.DB.prepare("UPDATE risk_flags SET status='resolved',updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND learner_id=? AND flag_type='inactive_learner' AND status='open'")
+          .bind(user.tenant_id,learnerId).run();
+      }
+      const rule=riskMap[eventType];
+      if(rule){
+        const existing=await env.DB.prepare("SELECT id FROM risk_flags WHERE tenant_id=? AND learner_id=? AND flag_type=? AND status='open' LIMIT 1")
+          .bind(user.tenant_id,learnerId,rule.type).first();
+        if(!existing){
+          await env.DB.prepare("INSERT INTO risk_flags (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id) VALUES (?,?,?,?,?,?,?)")
+            .bind(randomId(),user.tenant_id,learnerId,rule.type,rule.severity,rule.reason+source,eventId).run();
+          flagsCreated++;
+        }
+      }
+    }
+    await audit(env,user.tenant_id,user.user_id,"learner_events.imported","learner_event",null);
+    return json({ok:true,imported:imported,skipped:skipped,riskFlagsCreated:flagsCreated});
+  }
+  const riskMatch=path.match(/^\\/api\\/risks\\/([a-f0-9-]+)\\/resolve$/);
+  if(riskMatch&&request.method==="POST"){
+    const result=await env.DB.prepare("UPDATE risk_flags SET status='resolved',updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='open'").bind(riskMatch[1],user.tenant_id).run();
+    if(!result.meta||!result.meta.changes)return json({error:"Open risk flag not found."},404);
+    await audit(env,user.tenant_id,user.user_id,"risk.resolved","risk_flag",riskMatch[1]);
+    return json({ok:true});
   }
   if (path === "/api/tasks" && request.method === "GET") {
     const rows=await env.DB.prepare("SELECT f.id,f.title,f.reason,f.due_at,f.status,f.created_at,l.full_name AS learner_name,d.full_name AS lead_name FROM followup_tasks f LEFT JOIN learners l ON l.id=f.learner_id AND l.tenant_id=f.tenant_id LEFT JOIN leads d ON d.id=f.lead_id AND d.tenant_id=f.tenant_id WHERE f.tenant_id=? ORDER BY CASE f.status WHEN 'open' THEN 0 ELSE 1 END,f.due_at LIMIT 200").bind(user.tenant_id).all();
