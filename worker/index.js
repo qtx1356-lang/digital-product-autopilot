@@ -1,5 +1,6 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
 import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
+import { WorkflowEntrypoint } from "cloudflare:workers";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -322,15 +323,66 @@ async function createClientReplyDraft(env, proposal, reply) {
   return { subject: "Re: " + title, body: body.slice(0, 12000) };
 }
 
-async function processApprovedProjectWork(env) {
-  if (!env.DB || (!env.AI && !env.OPENAI_API_KEY)) return { generated: 0, reason: "AI work generation is not configured." };
+async function prepareApprovedProjectPlans(env) {
   await ensureProjectExecutionTables(env);
-  const task = await env.DB.prepare(
-    "SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id AND a.status IN ('Draft — owner review required','Approved for delivery')) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END, date(p.due_date) ASC, t.sort_order ASC, t.priority ASC LIMIT 1"
-  ).first();
-  if (!task) return { generated: 0, reason: "No unstarted production tasks in approved projects." };
-  const result = await generateProjectTaskArtifact(env, task.id);
-  return { generated: 1, projectId: result.artifact.projectId, taskId: task.id, title: result.artifact.title, status: result.artifact.status };
+  const projects = await env.DB.prepare("SELECT id,name,scope,status FROM projects WHERE status IN ('Client approved','In progress','Review') ORDER BY CASE WHEN due_date IS NULL OR due_date='' THEN 1 ELSE 0 END,date(due_date) ASC").all();
+  let projectsChecked = 0, tasksCreated = 0;
+  for (const project of projects.results || []) {
+    projectsChecked++;
+    const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id=?").bind(project.id).first();
+    await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id,project_id,status) VALUES (?,?,'planning')").bind(crypto.randomUUID(),project.id).run();
+    if (Number(existing?.total || 0) === 0) {
+      for (const task of buildProjectTaskPlan(project)) {
+        await env.DB.prepare("INSERT INTO project_tasks (id,project_id,title,description,task_type,acceptance_criteria,priority,sort_order) VALUES (?,?,?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),project.id,task.title,task.description,task.task_type,task.acceptance_criteria,task.priority,task.sort_order).run();
+        tasksCreated++;
+      }
+    }
+  }
+  return { projectsChecked, tasksCreated };
+}
+
+async function processApprovedProjectWork(env) {
+  if (!env.DB || (!env.AI && !env.OPENAI_API_KEY)) return { workflowsStarted: 0, reason: "AI work generation is not configured." };
+  await ensureProjectExecutionTables(env);
+  const prepared = await prepareApprovedProjectPlans(env);
+  const projects = await env.DB.prepare(
+    "SELECT p.id,p.name,w.workflow_instance_id FROM projects p JOIN project_workspaces w ON w.project_id=p.id WHERE p.status IN ('Client approved','In progress','Review') AND EXISTS (SELECT 1 FROM project_tasks t WHERE t.project_id=p.id AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id AND a.status IN ('Draft — owner review required','Approved for delivery'))) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END,date(p.due_date) ASC"
+  ).all();
+  if (!env.PROJECT_EXECUTION_WORKFLOW) {
+    const task = await env.DB.prepare("SELECT t.id FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review') AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id AND a.status IN ('Draft — owner review required','Approved for delivery')) ORDER BY CASE WHEN p.due_date IS NULL OR p.due_date='' THEN 1 ELSE 0 END,date(p.due_date) ASC,t.sort_order ASC,t.priority ASC LIMIT 1").first();
+    if (!task) return { workflowsStarted: 0, prepared, reason: "No unstarted production tasks in approved projects." };
+    const result = await generateProjectTaskArtifact(env,task.id);
+    return { workflowsStarted: 0, generated: 1, projectId: result.artifact.projectId, taskId: task.id, title: result.artifact.title, status: result.artifact.status, reason: "Workflow binding unavailable; used the guarded single-task fallback." };
+  }
+  const started = [], alreadyRunning = [], failed = [];
+  for (const project of projects.results || []) {
+    try {
+      const priorId = String(project.workflow_instance_id || "");
+      if (priorId) {
+        const prior = await env.PROJECT_EXECUTION_WORKFLOW.get(priorId);
+        const status = await prior.status();
+        if (["queued","running","waiting","paused","waitingForPause"].includes(status.status)) {
+          alreadyRunning.push({ projectId: project.id, instanceId: priorId, status: status.status });
+          continue;
+        }
+        if (status.status === "errored") {
+          await prior.restart();
+          await env.DB.prepare("UPDATE project_workspaces SET status='active',workflow_started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(project.id).run();
+          started.push({ projectId: project.id, instanceId: priorId, restarted: true });
+          continue;
+        }
+      }
+      const instanceId = "project-" + crypto.randomUUID();
+      await env.PROJECT_EXECUTION_WORKFLOW.create({ id: instanceId, params: { projectId: project.id, workflowKey: instanceId } });
+      await env.DB.prepare("UPDATE project_workspaces SET status='active',workflow_instance_id=?,workflow_started_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE project_id=?")
+        .bind(instanceId,project.id).run();
+      started.push({ projectId: project.id, instanceId });
+    } catch (error) {
+      failed.push({ projectId: project.id, error: String(error?.message || error).slice(0,180) });
+    }
+  }
+  return { workflowsStarted: started.length, started, alreadyRunning, failed, prepared };
 }
 
 async function ensureRazorpayWebhookInbox(env) {
@@ -373,8 +425,10 @@ async function processRazorpayWebhookInbox(env, limit = 10) {
 }
 
 async function ensureProjectExecutionTables(env) {
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_workspaces (id TEXT PRIMARY KEY, project_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT 'planning', workflow_instance_id TEXT, workflow_started_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  for (const sql of ["ALTER TABLE project_workspaces ADD COLUMN workflow_instance_id TEXT","ALTER TABLE project_workspaces ADD COLUMN workflow_started_at TEXT"]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_tasks (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, description TEXT, task_type TEXT NOT NULL DEFAULT 'work', acceptance_criteria TEXT, status TEXT NOT NULL DEFAULT 'Planned', priority INTEGER NOT NULL DEFAULT 3, sort_order INTEGER NOT NULL DEFAULT 0, workflow_key TEXT, claimed_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  for (const sql of ["ALTER TABLE project_tasks ADD COLUMN workflow_key TEXT","ALTER TABLE project_tasks ADD COLUMN claimed_at TEXT"]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', qa_score INTEGER, qa_status TEXT, qa_report_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -430,16 +484,24 @@ function buildProjectTaskPlan(project) {
   return unique.map((t, i) => ({ title:t[0], task_type:t[1], description:t[2], acceptance_criteria:t[3], priority:t[4], sort_order:i+1 }));
 }
 
-async function generateProjectTaskArtifact(env, taskId) {
+async function generateProjectTaskArtifact(env, taskId, workflowKey = null) {
   if (!env.OPENAI_API_KEY && !env.AI) throw new Error("AI production is not configured. Enable the Cloudflare Workers AI binding or add OPENAI_API_KEY as a Worker secret.");
   await ensureProjectExecutionTables(env);
   const row = await env.DB.prepare("SELECT t.*, p.name AS project_name, p.client_name, p.scope AS project_scope, p.status AS project_status, p.due_date FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE t.id=? LIMIT 1").bind(taskId).first();
   if (!row) throw new Error("Project task not found.");
   if (!["Client approved", "In progress", "Review"].includes(String(row.project_status || ""))) throw new Error("Work can only be generated for an approved or active client project.");
-  if (row.status !== "Planned") throw new Error("This task is not available for generation. Refresh the project queue; an existing run or review may already be in progress.");
-  // Atomic claim: only one request can move a planned task into production.
-  const claim = await env.DB.prepare("UPDATE project_tasks SET status='In progress', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='Planned'").bind(taskId).run();
-  if (Number(claim.meta?.changes || 0) !== 1) throw new Error("This task was claimed by another run. Refresh the project queue before trying again.");
+  const existingArtifact = await env.DB.prepare("SELECT id, project_id, title, status, qa_score, qa_status FROM project_artifacts WHERE task_id=? AND status IN ('Draft — owner review required','Approved for delivery') ORDER BY created_at DESC LIMIT 1").bind(taskId).first();
+  if (existingArtifact) {
+    await env.DB.prepare("UPDATE project_tasks SET status='Review', workflow_key=NULL, claimed_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='Completed'").bind(taskId).run();
+    return { artifact: { id: existingArtifact.id, projectId: existingArtifact.project_id, taskId, title: existingArtifact.title, status: existingArtifact.status, qaScore: existingArtifact.qa_score, qaStatus: existingArtifact.qa_status, reused: true } };
+  }
+  if (row.status === "Planned") {
+    // Atomic claim: only one request can move a planned task into production.
+    const claim = await env.DB.prepare("UPDATE project_tasks SET status='In progress', workflow_key=?, claimed_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='Planned'").bind(workflowKey, taskId).run();
+    if (Number(claim.meta?.changes || 0) !== 1) throw new Error("This task was claimed by another run. Refresh the project queue before trying again.");
+  } else if (!(workflowKey && row.status === "In progress" && String(row.workflow_key || "") === String(workflowKey))) {
+    throw new Error("This task is not available for generation. Refresh the project queue; an existing run or review may already be in progress.");
+  }
   const prompt = [
     "You are a careful freelance production assistant. Create a useful first-draft work product for the task below.",
     "Do not claim external websites, accounts, files, deployments, or integrations were changed unless the supplied information proves it.",
@@ -478,14 +540,14 @@ async function generateProjectTaskArtifact(env, taskId) {
     const qaStatus = content.length >= 250 && qaChecks.filter(check => check.passed).length >= 4 ? "passed" : "needs_review";
     const qaReport = { version: 1, score: qaScore, status: qaStatus, checks: qaChecks, note: "Structural checks only; owner must still verify factual accuracy, scope fit, links, calculations and client-specific details." };
     await env.DB.prepare("INSERT INTO project_artifacts (id, project_id, task_id, title, artifact_type, content, status, qa_score, qa_status, qa_report_json) VALUES (?, ?, ?, ?, 'markdown', ?, 'Draft — owner review required', ?, ?, ?)").bind(artifactId, row.project_id, taskId, title, content.slice(0, 50000), qaScore, qaStatus, JSON.stringify(qaReport)).run();
-    await env.DB.prepare("UPDATE project_tasks SET status='Review', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run();
+    await env.DB.prepare("UPDATE project_tasks SET status='Review', workflow_key=NULL, claimed_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run();
     await env.DB.prepare("UPDATE project_workspaces SET status='active', updated_at=CURRENT_TIMESTAMP WHERE project_id=?").bind(row.project_id).run();
     await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('project_artifact_generated', 'project', ?, ?, ?)").bind(row.project_id, "Draft deliverable generated for owner review", JSON.stringify({ taskId, artifactId, characters: content.length })).run();
     return { artifact: { id: artifactId, projectId: row.project_id, taskId, title, content, status: "Draft — owner review required", qaScore, qaStatus, qaReport } };
   } catch (error) {
     // Release the claim only when no artifact was committed; never reset a task already moved to review.
     const artifact = await env.DB.prepare("SELECT id FROM project_artifacts WHERE task_id=? AND status='Draft — owner review required' LIMIT 1").bind(taskId).first().catch(() => null);
-    if (!artifact) await env.DB.prepare("UPDATE project_tasks SET status='Planned', updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run().catch(() => {});
+    if (!artifact && !workflowKey) await env.DB.prepare("UPDATE project_tasks SET status='Planned', workflow_key=NULL, claimed_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='In progress'").bind(taskId).run().catch(() => {});
     throw error;
   }
 }
@@ -1628,6 +1690,33 @@ function cleanRecord(input, fields) {
     }
   }
   return output;
+}
+
+export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
+  async run(event, step) {
+    const projectId = String(event.payload?.projectId || "");
+    const workflowKey = String(event.payload?.workflowKey || event.instanceId || "");
+    if (!projectId || !workflowKey) throw new Error("Project workflow payload is missing its project or execution key.");
+    const taskIds = await step.do("prepare-approved-project-tasks", async () => {
+      const project = await this.env.DB.prepare("SELECT id,status FROM projects WHERE id=? LIMIT 1").bind(projectId).first();
+      if (!project || !["Client approved","In progress","Review"].includes(String(project.status || ""))) return [];
+      await prepareApprovedProjectPlans(this.env);
+      const rows = await this.env.DB.prepare("SELECT t.id FROM project_tasks t WHERE t.project_id=? AND t.status='Planned' AND t.task_type IN ('development','production','quality','review','delivery') AND NOT EXISTS (SELECT 1 FROM project_artifacts a WHERE a.task_id=t.id AND a.status IN ('Draft — owner review required','Approved for delivery')) ORDER BY t.sort_order ASC,t.priority ASC").bind(projectId).all();
+      return (rows.results || []).map(row => row.id);
+    });
+    const completed = [];
+    for (const taskId of taskIds) {
+      const result = await step.do("produce-task-" + taskId, {
+        retries: { limit: 2, delay: "30 seconds", backoff: "exponential" },
+        timeout: "20 minutes"
+      }, async () => {
+        const output = await generateProjectTaskArtifact(this.env, taskId, workflowKey);
+        return { taskId, projectId: output.artifact.projectId, title: output.artifact.title, status: output.artifact.status, qaScore: output.artifact.qaScore ?? null, qaStatus: output.artifact.qaStatus ?? null, reused: Boolean(output.artifact.reused) };
+      });
+      completed.push(result);
+    }
+    return { projectId, tasksProcessed: completed.length, completed };
+  }
 }
 
 export default {
