@@ -5,7 +5,7 @@ workers_dev = true
 
 [vars]
 ENVIRONMENT = "preview"
-APP_ORIGIN = "https://studentsuccess-ai.pages.dev"
+APP_ORIGIN = "https://studentsuccess-ai.sanjivsinha06.workers.dev"
 
 [[d1_databases]]
 binding = "DB"
