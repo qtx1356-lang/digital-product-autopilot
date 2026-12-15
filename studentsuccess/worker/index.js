@@ -56,6 +56,16 @@ async function authenticate(request, env) {
   ).bind(tokenHash).first();
   return row || null;
 }
+async function authRateLimit(request, env, action, maximum) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  const ipHash = await digest("studentsuccess:" + ip);
+  await env.DB.prepare("DELETE FROM auth_attempts WHERE attempted_at<datetime('now','-1 day')").run();
+  const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM auth_attempts WHERE ip_hash=? AND action=? AND attempted_at>datetime('now','-15 minutes')")
+    .bind(ipHash,action).first();
+  if (Number(row && row.n || 0) >= maximum) return false;
+  await env.DB.prepare("INSERT INTO auth_attempts (id,ip_hash,action) VALUES (?,?,?)").bind(randomId(),ipHash,action).run();
+  return true;
+}
 async function createSession(env, userId) {
   const token = randomHex(32);
   const tokenHash = await digest(token);
@@ -65,6 +75,7 @@ async function createSession(env, userId) {
 }
 async function handleAuth(request, env, path) {
   if (path === "/api/auth/register" && request.method === "POST") {
+    if (!(await authRateLimit(request,env,"register",3))) return json({error:"Too many signup attempts. Try again in 15 minutes."},429);
     const body = await parseBody(request);
     if (!body || !validEmail(body.email) || typeof body.password !== "string" || body.password.length < 12 || body.password.length > 128) return json({ error: "Enter a valid email and a password of at least 12 characters." }, 400);
     const name = safeText(body.workspaceName, 80);
@@ -87,6 +98,7 @@ async function handleAuth(request, env, path) {
     return json({ ok: true, user: { email: email, displayName: safeText(body.name, 80), role: "owner" }, workspace: { name: name, slug: slug } }, 201, { "set-cookie": sessionCookie(token, SESSION_DAYS * 86400) });
   }
   if (path === "/api/auth/login" && request.method === "POST") {
+    if (!(await authRateLimit(request,env,"login",10))) return json({error:"Too many sign-in attempts. Try again in 15 minutes."},429);
     const body = await parseBody(request);
     if (!body || !validEmail(body.email) || typeof body.password !== "string") return json({ error: "Enter your email and password." }, 400);
     const row = await env.DB.prepare("SELECT id,email,password_hash,password_salt FROM users WHERE email=? AND disabled_at IS NULL").bind(body.email.trim().toLowerCase()).first();
