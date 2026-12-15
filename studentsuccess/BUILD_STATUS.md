@@ -23,6 +23,7 @@ Updated: 15 December 2026 (latest development checkpoint)
 - Learner export endpoint and dashboard export action for owner/admin.
 - Learner consent revocation for email/WhatsApp, with consent-history record and audit event.
 - Permanent learner deletion is owner-only, requires exact learner-ID confirmation, and deletes related events/tasks/risk flags and consent history in a D1 batch. A minimal audit record remains.
+- Follow-up interventions now record the creating user as assignee, the completing user, a constrained outcome code (reengaged, no response, needs support, payment resolved, renewed, other) and optional notes. Completion requires an outcome.
 
 ## Automated validation
 - GitHub Actions validation run #44 on commit `3e66420919ef0bf7d9621c94045b4059c094fdcf`: **passed**.
@@ -43,7 +44,7 @@ Updated: 15 December 2026 (latest development checkpoint)
 2. Test learner export, consent withdrawal and permanent deletion against a disposable D1 database.
 3. Add data retention settings, workspace-level export and deletion, and privacy notice/version management.
 4. Add temporal baseline/change calculations to risk evidence and test alert precision with synthetic learner histories.
-5. Build intervention ownership, outcome capture and cohort-level operational reporting.
+5. Add team invitations/reassignment and cohort-level intervention reporting; current task assignment defaults to the creator until team management is implemented.
 6. Validate one customer workflow with design partners before expensive native connectors.
 
 ## Deployment and cost boundaries
