@@ -272,9 +272,28 @@ changePasswordForm?.addEventListener("submit",async event=>{
 });
 async function restoreSession(){const saved=sessionStorage.getItem(TOKEN_KEY);if(!saved)return;sessionToken=saved;try{const status=await api("/auth/session");if(status.authenticated)await loadCloudWorkspace();else{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}catch{sessionToken=null;sessionStorage.removeItem(TOKEN_KEY)}}
 const titles={services:"Service Playbook",attention:"Needs Your Attention",overview:"Overview","business-discovery":"Business Discovery",opportunities:"Legacy Opportunities",discovery:"Legacy Job Discovery",proposals:"Proposals",clients:"Clients",projects:"Projects",payments:"Payments"};
-function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];window.scrollTo({top:0,behavior:"smooth"})}
+function go(v){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+v));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===v));$("crumb").textContent=titles[v];if(v==="projects"&&cloudMode)refreshProjectExecutionQueue();window.scrollTo({top:0,behavior:"smooth"})}
 document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view==="projects"){projectStatusFilter="";render();}go(b.dataset.view);}));
 document.querySelectorAll("[data-attention-refresh]").forEach(b=>b.addEventListener("click",()=>{render();toast("Attention list refreshed.");}));
+async function refreshProjectExecutionQueue(){
+ const summary=$("project-queue-summary"),list=$("project-queue-list");
+ if(!summary||!list)return;
+ if(!cloudMode){summary.innerHTML='<div class="empty">Sign in to view live project task health.</div>';list.innerHTML="";return;}
+ summary.innerHTML='<div class="empty">Loading project queue…</div>';
+ try{
+  const q=await api("/api/execution/queue");
+  summary.innerHTML='<article class="stat-card"><div class="stat-label">Active projects</div><div class="stat-number">'+Number(q.activeProjects||0)+'</div></article><article class="stat-card"><div class="stat-label">Total tasks</div><div class="stat-number">'+Number(q.totalTasks||0)+'</div></article><article class="stat-card"><div class="stat-label">Blocked tasks</div><div class="stat-number">'+Number(q.blockedTasks||0)+'</div></article><article class="stat-card"><div class="stat-label">Stale tasks</div><div class="stat-number">'+Number(q.staleTasks||0)+'</div><div class="stat-note">In progress over 30 minutes without an artifact</div></article><article class="stat-card"><div class="stat-label">Overdue projects</div><div class="stat-number">'+Number(q.overdueProjects||0)+'</div></article>';
+  list.innerHTML=(q.projects||[]).length?q.projects.map(p=>{const status=p.deadline_state==="overdue"?"OVERDUE":p.deadline_state==="due_soon"?"DUE SOON":p.deadline_state==="not_set"?"NO DEADLINE":"ON TRACK";const progress=p.total_tasks?Math.round(100*p.completed_tasks/p.total_tasks):0;const warnings=[];if(p.blocked_tasks)warnings.push(p.blocked_tasks+" blocked");if(p.stale_tasks)warnings.push(p.stale_tasks+" stale task(s) — inspect before retrying");return '<article class="list-card"><div class="card-main"><strong>'+esc(p.name||"Untitled project")+'</strong><p>'+esc(p.client_name||"Client not set")+' · '+esc(status)+' · '+progress+'% tasks complete</p><small>'+p.completed_tasks+'/'+p.total_tasks+' completed · '+p.active_tasks+' active · '+p.blocked_tasks+' blocked</small>'+(warnings.length?'<p class="muted">'+esc(warnings.join(" · "))+'</p>':"")+'</div></article>';}).join(""):'<div class="empty">No client-approved projects have execution plans yet. Add a project, set its status to Client approved, then prepare its plan.</div>';
+ }catch(error){summary.innerHTML='<div class="empty">Could not load project queue: '+esc(error.message)+'</div>';list.innerHTML="";}
+}
+$("refresh-project-queue")?.addEventListener("click",refreshProjectExecutionQueue);
+$("prepare-project-plans")?.addEventListener("click",async()=>{
+ if(!cloudMode){toast("Sign in to the cloud workspace first.");return;}
+ const b=$("prepare-project-plans"),original=b.textContent;b.disabled=true;b.textContent="Preparing…";
+ try{const result=await api("/api/execution/prepare",{method:"POST",body:"{}"});toast("Checked "+result.projectsChecked+" approved projects; created "+result.tasksCreated+" new tasks.");await refreshProjectExecutionQueue();}
+ catch(error){toast("Could not prepare project plans: "+error.message);}
+ finally{b.disabled=false;b.textContent=original;}
+});
 document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.go)));
 document.querySelectorAll("[data-jump]").forEach(b=>b.addEventListener("click",()=>{projectStatusFilter=b.dataset.projectStatus||"";const view=b.dataset.jumpView||"overview";go(view);if(view==="projects")render();requestAnimationFrame(()=>$(b.dataset.jump)?.scrollIntoView({behavior:"smooth",block:"start"}));}));
 document.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>openForm(b.dataset.add)));
