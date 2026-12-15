@@ -1,45 +1,46 @@
 # StudentSuccess AI — Build Status
 
-Updated: 15 December 2026\n\nLatest implementation increment: signed webhook API, integration dashboard and validation workflow committed to studentsuccess-ai-foundation.\n\nLatest code branch commit: pending status refresh after signed-webhook increment.
+Updated: 15 December 2026
 
-## Completed
-- Created isolated Git branch: studentsuccess-ai-foundation.
-- Opened draft PR #71 against main.
-- Added market/competitor research, product requirements and design-partner validation plan.
-- Added a separate StudentSuccess AI frontend prototype and Worker API source.
-- Created separate Cloudflare D1 database: studentsuccess-ai-db.
-- Database ID: f45a135a-4c09-4526-a09c-be9fe792788c.
-- Database primary location: APAC; read replication mode: auto.
-- Applied initial schema and recorded migration 0001_init.sql in d1_migrations.
+## Current development state
+- Active branch: `studentsuccess-ai-foundation`.
+- Draft PR: [#71](https://github.com/qtx1356-lang/digital-product-autopilot/pull/71); not merged.
+- Preview Worker: `studentsuccess-ai` at https://studentsuccess-ai.sanjivsinha06.workers.dev.
+- Latest confirmed deployment: `b5468557-39d9-49e1-9dc0-663e18f5208f` (100% traffic); it predates signed-webhook and revocation source changes.
+- Synthetic test data only until security, privacy and deletion/export gates pass.
+
+## Completed in the branch
+- Isolated StudentSuccess AI frontend, Worker API and D1 database.
+- Workspace registration/login, tenant-scoped records, leads, learners, follow-up tasks and central overview.
+- Learner event ingestion, event timeline, deduplication and explainable risk flags.
+- CSV learner import (up to 500 rows/request); imports never create communication consent.
+- Signed webhook API with SHA-256 token storage, HMAC-SHA256 verification, five-minute timestamp window, 16 KB payload limit, event-ID deduplication and tenant-local learner resolution.
+- Integration dashboard with one-time token display.
+- Added authenticated, tenant-scoped integration revocation API; it disables the token immediately and records an audit event.
+- Added webhook signing-contract tests and CI invocation for valid signatures, exact-body tampering, event-ID tampering, wrong tokens and malformed headers.
+
+## Validation and launch gates
+- CI must run on the latest commit; source presence is not a passing test.
+- Signature tests cover the documented signing contract, not deployed Worker end-to-end behavior.
+- Still required: full Worker/API tests against a D1-compatible runtime; replay/concurrency tests; cross-tenant isolation; revocation endpoint behavior; browser smoke test; data export/deletion; consent and role-permission review.
+- Review webhook failure atomicity and event timestamp bounds before enabling real integrations.
+- No independent browser E2E test completed.
+- Do not enter real learner data.
 
 ## Preview deployment
-- Worker: studentsuccess-ai
-- Preview URL: https://studentsuccess-ai.sanjivsinha06.workers.dev
-- Initial preview deployment: a91fec24-0cea-40e9-a5ee-623e88e1b357
-- Static assets are attached to the Worker.
-- D1 binding points to studentsuccess-ai-db.
-- Learner event/risk queue deployment: 91ce3588-a94b-4d02-896d-42a1a0be8abf (superseded).
-- Latest deployment: b5468557-39d9-49e1-9dc0-663e18f5208f (100% traffic), including CSV import UI/API.
-- Cloudflare reports logs and traces enabled.
-- Added learner event import API, deduplication, event timeline storage and explainable risk flags.
-- Added learner CSV import (up to 500 rows/request), template download, tenant-scoped duplicate checks and explicit no-consent-by-import behavior.
-- Dashboard now includes an open-risk queue and manual event logger.
-- Workers.dev subdomain is enabled.
+- Worker: `studentsuccess-ai`.
+- D1 database: `studentsuccess-ai-db` (ID `f45a135a-4c09-4526-a09c-be9fe792788c`).
+- Latest confirmed deployment remains `b5468557-39d9-49e1-9dc0-663e18f5208f`; branch changes are not live until separately validated and deployed.
 
-## Not production-ready
-- The external runtime/browser smoke test has not been completed in this environment; Cloudflare confirms the latest version is deployed at 100% traffic with assets and D1 bindings, but live page/API behavior still needs an end-to-end test.
-- Email verification and Turnstile are not implemented.
-- D1-backed signup/login rate limits are present, but they are not a substitute for email verification and bot protection.
-- Risk events currently enter through authenticated manual import and learner CSV import; native LMS webhooks/connectors and signed external event ingestion are not implemented.
-- Role enforcement is basic; full permission matrix, password reset, MFA/SSO and tenant-switching are not implemented.
-- WhatsApp, SMS, native LMS, transactional email-send and payment integrations are not connected.
-- Do not enter real student data. Use synthetic test records only until security and privacy launch gates pass.
+## Next build gates
+1. Complete webhook transactional/replay/concurrency tests and resolve failure atomicity.
+2. Add explicit learner data export/deletion and consent history controls.
+3. Strengthen role-based access and workspace membership handling.
+4. Improve temporal risk evidence and intervention outcome measurement.
+5. Validate onboarding and pilot workflows with synthetic data, then design-partner interviews.
 
-## Deployment constraint discovered
-Cloudflare rejected creating a second Git-integrated Pages project in the Sanjiv Cloudflare account because this GitHub repository is already attached to a Pages project in a different Cloudflare account (error 8000093). Do not disconnect or modify the existing BusinessFix AI Pages project to work around this. Use a separate Worker with static assets direct upload or an independently owned repository/project.
-
-## Safety
-- Existing BusinessFix AI Worker, Pages project and D1 database were not changed.
-- StudentSuccess AI database is separate.
-- Do not put real student data into the prototype until authentication, consent, deletion and tenant-isolation tests pass.
-- Do not call this production-ready or enable public signup until abuse prevention and email verification are added.
+## Deployment and safety constraints
+- Do not disconnect or modify the existing BusinessFix AI Pages project.
+- Keep StudentSuccess AI on its separate Worker and D1 resources.
+- Do not merge PR #71 or deploy webhook code before security and end-to-end gates pass.
+- No custom-domain purchase or paid service activation without explicit approval.
