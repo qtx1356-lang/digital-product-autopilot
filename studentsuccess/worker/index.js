@@ -326,7 +326,7 @@ async function handleApi(request, env, path, user) {
     return json({ok:true});
   }
   if (path === "/api/tasks" && request.method === "GET") {
-    const rows=await env.DB.prepare("SELECT f.id,f.title,f.reason,f.due_at,f.status,f.created_at,l.full_name AS learner_name,d.full_name AS lead_name FROM followup_tasks f LEFT JOIN learners l ON l.id=f.learner_id AND l.tenant_id=f.tenant_id LEFT JOIN leads d ON d.id=f.lead_id AND d.tenant_id=f.tenant_id WHERE f.tenant_id=? ORDER BY CASE f.status WHEN 'open' THEN 0 ELSE 1 END,f.due_at LIMIT 200").bind(user.tenant_id).all();
+    const rows=await env.DB.prepare("SELECT f.id,f.title,f.reason,f.due_at,f.status,f.created_at,f.assigned_to_user_id,f.completed_by_user_id,f.outcome_code,f.outcome_notes,f.completed_at,l.full_name AS learner_name,d.full_name AS lead_name,a.display_name AS assignee_name,c.display_name AS completed_by_name FROM followup_tasks f LEFT JOIN learners l ON l.id=f.learner_id AND l.tenant_id=f.tenant_id LEFT JOIN leads d ON d.id=f.lead_id AND d.tenant_id=f.tenant_id LEFT JOIN users a ON a.id=f.assigned_to_user_id LEFT JOIN users c ON c.id=f.completed_by_user_id WHERE f.tenant_id=? ORDER BY CASE f.status WHEN 'open' THEN 0 ELSE 1 END,f.due_at LIMIT 200").bind(user.tenant_id).all();
     return json({items:rows.results||[]});
   }
   if (path === "/api/tasks" && request.method === "POST") {
@@ -341,16 +341,20 @@ async function handleApi(request, env, path, user) {
       const exists=await env.DB.prepare("SELECT id FROM leads WHERE id=? AND tenant_id=?").bind(b.leadId,user.tenant_id).first();
       if (!exists) return json({error:"Lead not found in this workspace."},404);
     }
-    await env.DB.prepare("INSERT INTO followup_tasks (id,tenant_id,learner_id,lead_id,title,reason,due_at) VALUES (?,?,?,?,?,?,?)").bind(id,user.tenant_id,b.learnerId||null,b.leadId||null,safeText(b.title,160),safeText(b.reason,500),b.dueAt||null).run();
+    await env.DB.prepare("INSERT INTO followup_tasks (id,tenant_id,learner_id,lead_id,title,reason,due_at,assigned_to_user_id) VALUES (?,?,?,?,?,?,?,?)").bind(id,user.tenant_id,b.learnerId||null,b.leadId||null,safeText(b.title,160),safeText(b.reason,500),b.dueAt||null,user.user_id).run();
     await audit(env,user.tenant_id,user.user_id,"task.created","task",id);
     return json({ok:true,id:id},201);
   }
   const taskMatch=path.match(/^\/api\/tasks\/([a-f0-9-]+)\/complete$/);
   if (taskMatch && request.method === "POST") {
-    const result=await env.DB.prepare("UPDATE followup_tasks SET status='done',completed_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='open'").bind(taskMatch[1],user.tenant_id).run();
+    const body=await parseBody(request);
+    const allowedOutcomes=["reengaged","no_response","needs_support","payment_resolved","renewed","other"];
+    const outcomeCode=body&&body.outcomeCode;
+    if (allowedOutcomes.indexOf(outcomeCode)<0) return json({error:"Choose a valid intervention outcome before completing the task."},400);
+    const result=await env.DB.prepare("UPDATE followup_tasks SET status='done',completed_at=CURRENT_TIMESTAMP,completed_by_user_id=?,outcome_code=?,outcome_notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='open'").bind(user.user_id,outcomeCode,safeText(body.outcomeNotes,1000),taskMatch[1],user.tenant_id).run();
     if (!result.meta || !result.meta.changes) return json({error:"Open task not found."},404);
     await audit(env,user.tenant_id,user.user_id,"task.completed","task",taskMatch[1]);
-    return json({ok:true});
+    return json({ok:true,outcome:outcomeCode});
   }
   return json({error:"Not found."},404);
 }
