@@ -350,7 +350,7 @@ async function createIntegration(request, env, user) {
   return json({ ok: true, integration: { id, name, enabled: true }, signingToken: token, signatureInstructions: "Keep this token private. For each event, compute SHA-256(token) as lowercase hex, then HMAC-SHA256 over timestamp + '.' + eventId + '.' + exactRawRequestBody using those 32 digest bytes as the HMAC key. Send the hex signature in x-ss-signature, Unix seconds in x-ss-timestamp, and a unique ID in x-ss-event-id. The token is shown only once." }, 201);
 }
 async function receiveSignedWebhook(request, env, integrationId) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "Invalid integration credentials." }, 401);
   const tokenHash = await digest(token);
   const integration = await env.DB.prepare("SELECT id,tenant_id,name,token_hash FROM integrations WHERE id=? AND enabled=1").bind(integrationId).first();
@@ -358,7 +358,7 @@ async function receiveSignedWebhook(request, env, integrationId) {
   const timestamp = request.headers.get("x-ss-timestamp") || "";
   const eventId = request.headers.get("x-ss-event-id") || "";
   const signature = (request.headers.get("x-ss-signature") || "").toLowerCase();
-  if (!/^\\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
   if (!/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(signature)) return json({ error: "Event ID or signature is invalid." }, 400);
   const raw = await request.text();
   if (new TextEncoder().encode(raw).byteLength > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
