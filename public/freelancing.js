@@ -556,18 +556,34 @@ async function openProjectPlan(project){
 
   $("refresh-project-plan").onclick=()=>show().catch(e=>toast(e.message));
    $("export-project-package").onclick=()=>{
-    const packageText="# "+project.name+" — Project review package\\n\\n"+
+    const qaAndOutputs=artifacts.length?artifacts.map(a=>{
+     let checks=[];try{checks=JSON.parse(a.qa_report_json||"{}").checks||[]}catch{}
+     return "### "+a.title+" ("+a.status+")\\n\\n"+
+      "- Structural QA: "+(a.qa_score===null||a.qa_score===undefined?"Not recorded":a.qa_score+"/100")+" ("+(a.qa_status||"not run")+")\\n"+
+      (checks.length?checks.map(check=>"- ["+(check.passed?"x":" ")+"] "+check.label).join("\\n")+"\\n\\n":"")+
+      "#### Work output\\n\\n"+(a.content||"No content recorded.");
+    }).join("\\n\\n---\\n\\n"):"No AI work outputs have been generated yet.";
+    const packageText="# "+project.name+" — Project review and handover package\\n\\n"+
+     "Exported: "+new Date().toISOString()+"\\n"+
      "Client: "+(project.client||"Not recorded")+"\\n"+
      "Deadline: "+(project.due||"Not set")+"\\n"+
      "Status: "+(project.status||"Not recorded")+"\\n\\n"+
      "## Approved scope\\n\\n"+(project.scope||"No scope recorded.")+"\\n\\n"+
      "## Task checklist\\n\\n"+tasks.map(t=>"- ["+(t.status==="Completed"?"x":" ")+"] "+t.title+" — "+t.status+"\\n  - "+(t.description||"")+"\\n  - Acceptance: "+(t.acceptance_criteria||"Review against approved scope.")).join("\\n\\n")+"\\n\\n"+
-     "## Generated work outputs\\n\\n"+(artifacts.length?artifacts.map(a=>"### "+a.title+" ("+a.status+")\\n\\n"+(a.content||"")).join("\\n\\n---\\n\\n"):"No AI work outputs have been generated yet.")+"\\n\\n---\\nPrepared in FreelancePilot. Owner review is required before client delivery.\\n";
+     "## QA results and generated work outputs\\n\\n"+qaAndOutputs+"\\n\\n"+
+     "## Final handover checklist\\n\\n"+
+     "- [ ] Confirm every deliverable matches the agreed scope and acceptance criteria.\\n"+
+     "- [ ] Verify factual details, client names, links, calculations and attachments.\\n"+
+     "- [ ] Open and test every final file, link and access instruction.\\n"+
+     "- [ ] Resolve all revision notes and outstanding client inputs.\\n"+
+     "- [ ] Confirm the agreed delivery channel and record the delivery date.\\n"+
+     "- [ ] Confirm client receipt and separately reconcile any payment due.\\n\\n"+
+     "---\\nThis package is an internal review artifact. Structural QA is not proof of factual correctness. Exporting it does not send files, publish changes or confirm client delivery. Owner approval and delivery confirmation remain required.\\n";
     const blob=new Blob([packageText],{type:"text/markdown;charset=utf-8"});
     const url=URL.createObjectURL(blob),link=document.createElement("a");
     link.href=url;link.download=(String(project.name||"project").replace(/[^a-z0-9-_]+/gi,"-").slice(0,60)||"project")+"-review-package.md";
     document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
-    toast("Project review package exported. It has not been sent to the client.");
+    toast("Project review and handover package exported. It has not been sent to the client.");
    };
   $("modal-body").querySelectorAll("[data-approve-artifact]").forEach(button=>button.addEventListener("click",async()=>{
    if(!confirm("Approve this deliverable and mark its task complete?"))return;
