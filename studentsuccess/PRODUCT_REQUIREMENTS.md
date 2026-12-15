@@ -81,7 +81,7 @@ Never trust a client-supplied tenant ID by itself. Derive tenant access from a v
 
 ## 6. Integrations roadmap
 
-MVP: CSV import/export, website lead form, email provider abstraction, web/in-app notifications.
+MVP: authenticated learner-event import API (up to 100 events/request), idempotent event deduplication, explainable risk flags, CSV import/export (UI still to build), website lead form, email provider abstraction, web/in-app notifications.
 
 Next: WhatsApp Cloud API via official onboarding/Embedded Signup, webhooks, template status, opt-in capture, opt-out handling and 24-hour service-window checks. Customer connects their own business account/number; messaging charges are disclosed.
 
