@@ -42,3 +42,12 @@ Independent online exam-prep or professional-certification providers with an exi
 - ID: f45a135a-4c09-4526-a09c-be9fe792788c
 - Primary location: APAC; read replication: auto.
 - Worker deployment is not yet active.
+
+## Current preview
+
+- StudentSuccess AI preview: https://studentsuccess-ai.sanjivsinha06.workers.dev
+- Worker: studentsuccess-ai
+- D1 database: studentsuccess-ai-db
+- The existing BusinessFix AI application remains separate and unchanged.
+
+This is a private-preview-stage prototype, not a production-ready service. Use synthetic learner data only. Email verification, Turnstile, expanded role controls and end-to-end browser tests remain launch blockers.
