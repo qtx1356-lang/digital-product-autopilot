@@ -35,3 +35,10 @@ head_sampling_rate = 1
 [observability.traces]
 enabled = true
 head_sampling_rate = 0.1
+[[workflows]]
+name = "businessfix-project-execution"
+binding = "PROJECT_EXECUTION_WORKFLOW"
+class_name = "ProjectExecutionWorkflow"
+
+[workflows.concurrency]
+limit = 3
