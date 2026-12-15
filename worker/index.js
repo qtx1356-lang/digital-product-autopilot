@@ -854,7 +854,6 @@ async function runScheduledAutopilot(env) {
   await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
   const summary = { discovery: null, contactRefresh: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
   try {
-    if (!env.SESSION_SIGNING_KEY) throw new Error("SESSION_SIGNING_KEY is missing; scheduled email authentication is unavailable.");
     let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
     if (!settings) {
       await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
@@ -877,6 +876,8 @@ async function runScheduledAutopilot(env) {
       await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ ...summary, reason: "Outbound autopilot is paused; approved project work and inbound reply checks still ran." }), runId).run();
       return;
     }
+    if (!env.SESSION_SIGNING_KEY) throw new Error("SESSION_SIGNING_KEY is missing; outbound autopilot cannot continue.");
+
     // Reuse saved opportunities first. Spend discovery/extraction credits only when there is no
     // verified unsent proposal and no unproposed opportunity already approved for email outreach.
     const existingSendable = await env.DB.prepare(
