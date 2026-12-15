@@ -120,13 +120,16 @@ async function handleApi(request, env, path, user) {
     const rows = await env.DB.prepare("SELECT id,name,enabled,created_at FROM integrations WHERE tenant_id=? ORDER BY created_at DESC").bind(user.tenant_id).all();
     return json({ items: rows.results || [] });
   }
-  if (path === "/api/integrations" && request.method === "POST") return createIntegration(request,env,user);
+  if (path === "/api/integrations" && request.method === "POST") { if (user.role !== "owner" && user.role !== "admin") return json({ error: "Only workspace owners and admins can create integrations." }, 403); return createIntegration(request,env,user); }
   const integrationRevoke = path.match(/^\/api\/integrations\/([a-f0-9-]+)\/revoke$/);
   if (integrationRevoke && request.method === "POST") {
-    const result = await env.DB.prepare("UPDATE integrations SET enabled=0 WHERE id=? AND tenant_id=? AND enabled=1")
-      .bind(integrationRevoke[1], user.tenant_id).run();
-    if (!result.meta || !result.meta.changes) return json({ error: "Active integration not found." }, 404);
-    await audit(env, user.tenant_id, user.user_id, "integration.revoked", "integration", integrationRevoke[1]);
+    if (user.role !== "owner" && user.role !== "admin") return json({ error: "Only workspace owners and admins can revoke integrations." }, 403);
+    const integrationId = integrationRevoke[1];
+    const result = await env.DB.batch([
+      env.DB.prepare("UPDATE integrations SET enabled=0 WHERE id=? AND tenant_id=? AND enabled=1").bind(integrationId,user.tenant_id),
+      env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,?, 'integration.revoked','integration',? WHERE changes()=1").bind(randomId(),user.tenant_id,user.user_id,integrationId)
+    ]);
+    if (!result[0] || !result[0].meta || !result[0].meta.changes) return json({ error: "Active integration not found." }, 404);
     return json({ ok: true, revoked: true });
   }
   if (path === "/api/me" && request.method === "GET") return json({ user: { email: user.email, displayName: user.display_name, role: user.role }, workspace: { name: user.tenant_name, timezone: user.timezone, currency: user.currency, locale: user.locale, countryCode: user.country_code } });
@@ -299,7 +302,7 @@ async function createIntegration(request, env, user) {
   return json({ ok: true, integration: { id, name, enabled: true }, signingToken: token, signatureInstructions: "Keep this token private. For each event, compute SHA-256(token) as lowercase hex, then HMAC-SHA256 over timestamp + '.' + eventId + '.' + exactRawRequestBody using those 32 digest bytes as the HMAC key. Send the hex signature in x-ss-signature, Unix seconds in x-ss-timestamp, and a unique ID in x-ss-event-id. The token is shown only once." }, 201);
 }
 async function receiveSignedWebhook(request, env, integrationId) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
   if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "Invalid integration credentials." }, 401);
   const tokenHash = await digest(token);
   const integration = await env.DB.prepare("SELECT id,tenant_id,name,token_hash FROM integrations WHERE id=? AND enabled=1").bind(integrationId).first();
@@ -307,12 +310,10 @@ async function receiveSignedWebhook(request, env, integrationId) {
   const timestamp = request.headers.get("x-ss-timestamp") || "";
   const eventId = request.headers.get("x-ss-event-id") || "";
   const signature = (request.headers.get("x-ss-signature") || "").toLowerCase();
-  if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
+  if (!/^\\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
   if (!/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(signature)) return json({ error: "Event ID or signature is invalid." }, 400);
-  const length = Number(request.headers.get("content-length") || 0);
-  if (length > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
   const raw = await request.text();
-  if (raw.length > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
+  if (new TextEncoder().encode(raw).byteLength > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
   const key = await crypto.subtle.importKey("raw", hexToBytes(tokenHash), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
   const signed = timestamp + "." + eventId + "." + raw;
   const valid = await crypto.subtle.verify("HMAC", key, hexToBytes(signature), new TextEncoder().encode(signed));
@@ -328,23 +329,24 @@ async function receiveSignedWebhook(request, env, integrationId) {
   if (!learner) return json({ error: "Learner not found in this workspace." }, 404);
   const occurred = body.occurredAt ? new Date(body.occurredAt) : new Date();
   if (Number.isNaN(occurred.getTime())) return json({ error: "occurredAt must be a valid date." }, 400);
-  const eventType = body.eventType;
-  const source = "webhook:" + integration.id;
+  if (occurred.getTime() > Date.now() + 300000 || occurred.getTime() < Date.now() - 365 * 86400000) return json({ error: "occurredAt must be within the last 365 days and not more than five minutes in the future." }, 400);
   const occurredAt = occurred.toISOString();
-  const receipt = await env.DB.prepare("INSERT OR IGNORE INTO webhook_receipts (integration_id,event_id,tenant_id) VALUES (?,?,?)")
-    .bind(integration.id,eventId,integration.tenant_id).run();
-  if (!receipt.meta || !receipt.meta.changes) return json({ ok:true, duplicate:true },200);
+  const source = "webhook:" + integration.id;
   const eventDbId = randomId();
-  try {
-    await env.DB.prepare("INSERT INTO learner_events (id,tenant_id,learner_id,source,source_event_id,event_type,occurred_at,payload_json) VALUES (?,?,?,?,?,?,?,?)")
-      .bind(eventDbId,integration.tenant_id,learner.id,source,eventId,eventType,occurredAt,JSON.stringify(body.metadata && typeof body.metadata === "object" ? body.metadata : {}).slice(0,4000)).run();
-  } catch (error) {
-    await env.DB.prepare("DELETE FROM webhook_receipts WHERE integration_id=? AND event_id=?").bind(integration.id,eventId).run();
-    throw error;
-  }
-  if (eventType === "activity") {
-    await env.DB.prepare("UPDATE learners SET last_activity_at=CASE WHEN last_activity_at IS NULL OR last_activity_at<? THEN ? ELSE last_activity_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").bind(occurredAt,occurredAt,learner.id,integration.tenant_id).run();
-    await env.DB.prepare("UPDATE risk_flags SET status='resolved',updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND learner_id=? AND flag_type='inactive_learner' AND status='open'").bind(integration.tenant_id,learner.id).run();
+  const metadata = JSON.stringify(body.metadata && typeof body.metadata === "object" ? body.metadata : {}).slice(0,4000);
+  const statements = [
+    env.DB.prepare("INSERT OR IGNORE INTO webhook_receipts (integration_id,event_id,tenant_id) VALUES (?,?,?)")
+      .bind(integration.id,eventId,integration.tenant_id),
+    env.DB.prepare("INSERT OR IGNORE INTO learner_events (id,tenant_id,learner_id,source,source_event_id,event_type,occurred_at,payload_json) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM webhook_receipts WHERE integration_id=? AND event_id=?)")
+      .bind(eventDbId,integration.tenant_id,learner.id,source,eventId,body.eventType,occurredAt,metadata,integration.id,eventId),
+    env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) SELECT ?,?,NULL,'webhook.event_received','learner_event',? WHERE changes()=1")
+      .bind(randomId(),integration.tenant_id,eventDbId)
+  ];
+  if (body.eventType === "activity") {
+    statements.push(env.DB.prepare("UPDATE learners SET last_activity_at=CASE WHEN last_activity_at IS NULL OR last_activity_at<? THEN ? ELSE last_activity_at END,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND changes()=1")
+      .bind(occurredAt,occurredAt,learner.id,integration.tenant_id));
+    statements.push(env.DB.prepare("UPDATE risk_flags SET status='resolved',updated_at=CURRENT_TIMESTAMP WHERE tenant_id=? AND learner_id=? AND flag_type='inactive_learner' AND status='open' AND changes()=1")
+      .bind(integration.tenant_id,learner.id));
   } else {
     const rules = {
       attendance_missed:["missed_attendance","medium","Missed attendance event received from "],
@@ -352,12 +354,13 @@ async function receiveSignedWebhook(request, env, integrationId) {
       renewal_due:["renewal_due","medium","A renewal is approaching according to "],
       payment_overdue:["payment_overdue","high","An overdue payment event was received from "]
     };
-    const rule = rules[eventType];
-    const exists = await env.DB.prepare("SELECT id FROM risk_flags WHERE tenant_id=? AND learner_id=? AND flag_type=? AND status='open' LIMIT 1").bind(integration.tenant_id,learner.id,rule[0]).first();
-    if (!exists) await env.DB.prepare("INSERT INTO risk_flags (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id) VALUES (?,?,?,?,?,?,?)").bind(randomId(),integration.tenant_id,learner.id,rule[0],rule[1],rule[2]+integration.name,eventDbId).run();
+    const rule = rules[body.eventType];
+    statements.push(env.DB.prepare("INSERT INTO risk_flags (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id) SELECT ?,?,?,?,?,?,? WHERE changes()=1 AND NOT EXISTS (SELECT 1 FROM risk_flags WHERE tenant_id=? AND learner_id=? AND flag_type=? AND status='open')")
+      .bind(randomId(),integration.tenant_id,learner.id,rule[0],rule[1],rule[2]+integration.name,eventDbId,integration.tenant_id,learner.id,rule[0]));
   }
-  await env.DB.prepare("INSERT INTO audit_events (id,tenant_id,actor_user_id,action,entity_type,entity_id) VALUES (?,?,NULL,'webhook.event_received','learner_event',?)").bind(randomId(),integration.tenant_id,eventDbId).run();
-  return json({ ok:true, duplicate:false, accepted:true },202);
+  const results = await env.DB.batch(statements);
+  const inserted = Number(results[1] && results[1].meta && results[1].meta.changes || 0) === 1;
+  return json({ ok:true, duplicate:!inserted, accepted:inserted }, inserted ? 202 : 200);
 }
 
 export default {
