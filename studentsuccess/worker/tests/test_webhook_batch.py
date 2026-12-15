@@ -94,6 +94,27 @@ class WebhookBatchTests(unittest.TestCase):
         ).fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM learner_events").fetchone()[0], 2)
 
+    def test_inactivity_flags_use_elapsed_time_and_are_unique(self):
+        self.db.execute("INSERT INTO learners (id,tenant_id,full_name,last_activity_at) VALUES ('l3','t1','Ten day learner',datetime('now','-10 days'))")
+        self.db.execute("INSERT INTO learners (id,tenant_id,full_name,last_activity_at) VALUES ('l4','t1','Sixteen day learner',datetime('now','-16 days'))")
+        self.db.execute("INSERT INTO learners (id,tenant_id,full_name,last_activity_at) VALUES ('l5','t1','Unknown activity learner',NULL)")
+        self.db.commit()
+        sql = """INSERT OR IGNORE INTO risk_flags
+            (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id)
+            SELECT lower(hex(randomblob(16))),l.tenant_id,l.id,'inactive_learner',
+              CASE WHEN julianday('now')-julianday(l.last_activity_at)>=14 THEN 'high' ELSE 'medium' END,
+              'No activity recorded for ' || CAST(MAX(0,CAST(julianday('now')-julianday(l.last_activity_at) AS INTEGER)) AS TEXT) || ' days (7-day threshold); last activity: ' || l.last_activity_at,
+              NULL
+            FROM learners l
+            WHERE l.tenant_id=? AND l.status='active' AND l.last_activity_at IS NOT NULL
+              AND datetime(l.last_activity_at)<datetime('now','-7 days')"""
+        self.db.execute(sql, ("t1",))
+        self.db.execute(sql, ("t1",))
+        self.db.commit()
+        severity = dict(self.db.execute("SELECT learner_id,severity FROM risk_flags WHERE flag_type='inactive_learner' AND status='open'"))
+        self.assertEqual(severity, {"l3":"medium","l4":"high"})
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM risk_flags WHERE flag_type='inactive_learner' AND status='open'").fetchone()[0], 2)
+
     def test_tenant_scoped_learner_lookup_does_not_cross_tenants(self):
         found = self.db.execute(
             "SELECT id FROM learners WHERE lower(email)=lower(?) AND tenant_id=?",
