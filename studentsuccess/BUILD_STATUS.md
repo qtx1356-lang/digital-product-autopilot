@@ -15,12 +15,13 @@ Updated: 15 December 2026
 - Learner event ingestion, event timeline, deduplication and explainable risk flags.
 - CSV learner import (up to 500 rows/request); imports never create communication consent.
 - Signed webhook API with SHA-256 token storage, HMAC-SHA256 verification, five-minute timestamp window, 16 KB payload limit, event-ID deduplication and tenant-local learner resolution.
-- Integration dashboard with one-time token display.
+- Integration dashboard with one-time token display and a Revoke control for enabled integrations.
 - Added authenticated, tenant-scoped integration revocation API; it disables the token immediately and records an audit event.
 - Added webhook signing-contract tests and CI invocation for valid signatures, exact-body tampering, event-ID tampering, wrong tokens and malformed headers.
 
 ## Validation and launch gates
-- CI must run on the latest commit; source presence is not a passing test.
+- Local Node execution of the three webhook signature contract tests passed (3/3).
+- GitHub Actions has not yet reported a run for the latest branch commits; CI status remains unverified.
 - Signature tests cover the documented signing contract, not deployed Worker end-to-end behavior.
 - Still required: full Worker/API tests against a D1-compatible runtime; replay/concurrency tests; cross-tenant isolation; revocation endpoint behavior; browser smoke test; data export/deletion; consent and role-permission review.
 - Review webhook failure atomicity and event timestamp bounds before enabling real integrations.
