@@ -2408,15 +2408,18 @@ export default {
     if (url.pathname === "/api/automation/health" && request.method === "GET") {
       await ensureAutomationTables(env);
       await ensureProjectExecutionTables(env);
-      const [latest, failures, tasks, gmail] = await Promise.all([
+      const [latest, failures, tasks, gmail, gmailSync] = await Promise.all([
         env.DB.prepare("SELECT status, started_at, finished_at, summary_json FROM automation_runs ORDER BY started_at DESC LIMIT 1").first(),
         env.DB.prepare("SELECT COUNT(*) AS total FROM automation_runs WHERE status='failed' AND started_at >= datetime('now','-1 day')").first(),
         env.DB.prepare("SELECT SUM(CASE WHEN t.status='Planned' THEN 1 ELSE 0 END) AS planned, SUM(CASE WHEN t.status='Blocked' THEN 1 ELSE 0 END) AS blocked, SUM(CASE WHEN t.status='In progress' AND datetime(t.updated_at) < datetime('now','-30 minutes') THEN 1 ELSE 0 END) AS stale FROM project_tasks t JOIN projects p ON p.id=t.project_id WHERE p.status IN ('Client approved','In progress','Review')").first(),
-        env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner' LIMIT 1").first()
+        env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner' LIMIT 1").first(),
+        env.DB.prepare("SELECT last_sync_at,sync_mode,last_error FROM gmail_sync_state WHERE id='owner'").first().catch(() => null)
       ]);
       const lastRunAgeMinutes = latest?.finished_at ? Math.max(0, Math.floor((Date.now() - Date.parse(latest.finished_at)) / 60000)) : null;
       const warnings = [];
       if (!gmail?.email) warnings.push("Gmail is not connected; inbound reply monitoring is unavailable.");
+      else if (!gmailSync?.last_sync_at) warnings.push("Gmail incremental reply sync has not completed yet.");
+      if (gmailSync?.last_error) warnings.push("Gmail sync needs attention: " + String(gmailSync.last_error).slice(0,160));
       if (!latest) warnings.push("No scheduled automation run has completed yet.");
       else if (latest.status === "failed") warnings.push("The latest automation run failed.");
       else if (lastRunAgeMinutes !== null && lastRunAgeMinutes > 180) warnings.push("The latest automation run is more than 3 hours old.");
@@ -2429,6 +2432,7 @@ export default {
         failedRuns24h: Number(failures?.total || 0),
         gmailConnected: Boolean(gmail?.email),
         gmailAccount: gmail?.email || null,
+        gmailSync: gmailSync ? { lastSyncAt: gmailSync.last_sync_at, mode: gmailSync.sync_mode, lastError: gmailSync.last_error } : null,
         projectTasks: { planned: Number(tasks?.planned || 0), blocked: Number(tasks?.blocked || 0), stale: Number(tasks?.stale || 0) },
         warnings
       }), origin, allowedOrigins);
