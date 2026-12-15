@@ -281,9 +281,12 @@ async function ensureAutomationTables(env) {
 }
 
 async function ensureReplyDraftColumns(env) {
-  for (const [name, type] of [["reply_draft_subject","TEXT"],["reply_draft_body","TEXT"],["reply_draft_message_id","TEXT"],["reply_draft_created_at","TEXT"]]) {
-    try { await env.DB.prepare("ALTER TABLE proposals ADD COLUMN " + name + " " + type).run(); } catch {}
+  for (const [name, type] of [["reply_draft_subject","TEXT"],["reply_draft_body","TEXT"],["reply_draft_message_id","TEXT"],["reply_draft_created_at","TEXT"],["gmail_thread_id","TEXT"]]) {
+    try { await env.DB.prepare("ALTER TABLE proposals ADD COLUMN " + name + " " + type).run(); } catch (error) {
+      if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error;
+    }
   }
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS gmail_sync_state (id TEXT PRIMARY KEY CHECK(id='owner'), history_id TEXT, last_sync_at TEXT, sync_mode TEXT, last_error TEXT)").run();
 }
 
 async function createClientReplyDraft(env, proposal, reply) {
@@ -738,26 +741,66 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
         const tokenData = await tokenResponse.json();
         if (!tokenResponse.ok || !tokenData.access_token) return withCors(json({ error: "Gmail permission needs refreshing. Reconnect Gmail and try again." }, 409), origin, allowedOrigins);
         const headers = { authorization: "Bearer " + tokenData.access_token };
-        const proposals = await env.DB.prepare("SELECT id, gmail_message_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
+        const profileResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", { headers });
+        if (!profileResponse.ok) return withCors(json({ error: "Could not read Gmail mailbox sync position.", httpStatus: profileResponse.status }, 502), origin, allowedOrigins);
+        const profile = await profileResponse.json();
+        const savedCursor = await env.DB.prepare("SELECT history_id FROM gmail_sync_state WHERE id='owner'").first();
+        let fullSync = !savedCursor?.history_id;
+        let nextHistoryId = String(profile.historyId || savedCursor?.history_id || "");
+        const changedThreadIds = new Set();
+        if (savedCursor?.history_id) {
+          let pageToken = "";
+          try {
+            do {
+              const params = new URLSearchParams({ startHistoryId: String(savedCursor.history_id), historyTypes: "messageAdded", maxResults: "500" });
+              if (pageToken) params.set("pageToken", pageToken);
+              const historyResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/history?" + params.toString(), { headers });
+              if (historyResponse.status === 404) {
+                fullSync = true;
+                changedThreadIds.clear();
+                nextHistoryId = String(profile.historyId || "");
+                break;
+              }
+              if (!historyResponse.ok) return withCors(json({ error: "Gmail incremental history sync failed; saved cursor was preserved.", httpStatus: historyResponse.status }, 502), origin, allowedOrigins);
+              const history = await historyResponse.json();
+              if (history.historyId) nextHistoryId = String(history.historyId);
+              for (const record of (history.history || [])) {
+                for (const added of (record.messagesAdded || [])) {
+                  if (added.message?.threadId) changedThreadIds.add(String(added.message.threadId));
+                }
+              }
+              pageToken = history.nextPageToken || "";
+            } while (pageToken);
+          } catch (historyError) {
+            return withCors(json({ error: "Gmail incremental history sync could not complete; saved cursor was preserved.", detail: String(historyError?.message || historyError).slice(0,180) }, 502), origin, allowedOrigins);
+          }
+        }
+        const proposalResult = await env.DB.prepare("SELECT id, gmail_message_id, gmail_thread_id, client_email, subject, status, delivery_status FROM proposals WHERE gmail_message_id IS NOT NULL AND status IN ('Sent','Failed') ORDER BY sent_at DESC LIMIT 100").all();
+        const proposals = (proposalResult.results || []).filter(proposal => fullSync || changedThreadIds.has(String(proposal.gmail_thread_id || "")));
         let checked = 0, repliesFound = 0, bouncesFound = 0;
         let messageFetchFailures = 0, threadFetchFailures = 0, missingThreadIds = 0, sentMessageNotFound = 0;
         const diagnostics = [];
         const results = [];
-        for (const proposal of proposals.results || []) {
+        for (const proposal of proposals) {
           checked++;
-          const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
-          if (!sentResponse.ok) {
-            messageFetchFailures++;
-            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_message_lookup", httpStatus: sentResponse.status });
-            continue;
+          let threadId = String(proposal.gmail_thread_id || "");
+          if (!threadId) {
+            const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(proposal.gmail_message_id) + "?format=metadata&metadataHeaders=Message-ID", { headers });
+            if (!sentResponse.ok) {
+              messageFetchFailures++;
+              if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_message_lookup", httpStatus: sentResponse.status });
+              continue;
+            }
+            const sentMessage = await sentResponse.json();
+            threadId = String(sentMessage.threadId || "");
+            if (!threadId) {
+              missingThreadIds++;
+              if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "missing_thread_id" });
+              continue;
+            }
+            await env.DB.prepare("UPDATE proposals SET gmail_thread_id=? WHERE id=? AND (gmail_thread_id IS NULL OR gmail_thread_id='')").bind(threadId, proposal.id).run();
           }
-          const sentMessage = await sentResponse.json();
-          if (!sentMessage.threadId) {
-            missingThreadIds++;
-            if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "missing_thread_id" });
-            continue;
-          }
-          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
+          const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
           if (!threadResponse.ok) {
             threadFetchFailures++;
             if (diagnostics.length < 10) diagnostics.push({ proposalId: proposal.id, stage: "gmail_thread_lookup", httpStatus: threadResponse.status });
@@ -830,8 +873,17 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
           if (isNewReply) repliesFound++;
           results.push({ proposalId: proposal.id, title: proposal.subject || "Proposal", from, subject: replySubject, snippet, receivedAt: replyDate, classification: replyClassification, replyDraftPrepared, newlyDetected: isNewReply });
         }
+        const syncIncomplete = messageFetchFailures > 0 || threadFetchFailures > 0 || missingThreadIds > 0 || sentMessageNotFound > 0;
+        if (!syncIncomplete && nextHistoryId) {
+          await env.DB.prepare("INSERT INTO gmail_sync_state (id,history_id,last_sync_at,sync_mode,last_error) VALUES ('owner',?,CURRENT_TIMESTAMP,?,NULL) ON CONFLICT(id) DO UPDATE SET history_id=excluded.history_id,last_sync_at=CURRENT_TIMESTAMP,sync_mode=excluded.sync_mode,last_error=NULL")
+            .bind(nextHistoryId, fullSync ? "full" : "incremental").run();
+        } else if (syncIncomplete) {
+          await env.DB.prepare("UPDATE gmail_sync_state SET last_error=?,last_sync_at=CURRENT_TIMESTAMP WHERE id='owner'")
+            .bind("Sync cursor not advanced because one or more Gmail message/thread fetches failed.").run();
+        }
         return withCors(json({
           checked, repliesFound, bouncesFound,
+          sync: { mode: fullSync ? "full" : "incremental", changedThreads: changedThreadIds.size, cursorAdvanced: !syncIncomplete && Boolean(nextHistoryId), historyId: nextHistoryId || null },
           diagnostics: { messageFetchFailures, threadFetchFailures, missingThreadIds, sentMessageNotFound, samples: diagnostics },
           replies: results.filter(item => item.type !== "bounce"),
           bounces: results.filter(item => item.type === "bounce")
