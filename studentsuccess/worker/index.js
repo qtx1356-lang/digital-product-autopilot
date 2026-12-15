@@ -297,7 +297,7 @@ async function handleApi(request, env, path, user) {
         const existing=await env.DB.prepare("SELECT id FROM risk_flags WHERE tenant_id=? AND learner_id=? AND flag_type=? AND status='open' LIMIT 1")
           .bind(user.tenant_id,learnerId,rule.type).first();
         if(!existing){
-          await env.DB.prepare("INSERT INTO risk_flags (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id) VALUES (?,?,?,?,?,?,?)")
+          await env.DB.prepare("INSERT OR IGNORE INTO risk_flags (id,tenant_id,learner_id,flag_type,severity,reason,source_event_id) VALUES (?,?,?,?,?,?,?)")
             .bind(randomId(),user.tenant_id,learnerId,rule.type,rule.severity,rule.reason+source,eventId).run();
           flagsCreated++;
         }
