@@ -96,3 +96,26 @@ Primary India sources:
 - Add audit trails for risk resolution/dismissal and staff assignments.
 - Add per-tenant quotas, usage metering, backups and operational alerts.
 - Obtain privacy/security/legal review before real learner data or child data is processed.
+
+
+## Additional research and design update — 15 December 2026
+
+### Temporal evidence, not a black-box dropout score
+A 2026 Scientific Reports study using OULAD data found that trend features and changing engagement patterns added useful predictive information, while performance differed between retrospective and prospective evaluation. This supports measuring within-learner changes (for example, attendance decline versus their own recent baseline) rather than relying only on fixed global thresholds. Its model metrics are dataset-specific and must not be presented as expected StudentSuccess AI accuracy. Source: https://www.nature.com/articles/s41598-026-68508-4
+
+A 2026 systematic review of remedial actions in learning analytics found that many systems are decision-support tools and that evidence for retention improvement is limited; human-mediated interventions were among the more consistently promising approaches. Product implication: keep the staff member in the loop, record the action and measure operational outcomes; do not promise churn reduction based on risk flags alone. Source: https://www.sciencedirect.com/science/article/pii/S1877050926035088
+
+### Privacy-by-design for India
+The DPDP Act and Rules were notified in November 2025, with staged commencement dates in the Gazette. The product should therefore design for clear purpose notices, data minimisation, consent history/withdrawal, access/export, erasure workflows and security controls from the start, while checking which provisions are in force at the time and obtaining legal review. The first commercial pilot should exclude children’s data. Official sources:
+- Gazette of India, DPDP Rules 2025: https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf
+- PIB student-data safeguards: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2202901&lang=2&reg=48
+- PIB DPDP Rules summary: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2190014&lang=2&reg=3
+
+### Engineering consequence
+Cloudflare D1 `batch()` executes statements in order within one SQLite transaction and rolls back the batch if a statement fails. The webhook receiver now uses a single batch for receipt claim, event insert, audit and the event's activity/risk side effects. This avoids a durable receipt being left behind when a later side effect fails. The branch includes SQLite transaction tests for replay, duplicate risk suppression, rollback and tenant-local lookup. Cloudflare documentation: https://developers.cloudflare.com/d1/worker-api/d1-database/
+
+### Product scope decisions
+- Keep risk logic deterministic and explainable for the first release; add ML only after enough representative, consented outcome data exists.
+- Every risk item should eventually show the event(s), source, timestamp, baseline/trend, rule version and suggested human action.
+- Do not automate outbound messages by default. Consent and channel opt-out state must be checked at send time.
+- Prefer operational metrics (time-to-assignment, time-to-follow-up, completion, reactivation) over unvalidated claims about causal retention improvement.
