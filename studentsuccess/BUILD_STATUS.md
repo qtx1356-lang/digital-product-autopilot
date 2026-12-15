@@ -12,13 +12,22 @@ Updated: 15 December 2026
 - Database primary location: APAC; read replication mode: auto.
 - Applied initial schema and recorded migration 0001_init.sql in d1_migrations.
 
-## Not deployed
-- StudentSuccess AI Worker has not been deployed.
-- No production hostname or custom domain is active.
-- Static assets are not published.
-- Authentication and CRUD endpoints have not passed an end-to-end browser test.
-- Email verification, abuse/rate controls and Turnstile are not yet implemented.
-- WhatsApp, SMS, LMS, email-send and payment integrations are not connected.
+## Preview deployment
+- Worker: studentsuccess-ai
+- Preview URL: https://studentsuccess-ai.sanjivsinha06.workers.dev
+- Deployed version: a91fec24-0cea-40e9-a5ee-623e88e1b357
+- Static assets are attached to the Worker.
+- D1 binding points to studentsuccess-ai-db.
+- Cloudflare reports logs and traces enabled.
+- Workers.dev subdomain is enabled.
+
+## Not production-ready
+- The external runtime/browser smoke test has not been completed in this environment; deployment and bindings are confirmed by Cloudflare, but live page/API behavior still needs an end-to-end test.
+- Email verification and Turnstile are not implemented.
+- D1-backed signup/login rate limits are present, but they are not a substitute for email verification and bot protection.
+- Role enforcement is basic; full permission matrix, password reset, MFA/SSO and tenant-switching are not implemented.
+- WhatsApp, SMS, native LMS, transactional email-send and payment integrations are not connected.
+- Do not enter real student data. Use synthetic test records only until security and privacy launch gates pass.
 
 ## Deployment constraint discovered
 Cloudflare rejected creating a second Git-integrated Pages project in the Sanjiv Cloudflare account because this GitHub repository is already attached to a Pages project in a different Cloudflare account (error 8000093). Do not disconnect or modify the existing BusinessFix AI Pages project to work around this. Use a separate Worker with static assets direct upload or an independently owned repository/project.
