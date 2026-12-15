@@ -779,8 +779,20 @@ async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       }
 }
 
+async function ensureBusinessReplyIdempotency(env) {
+  try {
+    await env.DB.prepare("ALTER TABLE business_outreach_drafts ADD COLUMN source_reply_message_id TEXT").run();
+  } catch (error) {
+    if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error;
+  }
+  await env.DB.prepare("DELETE FROM business_channel_events WHERE channel='email' AND event_type='reply_received' AND provider_message_id IS NOT NULL AND rowid NOT IN (SELECT MIN(rowid) FROM business_channel_events WHERE channel='email' AND event_type='reply_received' AND provider_message_id IS NOT NULL GROUP BY provider_message_id)").run();
+  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_business_reply_message_once ON business_channel_events(provider_message_id) WHERE channel='email' AND event_type='reply_received' AND provider_message_id IS NOT NULL").run();
+  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_business_reply_draft_message_once ON business_outreach_drafts(source_reply_message_id) WHERE source_reply_message_id IS NOT NULL").run();
+}
+
 async function processBusinessLeadReplies(env, limit = 20) {
   if (!env.DB) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Database unavailable." };
+  await ensureBusinessReplyIdempotency(env);
   const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
   if (!connection) return { checked: 0, repliesFound: 0, draftsCreated: 0, skipped: "Gmail is not connected." };
   if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Gmail API credentials are not configured." };
