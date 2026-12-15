@@ -1,6 +1,6 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHash, createHmac, timingSafeEqual } = require("node:crypto");
 
 function signingKey(token) { return createHash("sha256").update(token, "utf8").digest(); }
 function signature(token, timestamp, eventId, rawBody) {
