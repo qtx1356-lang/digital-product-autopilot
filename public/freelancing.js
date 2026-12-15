@@ -121,6 +121,15 @@ async function refreshAutopilotStatus(){
   if(field && document.activeElement!==field)field.value=(status.skills||[]).join(", ");
   const button=$("toggle-autopilot");
   if(button){button.dataset.enabled=String(autopilotEnabled);button.textContent=autopilotEnabled?"Pause automation":"Resume automation";}
+  const healthTarget=$("automation-health-status");
+  if(healthTarget){
+   try{
+    const health=await api("/api/automation/health");
+    const tasks=health.projectTasks||{};
+    const warnings=Array.isArray(health.warnings)?health.warnings:[];
+    healthTarget.textContent=(health.status==="healthy"?"System checks healthy":"Attention needed")+" · Gmail "+(health.gmailConnected?"connected":"not connected")+" · Failed runs (24h): "+(health.failedRuns24h||0)+" · Project tasks: "+(tasks.planned||0)+" planned, "+(tasks.blocked||0)+" blocked, "+(tasks.stale||0)+" stale"+(warnings.length?" · "+warnings.join(" "):"");
+   }catch(error){healthTarget.textContent="Health check unavailable: "+error.message;}
+  }
   const target=$("autopilot-run-status");
   if(target){
    const run=status.latestRun;
