@@ -18,13 +18,17 @@ Updated: 15 December 2026
 - Deployed version: a91fec24-0cea-40e9-a5ee-623e88e1b357
 - Static assets are attached to the Worker.
 - D1 binding points to studentsuccess-ai-db.
+- Deployed version: 91ce3588-a94b-4d02-896d-42a1a0be8abf (100% traffic).
 - Cloudflare reports logs and traces enabled.
+- Added learner event import API, deduplication, event timeline storage and explainable risk flags.
+- Dashboard now includes an open-risk queue and manual event logger.
 - Workers.dev subdomain is enabled.
 
 ## Not production-ready
 - The external runtime/browser smoke test has not been completed in this environment; deployment and bindings are confirmed by Cloudflare, but live page/API behavior still needs an end-to-end test.
 - Email verification and Turnstile are not implemented.
 - D1-backed signup/login rate limits are present, but they are not a substitute for email verification and bot protection.
+- Risk events currently enter through authenticated manual import; native LMS webhooks/connectors and signed external event ingestion are not implemented.
 - Role enforcement is basic; full permission matrix, password reset, MFA/SSO and tenant-switching are not implemented.
 - WhatsApp, SMS, native LMS, transactional email-send and payment integrations are not connected.
 - Do not enter real student data. Use synthetic test records only until security and privacy launch gates pass.
