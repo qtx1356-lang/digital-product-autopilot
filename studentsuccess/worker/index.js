@@ -9,6 +9,18 @@ function randomId() { return crypto.randomUUID(); }
 function bytesToHex(bytes) { return Array.from(new Uint8Array(bytes)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join(""); }
 function hexToBytes(hex) { return new Uint8Array((hex.match(/.{1,2}/g) || []).map(function (x) { return parseInt(x, 16); })); }
 async function digest(value) { return bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))); }
+function constantTimeHexEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
+}
+function validIsoDate(value) {
+  const text = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const parsed = new Date(text + "T00:00:00.000Z");
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0,10) === text ? text : null;
+}
 async function derivePassword(password, saltHex) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: hexToBytes(saltHex), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" }, key, 256);
@@ -184,7 +196,7 @@ async function handleApi(request, env, path, user) {
         const duplicate=await env.DB.prepare("SELECT id FROM learners WHERE tenant_id=? AND phone=? LIMIT 1").bind(user.tenant_id,phone).first();
         if(duplicate){skipped++;continue;}
       }
-      const validDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(String(value||""))?String(value):null;
+      const validDate=value=>validIsoDate(value);
       statements.push(env.DB.prepare("INSERT INTO learners (id,tenant_id,full_name,email,phone,status,enrolled_on,next_renewal_on,last_activity_at,consent_email,consent_whatsapp,notes) VALUES (?,?,?,?,?,?,?,?,?,0,0,?)")
         .bind(randomId(),user.tenant_id,fullName,email,phone,"active",validDate(item.enrolledOn),validDate(item.nextRenewalOn),validDate(item.lastActivityAt),safeText(item.notes,1000)));
       imported++;
@@ -276,7 +288,7 @@ async function handleApi(request, env, path, user) {
       const eventType=safeText(event.eventType,40);
       const allowed=["activity","attendance_missed","onboarding_incomplete","renewal_due","payment_overdue"];
       const occurred=event.occurredAt?new Date(event.occurredAt):new Date();
-      if(!learnerId||!sourceEventId||allowed.indexOf(eventType)<0||Number.isNaN(occurred.getTime())){skipped++;continue;}
+      if(!learnerId||!sourceEventId||allowed.indexOf(eventType)<0||Number.isNaN(occurred.getTime())||occurred.getTime()>Date.now()+300000||occurred.getTime()<Date.now()-365*86400000){skipped++;continue;}
       const learner=await env.DB.prepare("SELECT id FROM learners WHERE id=? AND tenant_id=?").bind(learnerId,user.tenant_id).first();
       if(!learner){skipped++;continue;}
       const occurredAt=occurred.toISOString();
@@ -360,12 +372,14 @@ async function receiveSignedWebhook(request, env, integrationId) {
   if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "Invalid integration credentials." }, 401);
   const tokenHash = await digest(token);
   const integration = await env.DB.prepare("SELECT id,tenant_id,name,token_hash FROM integrations WHERE id=? AND enabled=1").bind(integrationId).first();
-  if (!integration || integration.token_hash !== tokenHash) return json({ error: "Invalid integration credentials." }, 401);
+  if (!integration || !constantTimeHexEqual(integration.token_hash,tokenHash)) return json({ error: "Invalid integration credentials." }, 401);
   const timestamp = request.headers.get("x-ss-timestamp") || "";
   const eventId = request.headers.get("x-ss-event-id") || "";
   const signature = (request.headers.get("x-ss-signature") || "").toLowerCase();
   if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
   if (!/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(signature)) return json({ error: "Event ID or signature is invalid." }, 400);
+  const declaredLength = Number(request.headers.get("content-length") || 0);
+  if (declaredLength > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
   const raw = await request.text();
   if (new TextEncoder().encode(raw).byteLength > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
   const key = await crypto.subtle.importKey("raw", hexToBytes(tokenHash), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
