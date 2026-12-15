@@ -286,7 +286,7 @@ async function createIntegration(request, env, user) {
   return json({ ok: true, integration: { id, name, enabled: true }, signingToken: token, signatureInstructions: "Keep this token private. For each event, compute SHA-256(token) as lowercase hex, then HMAC-SHA256 over timestamp + '.' + eventId + '.' + exactRawRequestBody using those 32 digest bytes as the HMAC key. Send the hex signature in x-ss-signature, Unix seconds in x-ss-timestamp, and a unique ID in x-ss-event-id. The token is shown only once." }, 201);
 }
 async function receiveSignedWebhook(request, env, integrationId) {
-  const token = (request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "").trim();
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "Invalid integration credentials." }, 401);
   const tokenHash = await digest(token);
   const integration = await env.DB.prepare("SELECT id,tenant_id,name,token_hash FROM integrations WHERE id=? AND enabled=1").bind(integrationId).first();
@@ -294,7 +294,7 @@ async function receiveSignedWebhook(request, env, integrationId) {
   const timestamp = request.headers.get("x-ss-timestamp") || "";
   const eventId = request.headers.get("x-ss-event-id") || "";
   const signature = (request.headers.get("x-ss-signature") || "").toLowerCase();
-  if (!/^\\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
+  if (!/^\d{10}$/.test(timestamp) || Math.abs(Math.floor(Date.now()/1000)-Number(timestamp)) > 300) return json({ error: "Timestamp missing, invalid, or outside the five-minute replay window." }, 401);
   if (!/^[a-zA-Z0-9._:-]{8,160}$/.test(eventId) || !/^[a-f0-9]{64}$/.test(signature)) return json({ error: "Event ID or signature is invalid." }, 400);
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 16384) return json({ error: "Webhook payload exceeds 16 KB." }, 413);
@@ -351,7 +351,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const webhookMatch = path.match(/^\\/api\\/webhooks\\/([a-f0-9-]+)\\/events$/);\n    if (webhookMatch && request.method === "POST") {\n      try { return await receiveSignedWebhook(request, env, webhookMatch[1]); } catch (error) { console.error(JSON.stringify({event:"webhook_error",integrationId:webhookMatch[1],message:String(error && error.message || error)})); return json({error:"Webhook could not be processed."},500); }\n    }\n    if (path.startsWith("/api/")) {
+    const webhookMatch = path.match(/^\/api\/webhooks\/([a-f0-9-]+)\/events$/);
+    if (webhookMatch && request.method === "POST") {\n      try { return await receiveSignedWebhook(request, env, webhookMatch[1]); } catch (error) { console.error(JSON.stringify({event:"webhook_error",integrationId:webhookMatch[1],message:String(error && error.message || error)})); return json({error:"Webhook could not be processed."},500); }\n    }\n    if (path.startsWith("/api/")) {
       if (!originAllowed(request,env)) return json({error:"Origin not allowed."},403);
       if (request.method === "OPTIONS") return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type","access-control-allow-origin":request.headers.get("origin")||"","access-control-allow-credentials":"true","vary":"Origin"}});
       if (request.method !== "GET" && request.method !== "POST") return json({error:"Method not allowed."},405);
