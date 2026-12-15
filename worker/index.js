@@ -332,14 +332,12 @@ async function prepareApprovedProjectPlans(env) {
   let projectsChecked = 0, tasksCreated = 0;
   for (const project of projects.results || []) {
     projectsChecked++;
-    const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id=?").bind(project.id).first();
     await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id,project_id,status) VALUES (?,?,'planning')").bind(crypto.randomUUID(),project.id).run();
-    if (Number(existing?.total || 0) === 0) {
-      for (const task of buildProjectTaskPlan(project)) {
-        await env.DB.prepare("INSERT INTO project_tasks (id,project_id,title,description,task_type,acceptance_criteria,priority,sort_order) VALUES (?,?,?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),project.id,task.title,task.description,task.task_type,task.acceptance_criteria,task.priority,task.sort_order).run();
-        tasksCreated++;
-      }
+    // Idempotently fill any missing plan tasks after partial failures or interrupted runs.
+    for (const task of buildProjectTaskPlan(project)) {
+      const inserted = await env.DB.prepare("INSERT OR IGNORE INTO project_tasks (id,project_id,title,description,task_type,acceptance_criteria,priority,sort_order) VALUES (?,?,?,?,?,?,?,?)")
+        .bind(crypto.randomUUID(),project.id,task.title,task.description,task.task_type,task.acceptance_criteria,task.priority,task.sort_order).run();
+      tasksCreated += Number(inserted.meta?.changes || 0);
     }
   }
   return { projectsChecked, tasksCreated };
@@ -441,6 +439,7 @@ async function ensureProjectExecutionTables(env) {
   for (const sql of ["ALTER TABLE project_tasks ADD COLUMN workflow_key TEXT","ALTER TABLE project_tasks ADD COLUMN claimed_at TEXT"]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_queue ON project_tasks(status, priority, sort_order)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_tasks_project ON project_tasks(project_id, sort_order)").run();
+  await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_tasks_project_title ON project_tasks(project_id,title)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS project_artifacts (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, task_id TEXT NOT NULL, title TEXT NOT NULL, artifact_type TEXT NOT NULL DEFAULT 'document', content TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Draft', qa_score INTEGER, qa_status TEXT, qa_report_json TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   for (const sql of ["ALTER TABLE project_artifacts ADD COLUMN qa_score INTEGER","ALTER TABLE project_artifacts ADD COLUMN qa_status TEXT","ALTER TABLE project_artifacts ADD COLUMN qa_report_json TEXT"]) { try { await env.DB.prepare(sql).run(); } catch (error) { if (!/duplicate column|already exists/i.test(String(error?.message || error))) throw error; } }
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_project_artifacts_project ON project_artifacts(project_id, created_at DESC)").run();
@@ -2449,23 +2448,10 @@ export default {
     }
 
     if (url.pathname === "/api/execution/prepare" && request.method === "POST") {
-      await ensureProjectExecutionTables(env);
-      const projects = await env.DB.prepare("SELECT id, name, scope, status FROM projects WHERE status IN ('Client approved','In progress','Review') ORDER BY due_date ASC").all();
-      let prepared = 0;
-      for (const project of (projects.results || [])) {
-        const existing = await env.DB.prepare("SELECT COUNT(*) AS total FROM project_tasks WHERE project_id = ?").bind(project.id).first();
-        await env.DB.prepare("INSERT OR IGNORE INTO project_workspaces (id, project_id, status) VALUES (?, ?, 'planning')").bind(crypto.randomUUID(), project.id).run();
-        if (Number(existing?.total || 0) === 0) {
-          for (const task of buildProjectTaskPlan(project)) {
-            await env.DB.prepare("INSERT INTO project_tasks (id, project_id, title, description, task_type, acceptance_criteria, priority, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-              .bind(crypto.randomUUID(), project.id, task.title, task.description, task.task_type, task.acceptance_criteria, task.priority, task.sort_order).run();
-            prepared++;
-          }
-        }
-      }
-      if (prepared) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('execution_queue_prepared', 'workspace', 'owner', ?, ?)")
-        .bind("Execution plans prepared for approved projects", JSON.stringify({ tasksCreated: prepared, projectsChecked: (projects.results || []).length })).run();
-      return withCors(json({ projectsChecked: (projects.results || []).length, tasksCreated: prepared }), origin, allowedOrigins);
+      const prepared = await prepareApprovedProjectPlans(env);
+      if (prepared.tasksCreated) await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, entity_id, summary, details) VALUES ('execution_queue_prepared', 'workspace', 'owner', ?, ?)")
+        .bind("Execution plans prepared for approved projects", JSON.stringify(prepared)).run();
+      return withCors(json(prepared), origin, allowedOrigins);
     }
 
     if (url.pathname === "/api/execution/queue" && request.method === "GET") {
