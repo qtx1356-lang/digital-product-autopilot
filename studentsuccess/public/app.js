@@ -22,7 +22,7 @@ function renderList(target,items,kind){
  if(!items.length){node.innerHTML='<div class="empty-list">No records yet. Use the button above to add your first record.</div>';return;}
  node.innerHTML=items.map(function(item){
   const name=kind==="task"?item.title:item.full_name;
-  const detail=kind==="lead"?(item.course_interest||"Course interest not set")+" · "+item.stage:kind==="learner"?(item.cohort_name||"No cohort assigned")+" · "+item.status:(item.reason||"Follow-up action");
+  const detail=kind==="lead"?(item.course_interest||"Course interest not set")+" · "+item.stage:kind==="learner"?(item.cohort_name||"No cohort assigned")+" · "+item.status:(item.reason||"Follow-up action")+(item.assignee_name?" · Assigned to "+item.assignee_name:"")+(item.outcome_code?" · Outcome: "+item.outcome_code.replaceAll("_"," "):"");
   let action=kind==="task"&&item.status==="open"?'<button class="row-action" data-complete="'+item.id+'">Mark done</button>':"";
   if(kind==="learner"){
    if(currentRole==="owner"||currentRole==="admin")action+='<button class="row-action" data-export-learner="'+item.id+'">Export</button>';
@@ -79,7 +79,7 @@ async function loadWorkspace(){
     return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.learner_name)+' · '+escapeHtml(x.flag_type.replaceAll("_"," "))+'</b><small>'+escapeHtml(x.reason)+'</small><small>'+escapeHtml(evidence)+'</small><small>Suggested next step: '+escapeHtml(action)+'</small></div><span class="row-badge">'+escapeHtml(x.severity)+'</span><button class="row-action" data-resolve-risk="'+x.id+'">Resolve</button></div>';
    }).join(""):'<div class="empty-state">No open risk signals. Log a learner event to test the workflow.</div>';
   const open=tasks.filter(function(x){return x.status==="open";}).slice(0,6);
-  $("overview-tasks").innerHTML=open.length?open.map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.title)+'</b><small>'+escapeHtml(x.learner_name||x.lead_name||"Linked record")+' · '+escapeHtml(x.reason)+'</small></div><button class="row-action" data-complete="'+x.id+'">Mark done</button></div>';}).join(""):'<div class="empty-state">No open tasks. Your workspace is clear.</div>';
+  $("overview-tasks").innerHTML=open.length?open.map(function(x){return '<div class="data-row"><div class="row-main"><b>'+escapeHtml(x.title)+'</b><small>'+escapeHtml(x.learner_name||x.lead_name||"Linked record")+' · '+escapeHtml(x.reason)+(x.assignee_name?' · Assigned to '+escapeHtml(x.assignee_name):'')+'</small></div><button class="row-action" data-complete="'+x.id+'">Mark done</button></div>';}).join(""):'<div class="empty-state">No open tasks. Your workspace is clear.</div>';
   renderList("lead-list",leads,"lead");renderList("learner-list",learners,"learner");renderList("task-list",tasks,"task");
  }catch(error){if(error.message==="Authentication required."){showMarketing();openAuth("login");}else notice(error.message);}
 }
@@ -104,7 +104,13 @@ async function resolveRisk(id){
  try{await api("/api/risks/"+id+"/resolve",{method:"POST",body:"{}"});toast("Risk flag resolved.");await loadWorkspace();}catch(error){notice(error.message);}
 }
 async function completeTask(id){
- try{await api("/api/tasks/"+id+"/complete",{method:"POST",body:"{}"});toast("Task completed.");await loadWorkspace();}
+ const outcomeCode=prompt("Record the intervention outcome: reengaged, no_response, needs_support, payment_resolved, renewed, or other","reengaged");
+ if(!outcomeCode)return;
+ const allowed=["reengaged","no_response","needs_support","payment_resolved","renewed","other"];
+ const normalized=outcomeCode.trim().toLowerCase();
+ if(allowed.indexOf(normalized)<0){notice("Enter one of the listed outcome codes.");return;}
+ const outcomeNotes=prompt("Optional notes (avoid sensitive personal details):","")||"";
+ try{await api("/api/tasks/"+id+"/complete",{method:"POST",body:JSON.stringify({outcomeCode:normalized,outcomeNotes:outcomeNotes})});toast("Intervention outcome recorded.");await loadWorkspace();}
  catch(error){notice(error.message);}
 }
 async function exportLearner(id){
