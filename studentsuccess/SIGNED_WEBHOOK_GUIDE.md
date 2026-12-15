@@ -1,6 +1,6 @@
 # Signed webhook integration guide
 
-Status: implemented in the isolated StudentSuccess AI branch; database migration applied. Worker deployment and end-to-end verification are still pending.
+Status: implemented in the isolated development branch. The migration is committed but application to the preview database is not yet confirmed; Worker deployment and end-to-end verification are pending.
 
 ## Create an integration
 
@@ -48,7 +48,7 @@ Required headers:
 3. Compute HMAC-SHA256 with that key and send its lowercase hexadecimal digest in `x-ss-signature`.
 4. Do not reformat JSON after signing. The signature covers the exact raw request body.
 
-Requests outside a five-minute clock window are rejected. Repeated event IDs for the same integration are acknowledged as duplicates and are not reprocessed. Payloads are limited to 16 KB. Each event is scoped to the integration's tenant; cross-tenant learner IDs/emails do not resolve.
+Requests outside a five-minute clock window are rejected. Event timestamps must be within the last 365 days and no more than five minutes in the future. Repeated event IDs for the same integration are acknowledged as duplicates and are not reprocessed. Payloads are limited to 16 KB measured as UTF-8 bytes. The receipt, event, audit and related learner/risk changes are processed in a single D1 batch transaction, so a failed statement rolls the whole batch back. Each event is scoped to the integration's tenant; cross-tenant learner IDs/emails do not resolve.
 
 ## Example signing code (Node.js)
 
@@ -92,6 +92,6 @@ The operation is tenant-scoped and audited. The integrations panel provides a Re
 ## Security notes and remaining work
 
 - Never put the signing token in browser code, source control, analytics, or logs.
-- Rotate by creating a replacement integration, switching the source system, then disable the old integration (disable endpoint/UI is not yet implemented).
-- This first increment does not yet include per-integration quotas, automatic credential rotation/revocation UI, dead-letter retries, or connector-specific adapters.
+- Integration creation and revocation are restricted to workspace owners/admins. The dashboard exposes a Revoke control; revocation is tenant-scoped and audited.
+- This increment does not yet include per-integration quotas, automatic credential rotation, dead-letter retries, or connector-specific adapters.
 - Do not connect real learner data until the Worker deployment, browser/API tests, tenant-isolation tests, data deletion/export, and privacy review are complete.
