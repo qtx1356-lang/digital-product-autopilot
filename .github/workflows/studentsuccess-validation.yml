@@ -1,0 +1,42 @@
+name: StudentSuccess AI validation
+
+on:
+  pull_request:
+    paths:
+      - "studentsuccess/**"
+      - ".github/workflows/studentsuccess-validation.yml"
+  push:
+    branches:
+      - studentsuccess-ai-foundation
+    paths:
+      - "studentsuccess/**"
+      - ".github/workflows/studentsuccess-validation.yml"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker and browser JavaScript syntax
+        run: |
+          node --check studentsuccess/worker/index.js
+          node --check studentsuccess/public/app.js
+          node --test studentsuccess/worker/tests/*.test.js
+          python -m unittest discover -s studentsuccess/worker/tests -p "test_*.py"
+      - name: Validate all D1 migrations against SQLite
+        run: |
+          python - <<'PY'
+          import glob, sqlite3
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys = ON")
+          for path in sorted(glob.glob("studentsuccess/worker/migrations/*.sql")):
+              with open(path, encoding="utf-8") as f:
+                  db.executescript(f.read())
+              print("OK", path)
+          tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+          assert {"integrations", "webhook_receipts", "learner_events", "learners", "tenants"} <= tables
+          print("Schema validation passed")
+          PY

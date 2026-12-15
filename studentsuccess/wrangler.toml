@@ -1,0 +1,30 @@
+name = "studentsuccess-ai"
+main = "worker/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "preview"
+APP_ORIGIN = "https://studentsuccess-ai.sanjivsinha06.workers.dev"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "studentsuccess-ai-db"
+database_id = "f45a135a-4c09-4526-a09c-be9fe792788c"
+migrations_dir = "worker/migrations"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.1
