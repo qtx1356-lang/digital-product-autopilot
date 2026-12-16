@@ -246,3 +246,10 @@ test("source list is bounded and duplicate citations cannot be orphaned", async 
   assert.match(src, /source URLs must be unique/);
   assert.match(src, /Source URLs must be unique/);
 });
+
+test("dashboard does not expose manual subscriber verification", async () => {
+  const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(page, /Verify consent|data-subscriber|api\("\/api\/subscribers\/verify"/);
+  assert.match(page, /Awaiting confirmation/);
+  assert.match(page, /Subscriptions activate only after the contact completes/);
+});
