@@ -293,3 +293,12 @@ test("dashboard encodes query text and only links to HTTPS page URLs", async () 
   assert.match(page, /decodeURIComponent\(b\.dataset\.topic\)/);
   assert.match(page, /safeHttpsUrl\(p\.page_url\)/);
 });
+
+test("Adsterra configuration preserves original slot numbers when earlier slots are empty", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /const codes=\[env\.ADSTERRA_AD_CODE_1,env\.ADSTERRA_AD_CODE_2,env\.ADSTERRA_AD_CODE_3\]/);
+  assert.match(src, /codes\.filter\(Boolean\)\.length<2/);
+  assert.match(src, /codes\.forEach\(\(code,i\)=>\{const marker='<!--AD_SLOT_'/);
+  assert.match(src, /if\(code&&out\.includes\(marker\)\)/);
+  assert.match(src, /Ad placements must be spaced apart/);
+});
