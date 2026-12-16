@@ -239,3 +239,10 @@ test("generated articles must cite sources inline and render a linked references
   assert.match(src, /a\.html=addSourceReferences\(a\.html,a\.sources\)/);
   assert.match(src, /Cite relevant factual claims with \[\[1\]\], \[\[2\]\]/);
 });
+
+test("source list is bounded and duplicate citations cannot be orphaned", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /no more than five sources are allowed/);
+  assert.match(src, /source URLs must be unique/);
+  assert.match(src, /Source URLs must be unique/);
+});
