@@ -1,6 +1,7 @@
 name = "blog-autopilot"
 main = "src/index.js"
 compatibility_date = "2026-12-16"
+compatibility_flags = ["fetch_redirect_error"]
 
 [triggers]
 crons = ["30 6 * * *", "0 7 * * *", "15 7 * * *", "30 7 * * *", "*/10 * * * *"]
@@ -13,6 +14,7 @@ migrations_dir = "migrations"
 
 [vars]
 SITE_BRAND = "Practical Digital Solutions"
+SOURCE_DOMAIN_ALLOWLIST = "developers.google.com,developers.cloudflare.com,developer.mozilla.org,support.microsoft.com,docs.github.com,wordpress.org,developer.wordpress.org,docs.python.org,w3.org,adsterra.com,searchengineland.com,moz.com,ahrefs.com,semrush.com,hubspot.com"
 AUTO_PUBLISH = "false"
 
 [assets]
