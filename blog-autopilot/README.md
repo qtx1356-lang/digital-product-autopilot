@@ -80,5 +80,10 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 - Subscriber verification is performed only through the one-time email token or signed WhatsApp confirmation message; no admin bypass endpoint or manual dashboard verification action remains.
 - Generated articles must contain at least two distinct inline source markers; the Worker converts them to linked citations and appends a numbered source list.
 
+## Research strategy
+- Use Search Console query/page data as the first-party feedback loop once the site has traffic; its API can omit lower-ranked rows, so recommendations are signals rather than a complete query inventory.
+- Google Trends API access is currently limited to an alpha program; do not make the workflow depend on an API key or access that may not be granted. Add an optional integration only after access is approved.
+- Do not chase trends outside the site's focus or auto-publish a query suggestion. Review audience fit, affiliate relevance, originality and source quality first.
+
 ## Known gaps before production
 This is a foundation, not a launch-ready autonomous business. Remaining gaps: a genuine topic/keyword research adapter; stronger claim-to-source verification and editorial review; Turnstile CAPTCHA (current IP-hash rate limiting is only a basic abuse control); subscriber data export/deletion; live Blogger draft/rendering tests; Adsterra ad rendering and policy checks; browser end-to-end tests; social publishing integrations; GA4 revenue and affiliate conversion/postback attribution; delivery reconciliation, error alerting and privacy/legal review. The public signup page, email double opt-in, WhatsApp confirmation/STOP handling, campaign queue and dashboard foundation are implemented. Search ranking and traffic are never guaranteed. AI-generated content must add original value and be checked against authoritative sources; do not mass-publish thin or unverified pages.
