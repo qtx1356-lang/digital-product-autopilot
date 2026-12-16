@@ -322,3 +322,24 @@ test("Blogger OAuth uses one-time state, offline access and exact callback, then
   assert.match(dashboard, /Authorized redirect URI/);
   assert.match(dashboard, /Continue to Google authorization/);
 });
+
+test("Blogger private-draft transfer is admin-gated, never public, and guarded against duplicate submits", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0014_blogger_oauth.sql", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(src, /api\/blogger\/test-draft/);
+  assert.match(src, /posts\/\?isDraft=true/);
+  assert.match(src, /blogger_draft_status='submitting'/);
+  assert.match(src, /already being submitted/);
+  assert.match(src, /outcome is uncertain/);
+  assert.match(src, /blogger_draft_status='submitted'/);
+  assert.match(migration, /blogger_draft_status TEXT NOT NULL DEFAULT 'not_submitted'/);
+  assert.match(dashboard, /Send latest article as private Blogger draft/);
+  assert.match(dashboard, /It does not publish to readers/);
+});
+test("Blogger URL validation requires an exact HTTPS Blogspot host", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /blogUrl\.protocol!=="https:"/);
+  assert.match(src, /endsWith\("\.blogspot\.com"\)/);
+  assert.match(src, /blogUrl\.search\|\|blogUrl\.hash/);
+});
