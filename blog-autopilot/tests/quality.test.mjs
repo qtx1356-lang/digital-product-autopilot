@@ -153,7 +153,7 @@ test("email and WhatsApp subscriptions require an automated one-time confirmatio
   assert.match(src, /wa\.me\//);
   assert.match(src, /req\.method==='POST'.*verifySubscriberToken/s);
   assert.match(src, /WHATSAPP_BUSINESS_NUMBER/);
-  assert.match(page, /Explicit channel-specific consent/);
+  assert.match(page, /id=\"consent\"/);
   assert.match(page, /api\/subscribers/);
 });
 test("email verification GET does not activate a subscription before a button POST", async () => {
