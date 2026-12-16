@@ -6,7 +6,7 @@ test("affiliate placement is exactly one and Adsterra slots are capped at three"
   const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(src, /Exactly one affiliate marker required/);
   assert.match(src, /ADSTERRA_AD_CODE_1,env\.ADSTERRA_AD_CODE_2,env\.ADSTERRA_AD_CODE_3/);
-  assert.match(src, /\.slice\(0,3\)/);
+  assert.match(src, /const codes=\[env\.ADSTERRA_AD_CODE_1,env\.ADSTERRA_AD_CODE_2,env\.ADSTERRA_AD_CODE_3\]/);
   assert.match(src, /sponsored nofollow noopener/);
 });
 test("Blogger publication is gated behind explicit AUTO_PUBLISH", async () => {
@@ -140,8 +140,9 @@ test("Adsterra reporting has its own scheduled UTC trigger", async () => {
 test("auto-published Adsterra slots must be distributed through the article", async () => {
   const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(src, /First ad slot must follow the opening answer/);
-  assert.match(src, /Second ad slot must be spaced into the middle/);
-  assert.match(src, /Third ad slot must be spaced near the final section/);
+  assert.match(src, /Second ad slot must be placed in the middle/);
+  assert.match(src, /Third ad slot must be near the final section/);
+  assert.match(src, /Ad placements must be spaced apart/);
 });
 
 test("email and WhatsApp subscriptions require an automated one-time confirmation", async () => {
