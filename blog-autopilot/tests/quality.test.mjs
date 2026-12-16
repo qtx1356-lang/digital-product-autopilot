@@ -54,3 +54,25 @@ test("affiliate matching uses whole-word topic categories with a general fallbac
   assert.match(src, /split\(\/\[\^a-z0-9\]\+\/\)/);
   assert.match(src, /x\.topic==='general'/);
 });
+
+test("Search Console sync refreshes OAuth and queries a delayed seven-day window", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /GSC_CLIENT_ID/);
+  assert.match(src, /GSC_REFRESH_TOKEN/);
+  assert.match(src, /end\.setUTCDate\(end\.getUTCDate\(\)-3\)/);
+  assert.match(src, /dimensions:\["query","page"\]/);
+  assert.match(src, /searchAnalytics\/query/);
+  assert.match(src, /search_console_snapshots/);
+});
+test("Search Console dashboard flags low-CTR queries for human review", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /r\.impressions>=50&&r\.ctr<0\.025&&r\.position>=3&&r\.position<=20/);
+  assert.match(src, /review title, snippet and intent match/);
+  assert.match(src, /\/api\/search-console\/performance/);
+});
+test("Search Console writes are chunked and daily sync has a dedicated UTC cron", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const cfg = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(src, /statements\.length>=100/);
+  assert.match(cfg, /"0 7 \* \* \*"/);
+});
