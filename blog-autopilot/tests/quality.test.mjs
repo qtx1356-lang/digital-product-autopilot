@@ -86,3 +86,12 @@ test("generated articles reject active HTML and verify public HTTPS source URLs"
   assert.match(src, /Source redirected away from HTTPS/);
   assert.match(src, /a\.sources=await verifySourceUrls\(a\.sources\)/);
 });
+
+test("affiliate recommendations use tracked redirect URLs and log article attribution", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /affiliateHref=base\?/);
+  assert.match(src, /href="\'+esc\(affiliateHref\)\+\'"/);
+  assert.match(src, /pathname\.startsWith\('\/go\/'\)/);
+  assert.match(src, /INSERT INTO affiliate_clicks/);
+  assert.match(src, /affiliate-clicks/);
+});
