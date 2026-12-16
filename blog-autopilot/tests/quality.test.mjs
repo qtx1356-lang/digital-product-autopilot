@@ -48,3 +48,9 @@ test("WhatsApp webhook validates Meta signatures and handles STOP keywords", asy
   assert.match(src, /META_APP_SECRET/);
   assert.match(src, /STOPALL.*UNSUBSCRIBE.*CANCEL/);
 });
+
+test("affiliate matching uses whole-word topic categories with a general fallback", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /split\(\/\[\^a-z0-9\]\+\/\)/);
+  assert.match(src, /x\.topic==='general'/);
+});
