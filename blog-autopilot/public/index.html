@@ -39,7 +39,7 @@ function escapeHtml(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","
 $("connect").onclick=async()=>{adminToken=$("token").value;try{await load();note("Connected.");}catch(e){adminToken="";note(e.message);}};
 $("refresh").onclick=async()=>{try{await load();note("Dashboard refreshed.");}catch(e){note(e.message);}};
 $("saveTopic").onclick=async()=>{try{await api("/api/settings/topic",{topic:$("topic").value});note("Topic saved.");}catch(e){note(e.message);}};
-$("saveProduct").onclick=async()=>{try{const d=await api("/api/affiliate-products",{name:$("productName").value,merchant:$("merchant").value,url:$("affiliateUrl").value,description:$("productDescription").value});note("Affiliate product saved: "+d.id);}catch(e){note(e.message);}};
+$("saveProduct").onclick=async()=>{try{const d=await api("/api/affiliate-products",{name:$("productName").value,merchant:$("merchant").value,url:$("affiliateUrl").value,description:$("productDescription").value,topic:$("productTopic").value});note("Affiliate product saved: "+d.id);}catch(e){note(e.message);}};
 $("generate").onclick=async()=>{const b=$("generate");b.disabled=true;try{const d=await api("/api/articles/generate",{});$("generationResult").textContent=JSON.stringify(d,null,2);await load();}catch(e){$("generationResult").textContent=e.message;}finally{b.disabled=false;}};
 </script>
 </body></html>
