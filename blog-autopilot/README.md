@@ -74,6 +74,7 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 - Signup requests are size-limited and capped at five attempts per source IP per UTC hour. Only a SHA-256-derived bucket key is stored; raw IP addresses are not persisted.
 - Affiliate redirect tracking skips obvious bot, crawler and social-preview user agents while still redirecting visitors.
 - Affiliate disclosures are displayed before the tracked product link; Adsterra snippets are wrapped with an explicit “Advertisement” label. India-facing disclosure language and the exact presentation still require owner/legal review.
+- Adsterra slots retain their configured numbers even when an earlier slot is left empty; active placements are validated against their intended article positions and spacing.
 - Article-source requests are limited to domains in `SOURCE_DOMAIN_ALLOWLIST`, reject IP-literal hosts and non-default ports, and use Cloudflare's redirect-error mode so redirect destinations are not fetched. This reduces risk but is not a substitute for network-level SSRF controls against DNS rebinding.
 - Credential-bearing requests to the configured AI provider, Blogger, Google APIs, Adsterra, Resend and WhatsApp reject HTTP redirects to prevent authorization headers or API keys being forwarded to a different destination.
 - Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
