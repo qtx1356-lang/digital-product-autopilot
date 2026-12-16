@@ -14,6 +14,7 @@ migrations_dir = "migrations"
 
 [vars]
 SITE_BRAND = "Practical Digital Solutions"
+BLOGGER_BLOG_URL = "https://practicaldigitalsolutions.blogspot.com/"
 SOURCE_DOMAIN_ALLOWLIST = "developers.google.com,developers.cloudflare.com,developer.mozilla.org,support.microsoft.com,docs.github.com,wordpress.org,developer.wordpress.org,docs.python.org,w3.org,adsterra.com,searchengineland.com,moz.com,ahrefs.com,semrush.com,hubspot.com"
 AUTO_PUBLISH = "false"
 
