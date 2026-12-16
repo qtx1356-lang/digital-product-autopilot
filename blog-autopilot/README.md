@@ -1,3 +1,48 @@
 # Blogger Affiliate Autopilot
 
-Isolated development project. One daily SEO/AEO article, maximum three Adsterra placements, exactly one affiliate recommendation. No unsolicited outreach. See build plan in this folder.
+A separate project folder and development branch for the new Blogger + Adsterra + affiliate business. It does not modify StudentSuccess AI or FreelancePilot services.
+
+## Fixed product requirements
+- One SEO/AEO-oriented article per day.
+- Maximum three Adsterra ad placements per article; unconfigured slots are omitted.
+- Exactly one relevant affiliate recommendation/link per article, with disclosure and sponsored/nofollow attributes.
+- Target: 500,000 monthly pageviews (a goal, not a forecast or guarantee).
+- Marketing must use permission-based email and official WhatsApp Business Cloud API. No scraped contact lists, unsolicited blasts, bots or fake traffic.
+
+## Current implementation
+- Cloudflare Worker API and daily cron entry point (12:00 India time).
+- D1 schema for settings, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
+- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, minimum 800 words, two HTTPS source URLs and exact single affiliate marker.
+- Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
+- Adsterra snippets are injected only from configured slots 1–3.
+- Public subscriber consent capture; new subscribers are NOT marked verified and cannot be messaged until a verification flow is implemented.
+
+## Required configuration
+Worker variables: SITE_BRAND, AUTO_PUBLISH (false initially).
+Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
+Future marketing secrets: RESEND_API_KEY, MARKETING_FROM_EMAIL, PUBLIC_BASE_URL, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE.
+
+Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
+
+## Setup gates
+1. Create a NEW D1 database specifically for this project. Do not reuse the StudentSuccess AI or FreelancePilot databases.
+2. Replace the database ID placeholder in wrangler.toml.
+3. Apply migration 0001 and deploy only to an isolated preview.
+4. Configure a genuine affiliate product and one research topic before the first generation test.
+5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
+6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
+7. Confirm Blogger custom metadata behavior, mobile rendering and exact ad placements before enabling AUTO_PUBLISH.
+8. Complete email verification, WhatsApp opt-in proof, approved template and unsubscribe/webhook handling before sending campaigns.
+
+## API
+- GET /health — public health check.
+- POST /api/subscribers — capture explicit channel-specific consent; does not verify the address or number.
+- POST /api/settings/topic — authenticated next topic.
+- POST /api/affiliate-products — authenticated product setup.
+- POST /api/articles/generate — authenticated draft generation / optional gated publish.
+- GET /api/dashboard — authenticated counts.
+
+Admin requests use Authorization: Bearer ADMIN_TOKEN.
+
+## Known gaps before production
+This is a foundation, not a launch-ready autonomous business. Missing: real topic/keyword research adapter, robust fact/source verification, email double opt-in, WhatsApp opt-in verification and unsubscribe webhook, campaign sending queue, rate limiting/CAPTCHA, public dashboard UI, Blogger preview/runtime tests, Adsterra placement tests, browser E2E, social publishing integrations, analytics/Search Console integrations, error alerting and privacy/legal review. Search ranking and traffic are never guaranteed. AI-generated content must add original value and be checked against authoritative sources; do not mass-publish thin or unverified pages.
