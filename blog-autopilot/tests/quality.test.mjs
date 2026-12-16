@@ -218,3 +218,14 @@ test("affiliate disclosure appears before the tracked product link and ad slots 
   assert.match(src, /rel="sponsored nofollow noopener"/);
   assert.ok(src.indexOf("Affiliate disclosure:") < src.indexOf("View product"));
 });
+
+test("article source fetching requires approved domains and rejects redirects", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const cfg = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  assert.match(src, /SOURCE_DOMAIN_ALLOWLIST/);
+  assert.match(src, /Source domain is not approved/);
+  assert.match(src, /redirect:"error"/);
+  assert.match(src, /host\.includes\(":"\)/);
+  assert.match(cfg, /fetch_redirect_error/);
+  assert.match(cfg, /SOURCE_DOMAIN_ALLOWLIST/);
+});
