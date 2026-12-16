@@ -31,7 +31,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 ## Setup gates
 1. Create a NEW D1 database specifically for this project. Do not reuse the StudentSuccess AI or FreelancePilot databases.
 2. Replace the database ID placeholder in wrangler.toml.
-3. Apply migrations 0001–0009 and deploy only to an isolated preview.
+3. Apply migrations 0001–0010 and deploy only to an isolated preview.
 4. Configure a genuine affiliate product and one research topic before the first generation test.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
