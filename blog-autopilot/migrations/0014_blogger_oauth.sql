@@ -11,3 +11,5 @@ CREATE TABLE IF NOT EXISTS blogger_oauth_credentials(
  blog_url TEXT NOT NULL,
  connected_at TEXT NOT NULL
 );
+
+ALTER TABLE articles ADD COLUMN blogger_draft_status TEXT NOT NULL DEFAULT 'not_submitted' CHECK(blogger_draft_status IN ('not_submitted','submitting','submitted','failed'));
