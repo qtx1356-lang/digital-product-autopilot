@@ -31,7 +31,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 ## Setup gates
 1. Create a NEW D1 database specifically for this project. Do not reuse the StudentSuccess AI or FreelancePilot databases.
 2. Replace the database ID placeholder in wrangler.toml.
-3. Apply migrations 0001–0012 and deploy only to an isolated preview.
+3. Apply migrations 0001–0013 and deploy only to an isolated preview.
 4. Configure a genuine affiliate product and one research topic before the first generation test.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
@@ -64,5 +64,10 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 
 Admin requests use Authorization: Bearer ADMIN_TOKEN.
 
+## Security hardening added in the current branch
+- Signup requests are size-limited and capped at five attempts per source IP per UTC hour. Only a SHA-256-derived bucket key is stored; raw IP addresses are not persisted.
+- Affiliate redirect tracking skips obvious bot, crawler and social-preview user agents while still redirecting visitors.
+- Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
+
 ## Known gaps before production
-This is a foundation, not a launch-ready autonomous business. Missing: real topic/keyword research adapter, robust fact/source verification, email double opt-in, WhatsApp opt-in verification and unsubscribe webhook, campaign sending queue, rate limiting/CAPTCHA, public signup page and admin dashboard, Blogger preview/runtime tests, Adsterra placement tests, browser E2E, social publishing integrations, Search Console insights now capture query/page clicks, impressions, CTR and average position; still missing GA4 revenue and affiliate conversion attribution, error alerting and privacy/legal review. Search ranking and traffic are never guaranteed. AI-generated content must add original value and be checked against authoritative sources; do not mass-publish thin or unverified pages.
+This is a foundation, not a launch-ready autonomous business. Missing: real topic/keyword research adapter, robust fact/source verification, email double opt-in, WhatsApp opt-in verification and unsubscribe webhook, campaign sending queue, Turnstile CAPTCHA, consent export/deletion UX, public signup page and admin dashboard, Blogger preview/runtime tests, Adsterra placement tests, browser E2E, social publishing integrations, Search Console insights now capture query/page clicks, impressions, CTR and average position; still missing GA4 revenue and affiliate conversion attribution, error alerting and privacy/legal review. Search ranking and traffic are never guaranteed. AI-generated content must add original value and be checked against authoritative sources; do not mass-publish thin or unverified pages.
