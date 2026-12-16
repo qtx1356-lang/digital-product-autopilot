@@ -14,3 +14,7 @@ migrations_dir = "migrations"
 [vars]
 SITE_BRAND = "Practical Digital Solutions"
 AUTO_PUBLISH = "false"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
