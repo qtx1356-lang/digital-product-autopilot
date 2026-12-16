@@ -15,13 +15,13 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 - OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections and two HTTPS source URLs and exact single affiliate marker.
 - Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
-- Public subscriber consent capture; new subscribers are NOT marked verified and cannot be messaged until verification is implemented.
+- Public channel-specific consent capture; subscribers remain unverified until an admin records evidence. Campaign delivery is limited to verified subscribers and supports unsubscribe plus signed WhatsApp STOP webhook handling.
 - Responsive control panel for topic setup, affiliate product setup, manual generation and article status.
 
 ## Required configuration
 Worker variables: SITE_BRAND, AUTO_PUBLISH (false initially).
 Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
-Future marketing secrets: RESEND_API_KEY, MARKETING_FROM_EMAIL, PUBLIC_BASE_URL, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE.
+Marketing secrets: RESEND_API_KEY, MARKETING_FROM_EMAIL, PUBLIC_BASE_URL, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN.
 
 Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 
@@ -33,11 +33,14 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
 7. Confirm Blogger custom metadata behavior, mobile rendering and exact ad placements before enabling AUTO_PUBLISH.
-8. Complete email verification, WhatsApp opt-in proof, approved template and unsubscribe/webhook handling before sending campaigns.
+8. Verify consent evidence via the authenticated subscriber verification endpoint; configure approved WhatsApp templates, Meta webhook signature/verification tokens and email sender before campaigns.
 
 ## API
 - GET /health — public health check.
-- POST /api/subscribers — capture explicit channel-specific consent; does not verify the address or number.
+- POST /api/subscribers — capture explicit channel-specific consent; contact remains unverified.
+- POST /api/subscribers/verify — authenticated manual verification with evidence.
+- GET /unsubscribe?subscriber=ID — public opt-out.
+- GET/POST /webhooks/whatsapp — Meta webhook verification and signed STOP/UNSUBSCRIBE handling.
 - POST /api/settings/topic — authenticated next topic.
 - POST /api/affiliate-products — authenticated product setup.
 - POST /api/articles/generate — authenticated draft generation / optional gated publish.
