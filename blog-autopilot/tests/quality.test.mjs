@@ -344,3 +344,13 @@ test("Blogger URL validation requires an exact HTTPS Blogspot host", async () =>
   assert.match(src, /endsWith\("\.blogspot\.com"\)/);
   assert.match(src, /blogUrl\.search\|\|blogUrl\.hash/);
 });
+
+test("AI article HTML is sanitized with a strict tag and attribute allowlist before Blogger transfer", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /async function sanitizeArticleHtml/);
+  assert.match(src, /new HTMLRewriter\(\)\.on\('\*'/);
+  assert.match(src, /blocked\.has\(tag\)\)\{el\.remove\(\)/);
+  assert.match(src, /el\.removeAttribute\(name\)/);
+  assert.match(src, /u\.protocol!=='https:'/);
+  assert.match(src, /sanitizeArticleHtml\(a\.html\)/);
+});
