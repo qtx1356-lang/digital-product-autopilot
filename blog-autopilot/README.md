@@ -13,14 +13,14 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 ## Current implementation
 - Cloudflare Worker API and daily cron entry point (12:00 India time).
 - D1 schema for settings, a 30-topic prioritized evergreen backlog, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
-- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections and two HTTPS source URLs and exact single affiliate marker.
+- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections and two approved HTTPS source URLs and exact single affiliate marker.
 - Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
 - Public signup page at /subscribe captures channel-specific consent. Email subscribers confirm through a one-time 24-hour email link with a human confirmation button; WhatsApp subscribers send a one-time prefilled confirmation message to the business number. Campaign delivery is limited to verified subscribers and supports unsubscribe plus signed WhatsApp STOP webhook handling.
 - Responsive control panel for topic setup, affiliate product setup, manual generation and article status.
 
 ## Required configuration
-Worker variables: SITE_BRAND, AUTO_PUBLISH (false initially).
+Worker variables: SITE_BRAND, SOURCE_DOMAIN_ALLOWLIST (comma-separated approved source domains), AUTO_PUBLISH (false initially).
 Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
 Search Console secrets: GSC_CLIENT_ID, GSC_CLIENT_SECRET, GSC_REFRESH_TOKEN; variable GSC_SITE_URL must exactly match the verified Search Console property. GA4 secrets: GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN; variable GA4_PROPERTY_ID must be the numeric Analytics property ID. Adsterra publisher secret: ADSTERRA_API_TOKEN; optional variable ADSTERRA_DOMAIN_ID filters stats to one approved website.
 
@@ -68,6 +68,7 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 - Signup requests are size-limited and capped at five attempts per source IP per UTC hour. Only a SHA-256-derived bucket key is stored; raw IP addresses are not persisted.
 - Affiliate redirect tracking skips obvious bot, crawler and social-preview user agents while still redirecting visitors.
 - Affiliate disclosures are displayed before the tracked product link; Adsterra snippets are wrapped with an explicit “Advertisement” label. India-facing disclosure language and the exact presentation still require owner/legal review.
+- Article-source requests are limited to domains in `SOURCE_DOMAIN_ALLOWLIST`, reject IP-literal hosts and non-default ports, and use Cloudflare's redirect-error mode so redirect destinations are not fetched. This reduces risk but is not a substitute for network-level SSRF controls against DNS rebinding.
 - Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
 
 ## Known gaps before production
