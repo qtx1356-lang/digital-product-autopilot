@@ -11,11 +11,12 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 
 ## Current implementation
 - Cloudflare Worker API and daily cron entry point (12:00 India time).
-- D1 schema for settings, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
+- D1 schema for settings, a 30-topic prioritized evergreen backlog, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
 - OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, minimum 800 words, two HTTPS source URLs and exact single affiliate marker.
 - Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
-- Public subscriber consent capture; new subscribers are NOT marked verified and cannot be messaged until a verification flow is implemented.
+- Public subscriber consent capture; new subscribers are NOT marked verified and cannot be messaged until verification is implemented.
+- Responsive control panel for topic setup, affiliate product setup, manual generation and article status.
 
 ## Required configuration
 Worker variables: SITE_BRAND, AUTO_PUBLISH (false initially).
@@ -27,7 +28,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 ## Setup gates
 1. Create a NEW D1 database specifically for this project. Do not reuse the StudentSuccess AI or FreelancePilot databases.
 2. Replace the database ID placeholder in wrangler.toml.
-3. Apply migration 0001 and deploy only to an isolated preview.
+3. Apply migrations 0001–0003 and deploy only to an isolated preview.
 4. Configure a genuine affiliate product and one research topic before the first generation test.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
@@ -41,6 +42,8 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 - POST /api/affiliate-products — authenticated product setup.
 - POST /api/articles/generate — authenticated draft generation / optional gated publish.
 - GET /api/dashboard — authenticated counts.
+- GET /api/articles — authenticated recent articles.
+- GET / — static control panel (requires admin token to call protected APIs).
 
 Admin requests use Authorization: Bearer ADMIN_TOKEN.
 
