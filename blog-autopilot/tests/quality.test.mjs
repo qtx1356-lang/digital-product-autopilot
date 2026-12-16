@@ -111,3 +111,11 @@ test("GA4 daily sync has a separate scheduled trigger", async () => {
   assert.match(cfg, /"15 7 \* \* \*"/);
   assert.match(src, /event\.cron==='15 7 \* \* \*'/);
 });
+
+test("daily article guard and unique index use the India calendar day", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0010_india_calendar_day.sql", import.meta.url), "utf8");
+  assert.match(src, /date\(created_at,'\+5 hours','\+30 minutes'\)=date\('now','\+5 hours','\+30 minutes'\)/);
+  assert.match(migration, /articles_one_per_india_day/);
+  assert.match(migration, /\+5 hours','\+30 minutes/);
+});
