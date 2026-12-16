@@ -95,3 +95,20 @@ test("affiliate recommendations use tracked redirect URLs and log article attrib
   assert.match(src, /INSERT INTO affiliate_clicks/);
   assert.match(src, /affiliate-clicks/);
 });
+
+test("GA4 integration tracks daily pageviews for the 500k monthly target", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /GA4_PROPERTY_ID/);
+  assert.match(src, /analyticsdata\.googleapis\.com\/v1beta\/properties/);
+  assert.match(src, /screenPageViews/);
+  assert.match(src, /ga4_daily_traffic/);
+  assert.match(src, /last30DaysPageViews/);
+  assert.match(src, /target:500000/);
+  assert.match(src, /\/api\/analytics\/ga4\/sync/);
+});
+test("GA4 daily sync has a separate scheduled trigger", async () => {
+  const cfg = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(cfg, /"15 7 \* \* \*"/);
+  assert.match(src, /event\.cron==='15 7 \* \* \*'/);
+});
