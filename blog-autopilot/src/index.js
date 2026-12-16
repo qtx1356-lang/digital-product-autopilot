@@ -75,7 +75,7 @@ async function syncSearchConsole(env){
  const snapshot=isoDay(new Date()),periodStart=isoDay(start),periodEnd=isoDay(end);
  const site=encodeURIComponent(env.GSC_SITE_URL);
  let startRow=0,total=0;
- const statements=[env.DB.prepare("DELETE FROM search_console_snapshots WHERE snapshot_date=?").bind(snapshot)];
+ let statements=[env.DB.prepare("DELETE FROM search_console_snapshots WHERE snapshot_date=?").bind(snapshot)];
  for(let page=0;page<5;page++){
   const r=await fetch("https://www.googleapis.com/webmasters/v3/sites/"+site+"/searchAnalytics/query",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({startDate:periodStart,endDate:periodEnd,dimensions:["query","page"],type:"web",aggregationType:"auto",rowLimit:1000,startRow})});
   const d=await r.json();if(!r.ok)throw Error("Search Console API HTTP "+r.status+": "+clean(d.error?.message||"",300));
@@ -84,10 +84,11 @@ async function syncSearchConsole(env){
    const query=clean(row.keys?.[0],500),url=clean(row.keys?.[1],1500);
    if(!query)continue;
    statements.push(env.DB.prepare("INSERT INTO search_console_snapshots(snapshot_date,period_start,period_end,query_text,page_url,clicks,impressions,ctr,position) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_date,query_text,page_url) DO UPDATE SET period_start=excluded.period_start,period_end=excluded.period_end,clicks=excluded.clicks,impressions=excluded.impressions,ctr=excluded.ctr,position=excluded.position").bind(snapshot,periodStart,periodEnd,query,url,Number(row.clicks)||0,Number(row.impressions)||0,Number(row.ctr)||0,Number(row.position)||0));
+   if(statements.length>=100){await env.DB.batch(statements);statements=[];}
   }
   total+=rows.length;startRow+=rows.length;if(rows.length<1000)break;
  }
- if(statements.length>1)await env.DB.batch(statements);
+ if(statements.length)await env.DB.batch(statements);
  await env.DB.prepare("INSERT INTO audit_log(id,action,detail_json) VALUES(?,?,?)").bind(uid(),"search_console_sync",JSON.stringify({snapshot,periodStart,periodEnd,rows:total})).run();
  return {snapshot,periodStart,periodEnd,rows:total};
 }
