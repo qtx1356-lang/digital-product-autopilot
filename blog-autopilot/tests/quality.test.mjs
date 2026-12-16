@@ -194,7 +194,7 @@ test("unsubscribe GET is non-mutating and explicit POST performs opt-out", async
 test("affiliate redirect ignores common crawlers and link-preview fetches", async () => {
   const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(src, /facebookexternalhit|whatsapp|telegrambot|discordbot/);
-  assert.match(src, /if\(!automated\)await env\.DB\.prepare\('INSERT INTO affiliate_clicks'/);
+  assert.match(src, /if\(!automated\)await env\.DB\.prepare\('INSERT INTO affiliate_clicks\(/);
 });
 
 test("no admin endpoint can bypass subscriber double opt-in", async () => {
