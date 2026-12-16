@@ -30,6 +30,9 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 - Before relying on scheduled Blogger publishing, review the Blogger scope classification shown in Google Auth Platform > Data Access and the app's Audience/Publishing status. Move to production and complete any verification Google requires only after the privacy policy, app identity, redirect URI, and user-facing consent explanation are accurate. Do not assume adding the scope alone completes verification.
 - The Blogger permission is broad account-management access. The application uses it only to identify the configured blog and create posts; keep the client secret and encrypted refresh token server-side. Google documents the offline access requirement and seven-day testing-token limit in its OAuth guides.
 
+## Content safety
+AI-generated article HTML is untrusted input. Before source citations, monetization markup, or Blogger transfer, the Worker runs it through Cloudflare HTMLRewriter with a strict element and attribute allowlist. Scripts, styles, embeds, forms, SVG/MathML, event handlers, unsafe URL schemes, and unsupported tags/attributes are removed. HTTPS links and image sources only are retained.
+
 ## Required configuration
 Worker variables: SITE_BRAND, SOURCE_DOMAIN_ALLOWLIST (comma-separated approved source domains), AUTO_PUBLISH (false initially), BLOGGER_BLOG_URL (`https://practicaldigitalsolutions.blogspot.com/`).
 Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_OAUTH_ENCRYPTION_KEY (long random secret used to encrypt the refresh token at rest), ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3. The OAuth callback resolves and stores the Blogger blog ID automatically. Do not configure a static BLOGGER_BLOG_ID or BLOGGER_REFRESH_TOKEN; the callback stores the refresh token encrypted in D1.
