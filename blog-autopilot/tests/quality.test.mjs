@@ -143,3 +143,21 @@ test("auto-published Adsterra slots must be distributed through the article", as
   assert.match(src, /Second ad slot must be spaced into the middle/);
   assert.match(src, /Third ad slot must be spaced near the final section/);
 });
+
+test("email and WhatsApp subscriptions require an automated one-time confirmation", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const page = await readFile(new URL("../public/subscribe.html", import.meta.url), "utf8");
+  assert.match(src, /subscriber_verification_tokens/);
+  assert.match(src, /email_double_optin/);
+  assert.match(src, /inbound_whatsapp_confirmation/);
+  assert.match(src, /wa\.me\//);
+  assert.match(src, /req\.method==='POST'.*verifySubscriberToken/s);
+  assert.match(src, /WHATSAPP_BUSINESS_NUMBER/);
+  assert.match(page, /Explicit channel-specific consent/);
+  assert.match(page, /api\/subscribers/);
+});
+test("email verification GET does not activate a subscription before a button POST", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /prevents email link scanners from activating subscriptions/);
+  assert.match(src, /u\.pathname==='\/verify'&&req\.method==='POST'/);
+});
