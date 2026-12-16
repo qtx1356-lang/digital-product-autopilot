@@ -76,3 +76,13 @@ test("Search Console writes are chunked and daily sync has a dedicated UTC cron"
   assert.match(src, /statements\.length>=100/);
   assert.match(cfg, /"0 7 \* \* \*"/);
 });
+
+test("generated articles reject active HTML and verify public HTTPS source URLs", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /unsafe active HTML is not allowed/);
+  assert.match(src, /async function verifySourceUrls/);
+  assert.match(src, /At least two distinct sources are required/);
+  assert.match(src, /Source could not be reached/);
+  assert.match(src, /Source redirected away from HTTPS/);
+  assert.match(src, /a\.sources=await verifySourceUrls\(a\.sources\)/);
+});
