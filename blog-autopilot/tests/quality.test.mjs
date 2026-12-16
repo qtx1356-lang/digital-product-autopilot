@@ -196,3 +196,10 @@ test("affiliate redirect ignores common crawlers and link-preview fetches", asyn
   assert.match(src, /facebookexternalhit|whatsapp|telegrambot|discordbot/);
   assert.match(src, /if\(!automated\)await env\.DB\.prepare\('INSERT INTO affiliate_clicks'/);
 });
+
+test("no admin endpoint can bypass subscriber double opt-in", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /\/api\/subscribers\/verify/);
+  assert.match(src, /verifySubscriberToken\(env,b\.token,'email'\)/);
+  assert.match(src, /verifySubscriberToken\(env,body\.slice\(10\)/);
+});
