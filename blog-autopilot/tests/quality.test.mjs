@@ -136,3 +136,10 @@ test("Adsterra reporting has its own scheduled UTC trigger", async () => {
   assert.match(cfg, /"30 7 \* \* \*"/);
   assert.match(src, /event\.cron==='30 7 \* \* \*'/);
 });
+
+test("auto-published Adsterra slots must be distributed through the article", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /First ad slot must follow the opening answer/);
+  assert.match(src, /Second ad slot must be spaced into the middle/);
+  assert.match(src, /Third ad slot must be spaced near the final section/);
+});
