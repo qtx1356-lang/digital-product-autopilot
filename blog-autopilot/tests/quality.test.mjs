@@ -171,3 +171,28 @@ test("public signup and generated article CTA link to the privacy notice", async
   assert.match(page, /href="\/privacy"/);
   assert.match(privacy, /Draft operational notice/);
 });
+
+test("public signup is rate-limited without persisting raw visitor IP addresses", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0013_signup_rate_limits.sql", import.meta.url), "utf8");
+  assert.match(src, /async function allowSignup/);
+  assert.match(src, /cf-connecting-ip/);
+  assert.match(src, /SHA-256/);
+  assert.match(src, /hits<5/);
+  assert.match(src, /Request too large/);
+  assert.match(src, /Too many signup attempts/);
+  assert.match(migration, /signup_rate_limits/);
+  assert.doesNotMatch(migration, /ip_address|visitor_ip/i);
+});
+test("unsubscribe GET is non-mutating and explicit POST performs opt-out", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /u\.pathname==='\/unsubscribe'&&req\.method==='GET'/);
+  assert.match(src, /This page does not unsubscribe you until you press the button/);
+  assert.match(src, /u\.pathname==='\/unsubscribe'&&req\.method==='POST'/);
+  assert.match(src, /UPDATE subscribers SET opted_out_at/);
+});
+test("affiliate redirect ignores common crawlers and link-preview fetches", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /facebookexternalhit|whatsapp|telegrambot|discordbot/);
+  assert.match(src, /if\(!automated\)await env\.DB\.prepare\('INSERT INTO affiliate_clicks'/);
+});
