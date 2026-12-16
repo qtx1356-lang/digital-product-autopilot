@@ -82,9 +82,9 @@ test("generated articles reject active HTML and verify public HTTPS source URLs"
   assert.match(src, /unsafe active HTML is not allowed/);
   assert.match(src, /async function verifySourceUrls/);
   assert.match(src, /At least two distinct sources are required/);
-  assert.match(src, /Source could not be reached/);
-  assert.match(src, /Source redirected away from HTTPS/);
-  assert.match(src, /a\.sources=await verifySourceUrls\(a\.sources\)/);
+  assert.match(src, /Source could not be reached without following redirects/);
+  assert.match(src, /Source domain is not approved/);
+  assert.match(src, /a\.sources=await verifySourceUrls\(a\.sources,env\)/);
 });
 
 test("affiliate recommendations use tracked redirect URLs and log article attribution", async () => {
