@@ -1,0 +1,16 @@
+name = "blog-autopilot"
+main = "src/index.js"
+compatibility_date = "2026-12-16"
+
+[triggers]
+crons = ["30 6 * * *", "*/10 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "blog-autopilot-db"
+database_id = "REPLACE_WITH_NEW_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+[vars]
+SITE_BRAND = "Practical Digital Solutions"
+AUTO_PUBLISH = "false"
