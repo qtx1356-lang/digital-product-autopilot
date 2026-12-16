@@ -203,3 +203,10 @@ test("no admin endpoint can bypass subscriber double opt-in", async () => {
   assert.match(src, /verifySubscriberToken\(env,b\.token,'email'\)/);
   assert.match(src, /verifySubscriberToken\(env,body\.slice\(10\)/);
 });
+
+test("privacy notice discloses temporary hashed signup abuse-prevention data", async () => {
+  const privacy = await readFile(new URL("../public/privacy.html", import.meta.url), "utf8");
+  assert.match(privacy, /one-way, time-bucketed hash/);
+  assert.match(privacy, /raw IP address is not stored/);
+  assert.match(privacy, /no more than 48 hours/);
+});
