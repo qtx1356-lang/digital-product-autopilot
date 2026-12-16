@@ -119,3 +119,20 @@ test("daily article guard and unique index use the India calendar day", async ()
   assert.match(migration, /articles_one_per_india_day/);
   assert.match(migration, /\+5 hours','\+30 minutes/);
 });
+
+test("Adsterra publisher API sync imports real revenue and impression metrics", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /ADSTERRA_API_TOKEN/);
+  assert.match(src, /api3\.adsterratools\.com\/publisher\/stats\.json/);
+  assert.match(src, /X-API-Key/);
+  assert.match(src, /group_by/);
+  assert.match(src, /adsterra_daily_stats/);
+  assert.match(src, /revenue/);
+  assert.match(src, /\/api\/monetization\/adsterra\/performance/);
+});
+test("Adsterra reporting has its own scheduled UTC trigger", async () => {
+  const cfg = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(cfg, /"30 7 \* \* \*"/);
+  assert.match(src, /event\.cron==='30 7 \* \* \*'/);
+});
