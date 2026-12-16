@@ -19,6 +19,12 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 - Public signup page at /subscribe captures channel-specific consent. Email subscribers confirm through a one-time 24-hour email link with a human confirmation button; WhatsApp subscribers send a one-time prefilled confirmation message to the business number. Campaign delivery is limited to verified subscribers and supports unsubscribe plus signed WhatsApp STOP webhook handling.
 - Responsive control panel for topic setup, affiliate product setup, manual generation and article status.
 
+## Search and editorial policy
+- “AEO” in this project means answering the reader's real question clearly, using descriptive headings, useful steps, accurate facts and visible source references. It is not treated as a ranking shortcut.
+- Do not add `llms.txt`, special AI markup or arbitrary schema solely to chase AI answers. Google's current guidance says these are not required for AI Search visibility; foundational SEO, crawlability, original value and factual accuracy remain central.
+- AI-generated drafts must be reviewed for factual accuracy and practical usefulness before publishing. Reachable URLs are not proof that their content supports a claim.
+- Official references: [Google AI Search optimization guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide), [Google guidance on generative AI content](https://developers.google.com/search/docs/fundamentals/using-gen-ai-content), [Google spam policies](https://developers.google.com/search/docs/essentials/spam-policies).
+
 ## Required configuration
 Worker variables: SITE_BRAND, SOURCE_DOMAIN_ALLOWLIST (comma-separated approved source domains), AUTO_PUBLISH (false initially).
 Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
