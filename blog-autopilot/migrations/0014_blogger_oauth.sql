@@ -7,5 +7,7 @@ CREATE TABLE IF NOT EXISTS blogger_oauth_credentials(
  id TEXT PRIMARY KEY CHECK(id='primary'),
  token_ciphertext TEXT NOT NULL,
  token_iv TEXT NOT NULL,
+ blog_id TEXT NOT NULL,
+ blog_url TEXT NOT NULL,
  connected_at TEXT NOT NULL
 );
