@@ -318,5 +318,7 @@ test("Blogger OAuth uses one-time state, offline access and exact callback, then
   assert.match(src, /api\/blogger\/status/);
   assert.match(migration, /blog_id TEXT NOT NULL/);
   assert.match(migration, /blog_url TEXT NOT NULL/);
-  assert.match(dashboard, /Connect Blogger with Google/);
+  assert.match(dashboard, /Prepare Blogger connection/);
+  assert.match(dashboard, /Authorized redirect URI/);
+  assert.match(dashboard, /Continue to Google authorization/);
 });
