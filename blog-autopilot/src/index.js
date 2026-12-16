@@ -219,11 +219,12 @@ async function verifySubscriberToken(env,raw,channel,destination){
  if(!raw||raw.length<32||raw.length>128)return false;
  const hash=await hashVerificationToken(raw),row=await env.DB.prepare("SELECT t.id,t.subscriber_id FROM subscriber_verification_tokens t JOIN subscribers s ON s.id=t.subscriber_id WHERE t.token_hash=? AND t.used_at IS NULL AND t.expires_at>? AND s.channel=? AND s.opted_out_at IS NULL AND (? IS NULL OR s.destination=?)").bind(hash,now(),channel,destination||null,destination||null).first();
  if(!row)return false;
+ const usedAt=now();
  const results=await env.DB.batch([
-  env.DB.prepare("UPDATE subscriber_verification_tokens SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?").bind(now(),row.id,now()),
-  env.DB.prepare("UPDATE subscribers SET verified_at=?,verification_evidence=? WHERE id=? AND opted_out_at IS NULL").bind(now(),channel==="email"?"email_double_optin":"inbound_whatsapp_confirmation",row.subscriber_id)
+  env.DB.prepare("UPDATE subscriber_verification_tokens SET used_at=? WHERE id=? AND used_at IS NULL AND expires_at>?").bind(usedAt,row.id,usedAt),
+  env.DB.prepare("UPDATE subscribers SET verified_at=?,verification_evidence=? WHERE id=? AND opted_out_at IS NULL AND EXISTS(SELECT 1 FROM subscriber_verification_tokens WHERE id=? AND used_at=?)").bind(usedAt,channel==="email"?"email_double_optin":"inbound_whatsapp_confirmation",row.subscriber_id,row.id,usedAt)
  ]);
- return Number(results?.[0]?.meta?.changes||0)===1;
+ return Number(results?.[0]?.meta?.changes||0)===1&&Number(results?.[1]?.meta?.changes||0)===1;
 }
 
 async function allowSignup(req,env){
