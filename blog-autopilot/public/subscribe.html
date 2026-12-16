@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Get practical digital tips</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#182230;background:#f5f7fb}*{box-sizing:border-box}body{margin:0;padding:28px 16px}.wrap{max-width:560px;margin:4vh auto;background:white;padding:28px;border:1px solid #e4e7ec;border-radius:16px}h1{margin-top:0;font-size:28px}.muted{color:#667085;font-size:14px;line-height:1.6}label{display:block;margin-top:16px;font-weight:650;font-size:14px}input,select,button{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;margin-top:6px}button{background:#175cd3;color:white;border:0;font-weight:700;cursor:pointer;margin-top:20px}button:disabled{opacity:.6}.consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input{width:auto;margin-top:4px}.status{margin-top:18px;padding:12px;border-radius:9px;background:#f2f4f7;white-space:pre-wrap}.hidden{display:none}a{color:#175cd3}
+</style>
+</head>
+<body><main class="wrap">
+<h1>Get one useful guide a day</h1>
+<p class="muted">Receive practical tutorials, tool comparisons and problem-solving guides. Choose email or WhatsApp. You must confirm your subscription before messages begin.</p>
+<form id="subscribeForm">
+<label for="channel">Delivery channel</label><select id="channel" required><option value="email">Email</option><option value="whatsapp">WhatsApp</option></select>
+<label for="destination" id="destinationLabel">Email address</label><input id="destination" type="email" autocomplete="email" placeholder="you@example.com" required>
+<label class="consent"><input id="consent" type="checkbox" required><span id="consentText">I agree to receive up to one new-article email per day. I understand I can unsubscribe at any time.</span></label>
+<p class="muted">We use your contact only to send the updates you request and to record consent and delivery status. We do not use purchased or scraped contact lists.</p>
+<button id="submit" type="submit">Confirm subscription request</button>
+</form>
+<div id="status" class="status hidden" role="status" aria-live="polite"></div>
+<p class="muted"><a href="/privacy">Privacy notice</a> · <a href="/">Back to the site</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+function updateChannel(){const wa=$("channel").value==="whatsapp";$("destination").type=wa?"tel":"email";$("destination").inputMode=wa?"tel":"email";$("destination").autocomplete=wa?"tel":"email";$("destination").placeholder=wa?"+919876543210":"you@example.com";$("destinationLabel").textContent=wa?"WhatsApp number (include country code)":"Email address";$("consentText").textContent=wa?"I agree to receive up to one new-article WhatsApp message per day. I understand I can send STOP at any time.":"I agree to receive up to one new-article email per day. I understand I can unsubscribe at any time.";}
+$("channel").addEventListener("change",updateChannel);updateChannel();
+$("subscribeForm").addEventListener("submit",async e=>{e.preventDefault();const b=$("submit");b.disabled=true;$("status").classList.remove("hidden");$("status").textContent="Submitting your request…";try{const channel=$("channel").value;const r=await fetch("/api/subscribers",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({channel,destination:$("destination").value.trim(),consent:$("consent").checked,consent_text:$("consentText").textContent,source:"public_subscribe_page"})});const d=await r.json();if(!r.ok)throw Error(d.error||"Unable to submit subscription");if(d.verification_url){$("status").innerHTML="Your request is saved but not active yet. <a href='"+d.verification_url+"' target='_blank' rel='noopener'>Open WhatsApp and send the confirmation message</a>.";return;}$("status").textContent=d.message||"Check your email and click the confirmation link. Your subscription starts only after confirmation.";$("subscribeForm").reset();updateChannel();}catch(err){$("status").textContent=err.message;}finally{b.disabled=false;}});
+</script></body></html>
