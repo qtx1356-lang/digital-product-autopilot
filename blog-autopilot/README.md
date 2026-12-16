@@ -13,7 +13,7 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 ## Current implementation
 - Cloudflare Worker API and daily cron entry point (12:00 India time).
 - D1 schema for settings, a 30-topic prioritized evergreen backlog, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
-- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections and two approved HTTPS source URLs and exact single affiliate marker.
+- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections, two or more distinct inline source citations linked to an approved HTTPS source list, and exactly one affiliate marker.
 - Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
 - Public signup page at /subscribe captures channel-specific consent. Email subscribers confirm through a one-time 24-hour email link with a human confirmation button; WhatsApp subscribers send a one-time prefilled confirmation message to the business number. Campaign delivery is limited to verified subscribers and supports unsubscribe plus signed WhatsApp STOP webhook handling.
@@ -36,7 +36,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
 7. Confirm Blogger custom metadata behavior, mobile rendering and exact ad placements before enabling AUTO_PUBLISH.
-8. Verify consent evidence via the authenticated subscriber verification endpoint; configure approved WhatsApp templates, Meta webhook signature/verification tokens and email sender before campaigns.
+8. Test email and WhatsApp double opt-in end to end; configure approved WhatsApp templates, Meta webhook signature/verification tokens and email sender before campaigns.
 
 ## API
 - GET /health — public health check.
@@ -45,7 +45,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 - GET /privacy — draft privacy notice; replace contact details and review legal applicability before launch.
 - GET /verify?token=... and POST /verify — one-time email double opt-in confirmation; GET alone does not activate a subscription.
 - WhatsApp inbound message `SUBSCRIBE <token>` confirms the number through the signed Meta webhook.
-- GET /unsubscribe?subscriber=ID — public opt-out.
+- GET /unsubscribe?subscriber=ID — confirmation page only; POST /unsubscribe — applies the opt-out after an explicit button action.
 - GET/POST /webhooks/whatsapp — Meta webhook verification and signed STOP/UNSUBSCRIBE handling.
 - POST /api/settings/topic — authenticated next topic.
 - POST /api/affiliate-products — authenticated product setup.
@@ -70,6 +70,8 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 - Affiliate disclosures are displayed before the tracked product link; Adsterra snippets are wrapped with an explicit “Advertisement” label. India-facing disclosure language and the exact presentation still require owner/legal review.
 - Article-source requests are limited to domains in `SOURCE_DOMAIN_ALLOWLIST`, reject IP-literal hosts and non-default ports, and use Cloudflare's redirect-error mode so redirect destinations are not fetched. This reduces risk but is not a substitute for network-level SSRF controls against DNS rebinding.
 - Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
+- Subscriber verification is performed only through the one-time email token or signed WhatsApp confirmation message; no admin bypass endpoint or manual dashboard verification action remains.
+- Generated articles must contain at least two distinct inline source markers; the Worker converts them to linked citations and appends a numbered source list.
 
 ## Known gaps before production
 This is a foundation, not a launch-ready autonomous business. Remaining gaps: a genuine topic/keyword research adapter; stronger claim-to-source verification and editorial review; Turnstile CAPTCHA (current IP-hash rate limiting is only a basic abuse control); subscriber data export/deletion; live Blogger draft/rendering tests; Adsterra ad rendering and policy checks; browser end-to-end tests; social publishing integrations; GA4 revenue and affiliate conversion/postback attribution; delivery reconciliation, error alerting and privacy/legal review. The public signup page, email double opt-in, WhatsApp confirmation/STOP handling, campaign queue and dashboard foundation are implemented. Search ranking and traffic are never guaranteed. AI-generated content must add original value and be checked against authoritative sources; do not mass-publish thin or unverified pages.
