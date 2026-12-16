@@ -14,7 +14,7 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 - Cloudflare Worker API and daily cron entry point (12:00 India time).
 - D1 schema for settings, a 30-topic prioritized evergreen backlog, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
 - OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections, two or more distinct inline source citations linked to an approved HTTPS source list, and exactly one affiliate marker.
-- Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
+- Blogger OAuth authorization-code callback with single-use expiring state, encrypted refresh-token storage in D1, and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
 - Public signup page at /subscribe captures channel-specific consent. Email subscribers confirm through a one-time 24-hour email link with a human confirmation button; WhatsApp subscribers send a one-time prefilled confirmation message to the business number. Campaign delivery is limited to verified subscribers and supports unsubscribe plus signed WhatsApp STOP webhook handling.
 - Responsive control panel for topic setup, affiliate product setup, manual generation and article status.
@@ -27,7 +27,7 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 
 ## Required configuration
 Worker variables: SITE_BRAND, SOURCE_DOMAIN_ALLOWLIST (comma-separated approved source domains), AUTO_PUBLISH (false initially).
-Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
+Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_OAUTH_ENCRYPTION_KEY (long random secret used to encrypt the refresh token at rest), ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3. Set BLOGGER_BLOG_ID as a Worker variable. Do not configure a static BLOGGER_REFRESH_TOKEN; the OAuth callback stores it encrypted in D1.
 Search Console secrets: GSC_CLIENT_ID, GSC_CLIENT_SECRET, GSC_REFRESH_TOKEN; variable GSC_SITE_URL must exactly match the verified Search Console property. GA4 secrets: GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN; variable GA4_PROPERTY_ID must be the numeric Analytics property ID. Adsterra publisher secret: ADSTERRA_API_TOKEN; optional variable ADSTERRA_DOMAIN_ID filters stats to one approved website.
 
 Marketing secrets: RESEND_API_KEY, MARKETING_FROM_EMAIL, PUBLIC_BASE_URL, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE, WHATSAPP_BUSINESS_NUMBER, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN.
@@ -39,13 +39,13 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 2. Replace the database ID placeholder in wrangler.toml.
 3. Apply migrations 0001–0013 and deploy only to an isolated preview.
 4. Configure a genuine affiliate product and one research topic before the first generation test.
-5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
+5. Apply migration 0014. Set BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET and a strong random BLOGGER_OAUTH_ENCRYPTION_KEY as Worker secrets; set BLOGGER_BLOG_ID as a Worker variable. Register the exact /oauth/blogger/callback URL shown by the dashboard as an authorized redirect URI. Connect Blogger through the dashboard and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
 7. Confirm Blogger custom metadata behavior, mobile rendering and exact ad placements before enabling AUTO_PUBLISH.
 8. Test email and WhatsApp double opt-in end to end; configure approved WhatsApp templates, Meta webhook signature/verification tokens and email sender before campaigns.
 
 ## API
-- GET /health — public health check.
+- GET /health — public health check.\n- POST /api/blogger/oauth/start — admin-authenticated OAuth start; returns the Google authorization URL and exact callback URL.\n- GET /oauth/blogger/callback — validates one-time OAuth state, exchanges the authorization code and stores the refresh token encrypted in D1.
 - POST /api/subscribers — capture explicit channel-specific consent; contact remains unverified.
 - GET /subscribe — public email/WhatsApp signup page.
 - GET /privacy — draft privacy notice; replace contact details and review legal applicability before launch.
