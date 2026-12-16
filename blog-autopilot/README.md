@@ -12,7 +12,7 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 ## Current implementation
 - Cloudflare Worker API and daily cron entry point (12:00 India time).
 - D1 schema for settings, a 30-topic prioritized evergreen backlog, affiliate products, articles, subscriber consent, campaign queue, delivery logs and audit events.
-- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, minimum 800 words, two HTTPS source URLs and exact single affiliate marker.
+- OpenAI-compatible content-generation adapter with baseline quality checks: H1/H2, at least three useful H2 sections and two HTTPS source URLs and exact single affiliate marker.
 - Blogger OAuth refresh-token and Blogger API publishing path, gated by AUTO_PUBLISH=false by default.
 - Adsterra snippets are injected only from configured slots 1–3.
 - Public subscriber consent capture; new subscribers are NOT marked verified and cannot be messaged until verification is implemented.
