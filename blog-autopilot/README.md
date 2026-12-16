@@ -67,6 +67,7 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 ## Security hardening added in the current branch
 - Signup requests are size-limited and capped at five attempts per source IP per UTC hour. Only a SHA-256-derived bucket key is stored; raw IP addresses are not persisted.
 - Affiliate redirect tracking skips obvious bot, crawler and social-preview user agents while still redirecting visitors.
+- Affiliate disclosures are displayed before the tracked product link; Adsterra snippets are wrapped with an explicit “Advertisement” label. India-facing disclosure language and the exact presentation still require owner/legal review.
 - Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
 
 ## Known gaps before production
