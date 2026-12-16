@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blog Autopilot</title>
+<style>
+:root{font-family:Inter,system-ui,sans-serif;color:#172033;background:#f5f7fb}*{box-sizing:border-box}body{margin:0}header{background:#14243b;color:#fff;padding:22px max(20px,calc((100% - 1080px)/2))}main{max-width:1080px;margin:24px auto;padding:0 18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:16px}.metric{font-size:30px;font-weight:750}.muted{color:#667085;font-size:13px}input,textarea,button{font:inherit;border-radius:8px;padding:10px;border:1px solid #cbd5e1;width:100%;margin:5px 0}button{background:#175cd3;color:#fff;border:0;font-weight:650;cursor:pointer}button.secondary{background:#344054}button:disabled{opacity:.5}label{font-size:13px;font-weight:650}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #edf0f4;font-size:14px}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.status{padding:3px 8px;border-radius:20px;background:#eef4ff;font-size:12px}@media(max-width:600px){.row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Blog Autopilot</h1><div>Daily content • SEO/AEO • Adsterra • Affiliate tracking</div></header>
+<main>
+<section class="card">
+<h2>Connect control panel</h2><p class="muted">Enter the Worker admin token for this session. It is held in memory only and is not saved in browser storage.</p>
+<label>Admin token</label><input id="token" type="password" autocomplete="off" placeholder="Worker ADMIN_TOKEN">
+<button id="connect">Connect and load dashboard</button><p id="message" class="muted" aria-live="polite"></p>
+</section>
+<section class="grid">
+<div class="card"><div class="muted">Articles</div><div class="metric" id="articleCount">—</div><div class="muted">Draft and published</div></div>
+<div class="card"><div class="muted">Verified subscribers</div><div class="metric" id="subscriberCount">—</div><div class="muted">Email + WhatsApp</div></div>
+<div class="card"><div class="muted">Daily target</div><div class="metric">1</div><div class="muted">One quality article</div></div>
+<div class="card"><div class="muted">Monetization rule</div><div class="metric">3 + 1</div><div class="muted">Up to 3 ads, exactly 1 affiliate link</div></div>
+</section>
+<section class="row">
+<div class="card"><h2>Set next topic</h2><label>Research topic</label><textarea id="topic" rows="3" placeholder="Example: How to speed up a Blogger website without paid plugins"></textarea><button id="saveTopic">Save topic</button></div>
+<div class="card"><h2>Add affiliate product</h2><label>Product name</label><input id="productName"><label>Merchant / program</label><input id="merchant"><label>Affiliate URL (HTTPS)</label><input id="affiliateUrl" type="url"><label>What problem does it solve?</label><textarea id="productDescription" rows="2"></textarea><button id="saveProduct">Save product</button></div>
+</section>
+<section class="card"><h2>Article generation</h2><p class="muted">Generation uses the configured AI provider. Auto-publishing remains disabled until Blogger and ad rendering tests are complete.</p><button id="generate">Generate today's article</button><pre id="generationResult" class="muted" style="white-space:pre-wrap"></pre></section>
+<section class="card"><h2>Recent articles</h2><button class="secondary" id="refresh">Refresh articles</button><div style="overflow:auto"><table><thead><tr><th>Title</th><th>Topic</th><th>Status</th><th>URL</th></tr></thead><tbody id="articles"><tr><td colspan="4">Connect to load articles.</td></tr></tbody></table></div></section>
+</main>
+<script>
+let adminToken="";
+const $=id=>document.getElementById(id);
+async function api(path,body){const r=await fetch(path,{method:body?"POST":"GET",headers:{"authorization":"Bearer "+adminToken,"content-type":"application/json"},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw Error(d.error||("HTTP "+r.status));return d;}
+function note(s){$("message").textContent=s;}
+async function load(){const d=await api("/api/dashboard");$("articleCount").textContent=(d.articles||[]).reduce((n,x)=>n+Number(x.count),0);$("subscriberCount").textContent=(d.subscribers||[]).reduce((n,x)=>n+Number(x.count),0);await articles();}
+async function articles(){const d=await api("/api/articles");$("articles").innerHTML=(d||[]).map(a=>"<tr><td>"+escapeHtml(a.title)+"</td><td>"+escapeHtml(a.topic)+"</td><td><span class='status'>"+escapeHtml(a.status)+"</span></td><td>"+(a.blogger_url?"<a target='_blank' rel='noopener' href='"+escapeHtml(a.blogger_url)+"'>Open</a>":"—")+"</td></tr>").join("")||"<tr><td colspan='4'>No articles yet.</td></tr>";}
+function escapeHtml(s){return String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+$("connect").onclick=async()=>{adminToken=$("token").value;try{await load();note("Connected.");}catch(e){adminToken="";note(e.message);}};
+$("refresh").onclick=async()=>{try{await load();note("Dashboard refreshed.");}catch(e){note(e.message);}};
+$("saveTopic").onclick=async()=>{try{await api("/api/settings/topic",{topic:$("topic").value});note("Topic saved.");}catch(e){note(e.message);}};
+$("saveProduct").onclick=async()=>{try{const d=await api("/api/affiliate-products",{name:$("productName").value,merchant:$("merchant").value,url:$("affiliateUrl").value,description:$("productDescription").value});note("Affiliate product saved: "+d.id);}catch(e){note(e.message);}};
+$("generate").onclick=async()=>{const b=$("generate");b.disabled=true;try{const d=await api("/api/articles/generate",{});$("generationResult").textContent=JSON.stringify(d,null,2);await load();}catch(e){$("generationResult").textContent=e.message;}finally{b.disabled=false;}};
+</script>
+</body></html>
