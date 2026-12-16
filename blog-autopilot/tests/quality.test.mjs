@@ -28,3 +28,8 @@ test("quality gate requires headings, minimum length and sources", async () => {
   assert.match(src, /article below 800 words/);
   assert.match(src, /two sources required/);
 });
+test("daily topic discovery uses a prioritized backlog", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /FROM topic_queue WHERE status='queued' ORDER BY priority DESC/);
+  assert.match(src, /UPDATE topic_queue SET status='used'/);
+});
