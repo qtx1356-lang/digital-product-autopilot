@@ -284,3 +284,12 @@ test("published articles disclose AI assistance and do not claim unperformed pro
   assert.match(src, /This guide was prepared with AI assistance/);
   assert.match(src, /we do not claim hands-on testing unless the article explicitly describes it/);
 });
+
+test("dashboard encodes query text and only links to HTTPS page URLs", async () => {
+  const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(page, /function safeHttpsUrl/);
+  assert.match(page, /u\.protocol===["']https:/);
+  assert.match(page, /encodeURIComponent\(q\.query_text\)/);
+  assert.match(page, /decodeURIComponent\(b\.dataset\.topic\)/);
+  assert.match(page, /safeHttpsUrl\(p\.page_url\)/);
+});
