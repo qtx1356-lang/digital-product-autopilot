@@ -229,3 +229,13 @@ test("article source fetching requires approved domains and rejects redirects", 
   assert.match(cfg, /fetch_redirect_error/);
   assert.match(cfg, /SOURCE_DOMAIN_ALLOWLIST/);
 });
+
+test("generated articles must cite sources inline and render a linked references list", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /at least two distinct inline source citations required/);
+  assert.match(src, /inline citation index does not match source list/);
+  assert.match(src, /function addSourceReferences/);
+  assert.match(src, /Sources and further reading/);
+  assert.match(src, /a\.html=addSourceReferences\(a\.html,a\.sources\)/);
+  assert.match(src, /Cite relevant factual claims with \[\[1\]\], \[\[2\]\]/);
+});
