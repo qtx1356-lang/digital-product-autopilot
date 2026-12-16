@@ -42,6 +42,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 - GET /health — public health check.
 - POST /api/subscribers — capture explicit channel-specific consent; contact remains unverified.
 - GET /subscribe — public email/WhatsApp signup page.
+- GET /privacy — draft privacy notice; replace contact details and review legal applicability before launch.
 - GET /verify?token=... and POST /verify — one-time email double opt-in confirmation; GET alone does not activate a subscription.
 - WhatsApp inbound message `SUBSCRIBE <token>` confirms the number through the signed Meta webhook.
 - GET /unsubscribe?subscriber=ID — public opt-out.
