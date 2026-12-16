@@ -8,6 +8,8 @@
 <p>If you subscribe, we collect the email address or WhatsApp number you provide, the channel-specific consent wording, the time and source of your consent, and whether you confirmed or opted out. We use one-time confirmation tokens to verify that you control the contact channel.</p>
 <h2>How we use it</h2>
 <p>We use subscriber information to send up to one new-article update per day, manage delivery, prevent duplicate messages and honor unsubscribe requests. We do not use purchased or scraped contact lists.</p>
+<h2>Abuse prevention</h2>
+<p>To limit automated signup abuse, the signup service uses the request IP address transiently to calculate a one-way, time-bucketed hash. The raw IP address is not stored in the signup rate-limit table; the hashed rate-limit bucket is retained for no more than 48 hours. Cloudflare may independently process network and security metadata as part of providing the service.</p>
 <h2>Service providers</h2>
 <p>Email delivery may be handled by Resend. WhatsApp messages and confirmation events are handled through Meta's WhatsApp Business Platform. Site traffic and advertising performance may be measured using Google Analytics, Google Search Console and Adsterra. Those providers process information under their own terms and privacy notices.</p>
 <h2>Affiliate links and advertising</h2>
