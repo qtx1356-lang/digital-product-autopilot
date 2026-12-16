@@ -266,3 +266,21 @@ test("subscriber activation requires successful one-time token consumption", asy
   assert.match(src, /EXISTS\(SELECT 1 FROM subscriber_verification_tokens WHERE id=\? AND used_at=\?\)/);
   assert.match(src, /results\?\.\[0\].*results\?\.\[1\]/);
 });
+
+test("Search Console intelligence suggests page refreshes and non-overlapping query topics", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(src, /refreshCandidates/);
+  assert.match(src, /topicCandidates/);
+  assert.match(src, /p\.impressions>=100&&p\.position>=5&&p\.position<=30/);
+  assert.match(src, /q\.impressions>=20&&q\.position>=3&&q\.position<=30/);
+  assert.match(src, /SELECT title,topic FROM articles/);
+  assert.match(page, /Pages worth refreshing/);
+  assert.match(page, /Potential new topics from real searches/);
+  assert.match(page, /Use as next topic/);
+});
+test("published articles disclose AI assistance and do not claim unperformed product testing", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /This guide was prepared with AI assistance/);
+  assert.match(src, /we do not claim hands-on testing unless the article explicitly describes it/);
+});
