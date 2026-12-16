@@ -33,3 +33,18 @@ test("daily topic discovery uses a prioritized backlog", async () => {
   assert.match(src, /FROM topic_queue WHERE status='queued' ORDER BY priority DESC/);
   assert.match(src, /UPDATE topic_queue SET status='used'/);
 });
+
+test("campaign sending is restricted to verified subscribers and supports opt-out", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /verified_at IS NOT NULL AND opted_out_at IS NULL/);
+  assert.match(src, /if\(!s\|\|!s\.verified_at\|\|s\.opted_out_at\)/);
+  assert.match(src, /\/unsubscribe/);
+  assert.match(src, /WHATSAPP_TEMPLATE_NAME/);
+  assert.match(src, /RESEND_API_KEY/);
+});
+test("WhatsApp webhook validates Meta signatures and handles STOP keywords", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.match(src, /x-hub-signature-256/);
+  assert.match(src, /META_APP_SECRET/);
+  assert.match(src, /STOPALL.*UNSUBSCRIBE.*CANCEL/);
+});
