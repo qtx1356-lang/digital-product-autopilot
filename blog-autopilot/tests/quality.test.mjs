@@ -214,7 +214,7 @@ test("privacy notice discloses temporary hashed signup abuse-prevention data", a
 test("affiliate disclosure appears before the tracked product link and ad slots are labeled", async () => {
   const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
   assert.match(src, /Affiliate disclosure:/);
-  assert.match(src, /<aside class=\\"adsterra-ad\\" aria-label=\\"Advertisement\\"><small>Advertisement<\\/small>/);
-  assert.match(src, /rel=\\"sponsored nofollow noopener\\"/);
+  assert.match(src, /<aside class="adsterra-ad" aria-label="Advertisement"><small>Advertisement<\/small>/);
+  assert.match(src, /rel="sponsored nofollow noopener"/);
   assert.ok(src.indexOf("Affiliate disclosure:") < src.indexOf("View product"));
 });
