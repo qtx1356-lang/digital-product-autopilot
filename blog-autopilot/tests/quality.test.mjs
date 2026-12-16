@@ -303,3 +303,20 @@ test("Adsterra configuration preserves original slot numbers when earlier slots 
   assert.match(src, /if\(code&&out\.includes\(marker\)\)/);
   assert.match(src, /Ad placements must be spaced apart/);
 });
+
+test("Blogger OAuth uses one-time state, offline access and exact callback, then encrypts refresh tokens", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../migrations/0014_blogger_oauth.sql", import.meta.url), "utf8");
+  const dashboard = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(src, /oauth\/blogger\/callback/);
+  assert.match(src, /auth\.searchParams\.set\('scope','https:\/\/www\.googleapis\.com\/auth\/blogger'\)/);
+  assert.match(src, /auth\.searchParams\.set\('access_type','offline'\)/);
+  assert.match(src, /state_hash/);
+  assert.match(src, /AES-GCM/);
+  assert.match(src, /blogger\/v3\/blogs\/byurl/);
+  assert.match(src, /blogger_oauth_credentials/);
+  assert.match(src, /api\/blogger\/status/);
+  assert.match(migration, /blog_id TEXT NOT NULL/);
+  assert.match(migration, /blog_url TEXT NOT NULL/);
+  assert.match(dashboard, /Connect Blogger with Google/);
+});
