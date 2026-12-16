@@ -22,7 +22,7 @@ A separate project folder and development branch for the new Blogger + Adsterra 
 ## Required configuration
 Worker variables: SITE_BRAND, AUTO_PUBLISH (false initially).
 Secrets: ADMIN_TOKEN, CONTENT_AI_URL, CONTENT_AI_KEY, optional CONTENT_AI_MODEL, BLOGGER_CLIENT_ID, BLOGGER_CLIENT_SECRET, BLOGGER_REFRESH_TOKEN, BLOGGER_BLOG_ID, ADSTERRA_AD_CODE_1, ADSTERRA_AD_CODE_2, ADSTERRA_AD_CODE_3.
-Search Console secrets: GSC_CLIENT_ID, GSC_CLIENT_SECRET, GSC_REFRESH_TOKEN; variable GSC_SITE_URL must exactly match the verified Search Console property. GA4 secrets: GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN; variable GA4_PROPERTY_ID must be the numeric Analytics property ID.
+Search Console secrets: GSC_CLIENT_ID, GSC_CLIENT_SECRET, GSC_REFRESH_TOKEN; variable GSC_SITE_URL must exactly match the verified Search Console property. GA4 secrets: GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN; variable GA4_PROPERTY_ID must be the numeric Analytics property ID. Adsterra publisher secret: ADSTERRA_API_TOKEN; optional variable ADSTERRA_DOMAIN_ID filters stats to one approved website.
 
 Marketing secrets: RESEND_API_KEY, MARKETING_FROM_EMAIL, PUBLIC_BASE_URL, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_TEMPLATE_NAME, WHATSAPP_TEMPLATE_LANGUAGE, META_APP_SECRET, WHATSAPP_VERIFY_TOKEN.
 
@@ -31,7 +31,7 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 ## Setup gates
 1. Create a NEW D1 database specifically for this project. Do not reuse the StudentSuccess AI or FreelancePilot databases.
 2. Replace the database ID placeholder in wrangler.toml.
-3. Apply migrations 0001–0010 and deploy only to an isolated preview.
+3. Apply migrations 0001–0011 and deploy only to an isolated preview.
 4. Configure a genuine affiliate product and one research topic before the first generation test.
 5. Connect Blogger OAuth with the Blogger API scope and test a draft first.
 6. Obtain Adsterra ad snippets and ads.txt content from the real publisher account; do not invent them.
@@ -52,6 +52,8 @@ Never commit API keys, OAuth refresh tokens, phone numbers or subscriber data.
 - GET /api/affiliate-clicks — authenticated last-30-day affiliate click totals and article attribution.
 - POST /api/analytics/ga4/sync — authenticated GA4 last-30-day daily pageview sync.
 - GET /api/analytics/ga4/performance — authenticated pageviews, sessions, users and progress toward 500,000 monthly views.
+- POST /api/monetization/adsterra/sync — authenticated Adsterra Publisher API statistics sync.
+- GET /api/monetization/adsterra/performance — authenticated impressions, clicks, CTR, CPM and reported revenue.
 - GET /go/{product_id}?article={article_id} — records an outbound affiliate click and redirects to the active product URL.
 - GET /api/dashboard — authenticated counts.
 - GET /api/articles — authenticated recent articles.
