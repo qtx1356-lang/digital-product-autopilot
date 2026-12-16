@@ -161,3 +161,13 @@ test("email verification GET does not activate a subscription before a button PO
   assert.match(src, /prevents email link scanners from activating subscriptions/);
   assert.match(src, /u\.pathname==='\/verify'&&req\.method==='POST'/);
 });
+
+test("public signup and generated article CTA link to the privacy notice", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const page = await readFile(new URL("../public/subscribe.html", import.meta.url), "utf8");
+  const privacy = await readFile(new URL("../public/privacy.html", import.meta.url), "utf8");
+  assert.match(src, /u\.pathname==='\/privacy'/);
+  assert.match(src, /privacyLink/);
+  assert.match(page, /href="\/privacy"/);
+  assert.match(privacy, /Draft operational notice/);
+});
