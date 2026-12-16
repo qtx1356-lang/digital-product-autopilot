@@ -332,6 +332,7 @@ test("Blogger private-draft transfer is admin-gated, never public, and guarded a
   assert.match(src, /blogger_draft_status='submitting'/);
   assert.match(src, /already being submitted/);
   assert.match(src, /outcome is uncertain/);
+  assert.match(src, /without a Blogger post ID/);
   assert.match(src, /blogger_draft_status='submitted'/);
   assert.match(migration, /blogger_draft_status TEXT NOT NULL DEFAULT 'not_submitted'/);
   assert.match(dashboard, /Send latest article as private Blogger draft/);
