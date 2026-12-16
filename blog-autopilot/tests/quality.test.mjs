@@ -253,3 +253,9 @@ test("dashboard does not expose manual subscriber verification", async () => {
   assert.match(page, /Awaiting confirmation/);
   assert.match(page, /Subscriptions activate only after the contact completes/);
 });
+
+test("credential-bearing provider requests reject HTTP redirects", async () => {
+  const src = await readFile(new URL("../src/index.js", import.meta.url), "utf8");
+  const guarded = src.match(/redirect:(?:"error"|'error')/g) || [];
+  assert.ok(guarded.length >= 12, "expected redirect rejection on source checks and authenticated provider requests");
+});
