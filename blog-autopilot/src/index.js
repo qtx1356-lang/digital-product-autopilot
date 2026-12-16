@@ -126,7 +126,7 @@ async function syncSearchConsole(env){
  await env.DB.prepare("INSERT INTO audit_log(id,action,detail_json) VALUES(?,?,?)").bind(uid(),"search_console_sync",JSON.stringify({snapshot,periodStart,periodEnd,rows:total})).run();
  return {snapshot,periodStart,periodEnd,rows:total};
 }
-async async function searchConsoleInsights(env){
+async function searchConsoleInsights(env){
  const snap=await env.DB.prepare("SELECT MAX(snapshot_date) snapshot FROM search_console_snapshots").first();
  if(!snap?.snapshot)return {snapshot:null,queries:[],opportunities:[],refreshCandidates:[],topicCandidates:[]};
  const rows=(await env.DB.prepare("SELECT query_text,page_url,clicks,impressions,ctr,position FROM search_console_snapshots WHERE snapshot_date=? ORDER BY impressions DESC LIMIT 5000").bind(snap.snapshot).all()).results||[];
