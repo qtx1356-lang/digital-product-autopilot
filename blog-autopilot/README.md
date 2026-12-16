@@ -69,6 +69,7 @@ Admin requests use Authorization: Bearer ADMIN_TOKEN.
 - Affiliate redirect tracking skips obvious bot, crawler and social-preview user agents while still redirecting visitors.
 - Affiliate disclosures are displayed before the tracked product link; Adsterra snippets are wrapped with an explicit “Advertisement” label. India-facing disclosure language and the exact presentation still require owner/legal review.
 - Article-source requests are limited to domains in `SOURCE_DOMAIN_ALLOWLIST`, reject IP-literal hosts and non-default ports, and use Cloudflare's redirect-error mode so redirect destinations are not fetched. This reduces risk but is not a substitute for network-level SSRF controls against DNS rebinding.
+- Credential-bearing requests to the configured AI provider, Blogger, Google APIs, Adsterra, Resend and WhatsApp reject HTTP redirects to prevent authorization headers or API keys being forwarded to a different destination.
 - Email unsubscribe links now open a confirmation page; the state-changing opt-out happens only after a POST button action, reducing accidental unsubscribe by link scanners.
 - Subscriber verification is performed only through the one-time email token or signed WhatsApp confirmation message; no admin bypass endpoint or manual dashboard verification action remains.
 - Generated articles must contain at least two distinct inline source markers; the Worker converts them to linked citations and appends a numbered source list.
