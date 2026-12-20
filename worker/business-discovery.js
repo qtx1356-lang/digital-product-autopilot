@@ -218,31 +218,31 @@ function isBusinessWebsiteResult(item, url, segment, market) {
 export function isRelevantBusinessHomepage(candidate, audit) {
   const website = safePublicUrl(candidate?.website || "");
   if (!website) return false;
-  const host = website.hostname.toLowerCase().replace(/^www\\./, "");
+  const host = website.hostname.toLowerCase().replace(/^www\./, "");
   const title = String(audit?.title || "").toLowerCase();
   const body = String(audit?.text || "").toLowerCase();
   if (body.length < 100) return false;
   const combined = title + " " + body;
   const segmentPatterns = {
-    home_services: [/\\bplumb(?:er|ing)?|drain(?:age)?\\b/i, /\\bhvac|heating|air conditioning\\b/i, /\\belectric(?:ian|al)|wiring\\b/i, /\\broof(?:ing|er)|gutter\\b/i, /\\bcleaning|pest control\\b/i, /\\bhandyman|home repair|garage door\\b/i, /\\blandscap(?:e|ing)|painting\\b/i],
-    coaching: [/\\bcoach(?:ing)?\\b/i, /\\btutor(?:ing)?|test prep\\b/i, /\\btraining|academy|institute\\b/i, /\\bcourse|classes|learning program\\b/i, /\\bcareer development|professional development\\b/i],
-    professional_services: [/\\baccount(?:ing|ant)|bookkeeping|tax preparation\\b/i, /\\bconsult(?:ing|ant)|business advisory\\b/i, /\\barchitect(?:ure)?|engineering firm\\b/i, /\\blaw firm|legal services|attorney\\b/i, /\\bmarketing agency|design studio|branding\\b/i, /\\bfinancial advisory|wealth management\\b/i],
-    hospitality: [/\\bhotel|inn|resort|guesthouse|homestay\\b/i, /\\brestaurant|cafe|dining|catering\\b/i, /\\btour operator|travel company|guided tour\\b/i, /\\bbed and breakfast|lodging|accommodation\\b/i],
-    ecommerce: [/\\be-?commerce|online store|shop online\\b/i, /\\bshopping cart|add to cart|checkout\\b/i, /\\bproduct catalog(?:ue)?|product collection\\b/i, /\\bshipping|returns policy|order tracking\\b/i]
+    home_services: [/\bplumb(?:er|ing)?|drain(?:age)?\b/i, /\bhvac|heating|air conditioning\b/i, /\belectric(?:ian|al)|wiring\b/i, /\broof(?:ing|er)|gutter\b/i, /\bcleaning|pest control\b/i, /\bhandyman|home repair|garage door\b/i, /\blandscap(?:e|ing)|painting\b/i],
+    coaching: [/\bcoach(?:ing)?\b/i, /\btutor(?:ing)?|test prep\b/i, /\btraining|academy|institute\b/i, /\bcourse|classes|learning program\b/i, /\bcareer development|professional development\b/i],
+    professional_services: [/\baccount(?:ing|ant)|bookkeeping|tax preparation\b/i, /\bconsult(?:ing|ant)|business advisory\b/i, /\barchitect(?:ure)?|engineering firm\b/i, /\blaw firm|legal services|attorney\b/i, /\bmarketing agency|design studio|branding\b/i, /\bfinancial advisory|wealth management\b/i],
+    hospitality: [/\bhotel|inn|resort|guesthouse|homestay\b/i, /\brestaurant|cafe|dining|catering\b/i, /\btour operator|travel company|guided tour\b/i, /\bbed and breakfast|lodging|accommodation\b/i],
+    ecommerce: [/\be-?commerce|online store|shop online\b/i, /\bshopping cart|add to cart|checkout\b/i, /\bproduct catalog(?:ue)?|product collection\b/i, /\bshipping|returns policy|order tracking\b/i]
   };
   const patterns = segmentPatterns[candidate?.segment];
   if (!patterns) return false;
   const matches = patterns.filter(pattern => pattern.test(combined)).length;
   const titleMatch = patterns.some(pattern => pattern.test(title));
   if (!titleMatch && matches < 2) return false;
-  if (!/\\b(contact|about|services?|our team|locations?|address|call|quote|book|appointment|pricing|hours)\\b/i.test(body)) return false;
+  if (!/\b(contact|about|services?|our team|locations?|address|call|quote|book|appointment|pricing|hours)\b/i.test(body)) return false;
 
-  const indiaEvidence = /\\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\\b/i.test(combined);
+  const indiaEvidence = /\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\b/i.test(combined);
   const indiaDomain = host.endsWith(".in") || host.endsWith(".co.in");
   if (candidate.market === "india" && !indiaDomain && !indiaEvidence) return false;
 
-  const internationalEvidence = /\\b(united states|usa|united kingdom|uk|canada|australia|new zealand|united arab emirates|uae|dubai|abu dhabi|london|manchester|toronto|vancouver|sydney|melbourne|auckland|wellington|new york|houston|dallas|austin|oklahoma city|columbus|chicago|los angeles|san francisco|seattle|denver|miami|boston|atlanta|phoenix|tampa|orlando)\\b/i.test(combined);
-  const internationalDomain = /\\.(uk|co\\.uk|ca|com\\.au|au|co\\.nz|nz|ae)$/i.test(host);
+  const internationalEvidence = /\b(united states|usa|united kingdom|uk|canada|australia|new zealand|united arab emirates|uae|dubai|abu dhabi|london|manchester|toronto|vancouver|sydney|melbourne|auckland|wellington|new york|houston|dallas|austin|oklahoma city|columbus|chicago|los angeles|san francisco|seattle|denver|miami|boston|atlanta|phoenix|tampa|orlando)\b/i.test(combined);
+  const internationalDomain = /\.(uk|co\.uk|ca|com\.au|au|co\.nz|nz|ae)$/i.test(host);
   if (candidate.market === "international" && (indiaDomain || (!internationalEvidence && !internationalDomain))) return false;
   return true;
 }
