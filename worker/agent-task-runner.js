@@ -222,6 +222,13 @@ export async function processAgentTasks(env, limit = 2) {
     }
     try {
       const result = await executeTask(env, task);
+      // An action handler may atomically move its task to waiting_approval.
+      // Do not overwrite that durable pause with completed or retry transitions.
+      const current = await env.DB.prepare("SELECT status FROM agent_tasks WHERE id=? LIMIT 1").bind(task.id).first();
+      if (current?.status === "waiting_approval") {
+        processed.push({ taskId: task.id, role: task.agent_role, taskType: task.task_type, status: "waiting_approval", result });
+        continue;
+      }
       const completed = await transitionAgentTask(env, task.id, "completed", {
         result, message: "Agent task completed successfully"
       });
