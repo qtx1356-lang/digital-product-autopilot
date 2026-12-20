@@ -103,7 +103,8 @@ No Agents SDK Durable Object class, Workflow-based pipeline, approval decision A
 - Identical pending email approvals are deduplicated; migration 0017 adds one-time execution state and an index for pending payload uniqueness.
 - After approval, the dashboard exposes an explicit **Execute approved email** action. The sender re-reads the lead and draft, checks the SHA-256 digest, Gmail account, approval expiry, daily/hourly limits and existing send lock before calling Gmail.
 - A successful Gmail acceptance marks the approval executed. Definite rejection is recorded as failed; ambiguous outcomes are marked uncertain and locked against retries until Gmail Sent is reconciled. A changed draft or recipient requires a new approval.
-- WhatsApp sending still has its separate opt-in evidence gate and is not yet wired into this agent approval executor. Other consequential actions remain blocked until their own executors are implemented.
+- WhatsApp now uses the same owner-approval and one-time execution lifecycle, but requires a separately recorded recipient opt-in source and timestamp. The approval binds the recipient number, consent evidence, approved Meta template name/language, sender phone-number ID, API version and exact template parameters; all are rechecked before sending. Uncertain Meta outcomes remain locked until the owner checks Meta message history and explicitly reconciles the attempt.
+- Other consequential actions remain blocked until their own executors are implemented.
 
 ### Deployment boundary
 
