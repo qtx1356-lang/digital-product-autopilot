@@ -430,6 +430,8 @@ function isDemoRecord(record){
  return /\b(?:demo|test)\b/i.test(label);
 }
 const servicePackages=[
+ {id:"quick-fix",name:"Website Quick-Fix Starter",range:[2999,4999],unit:"one-time",effort:"1–3 working days",hours:[4,8],problem:"A small business has a few visible website issues that are blocking trust or enquiries.",deliverables:["Fix up to 2 clearly agreed homepage or contact-flow issues","Mobile layout and contact-link checks","Basic title and meta-description corrections where appropriate","Before/after QA notes and a short handover"],excludes:"No redesign, paid licences, hosting changes or guaranteed traffic gains; work is limited to the agreed two fixes."},
+ {id:"growth-care",name:"Website + SEO + AI Search Care",range:[3999,6999],unit:"per month",effort:"Monthly retainer",hours:[8,14],problem:"A business wants steady website improvements and useful search-ready information without hiring a full-time marketer.",deliverables:["Monthly technical website health and indexability check","Up to 2 priority page or content improvements per month","Answer-focused FAQs and clear business/service information","Structured data review only where valid and useful","Monthly Search Console or analytics summary where access is provided"],excludes:"No guaranteed rankings, AI citations, leads or revenue; no ad spend, backlink schemes or unlimited content."},
  {id:"aeo-seo",name:"SEO + AI Search Readiness Sprint",range:[7500,15000],unit:"one-time",effort:"3–5 working days",hours:[12,20],problem:"Important pages are hard to discover, understand or trust.",deliverables:["Technical and on-page SEO review for up to 5 priority pages","Search intent and content-gap recommendations","Clear answer-led sections for real customer questions","Structured data review only where it is valid and useful","Prioritised implementation checklist and measurement plan"],excludes:"No ranking, AI citation or traffic guarantees; no paid links or mass-generated pages."},
  {id:"wordpress-fix",name:"WordPress Website Repair",range:[5000,12000],unit:"one-time",effort:"2–5 working days",hours:[8,16],problem:"A site has usability, layout, broken-page or basic performance issues.",deliverables:["Review of up to 5 agreed pages","Fix up to 5 clearly scoped issues","Mobile layout and form checks","Basic image and asset optimisation","Before/after QA notes"],excludes:"New custom features, premium licences, hosting and major redesigns are quoted separately."},
  {id:"business-site",name:"Small Business Website",range:[15000,35000],unit:"one-time",effort:"2–4 weeks",hours:[30,55],problem:"A business needs a credible mobile-friendly site that generates enquiries.",deliverables:["Up to 5 core pages using an agreed theme or starter design","Responsive layout and contact/enquiry form","Basic technical SEO and metadata","Analytics/Search Console setup where access is provided","Launch checklist and handover"],excludes:"E-commerce, custom integrations, copywriting beyond agreed pages, hosting and paid themes are separate."},
@@ -458,6 +460,25 @@ function copyServiceBrief(index){
  const textBody=p.name+"\nProblem solved: "+p.problem+"\nDeliverables:\n- "+p.deliverables.join("\n- ")+"\nScope exclusions: "+p.excludes+"\nIndicative India planning range: "+formatINR(p.range[0])+"–"+formatINR(p.range[1])+" ("+p.unit+"). Final quote subject to agreed scope, effort, revisions, taxes and third-party costs.";
  if(navigator.clipboard?.writeText){navigator.clipboard.writeText(textBody).then(()=>toast("Service brief copied. Review and customise before sending."),()=>toast("Clipboard unavailable in this browser."));}
  else toast("Clipboard unavailable in this browser.");
+}
+function renderRevenueGoal(){
+ const target=30000,now=new Date(),monthStart=new Date(now.getFullYear(),now.getMonth(),1);
+ const paid=(db.payments||[]).filter(p=>{
+  if(String(p.status||"").trim().toLowerCase()!=="paid")return false;
+  const raw=p.createdAt||p.created_at||p.updatedAt||p.updated_at;
+  if(!raw)return false;
+  const stamp=new Date(raw).getTime();
+  return Number.isFinite(stamp)&&stamp>=monthStart.getTime()&&stamp<=now.getTime();
+ });
+ const collected=paid.reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0);
+ const days=Math.max(1,now.getDate()),remaining=Math.max(0,target-collected),progress=Math.min(100,Math.round(collected/target*100));
+ const put=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+ put("growth-monthly-collected",formatINR(collected));
+ put("growth-monthly-remaining",formatINR(remaining));
+ put("growth-daily-average",formatINR(collected/days));
+ put("growth-monthly-progress",progress+"%");
+ const bar=$("growth-monthly-progress-bar");if(bar)bar.style.width=progress+"%";
+ const track=bar?.parentElement;if(track)track.setAttribute("aria-valuenow",String(progress));
 }
 function recommendServicePackage(opportunity){
  const text=[opportunity?.title,opportunity?.description,opportunity?.notes].filter(Boolean).join(" ").toLowerCase();
@@ -513,6 +534,7 @@ function render(){
  $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=visibleProposalCount;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt).length;$("stat-scheduled-emails").textContent=db.proposals.filter(p=>p.status==="Scheduled").length;$("stat-projects").textContent=db.projects.filter(p=>String(p.status||"").trim()==="In progress"&&!isDemoRecord(p)).length;$("stat-projects-won").textContent=db.projects.filter(p=>["Client approved","Won"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length;$("stat-projects-delivered").textContent=db.projects.filter(p=>String(p.status||"").trim()==="Completed"&&!isDemoRecord(p)).length;$("stat-client-replies").textContent=db.proposals.filter(p=>!!p.replyReceivedAt).length;
  $("stat-due").textContent=money(db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/\b(?:demo|test)\b/i.test(String(p.client||"")+" "+String(p.name||""))).reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0));
  renderAttentionCenter();
+  renderRevenueGoal();
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
  const overviewSentProposals=db.proposals.filter(p=>p.sentAt||p.status==="Sent"||p.deliveryStatus==="bounced").sort((a,b)=>new Date(b.sentAt||b.createdAt||0)-new Date(a.sentAt||a.createdAt||0)).slice(0,8);$("overview-sent-proposals").innerHTML=overviewSentProposals.length?overviewSentProposals.map(p=>{const bounced=p.deliveryStatus==="bounced";const label=bounced?"BOUNCED — NOT DELIVERED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT — DELIVERY NOT CONFIRMED";const detail=bounced?(p.deliveryError||"Gmail reported that this address could not receive the email."):(p.clientEmail||"Recipient not recorded");return card(p.title,detail,date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),label);}).join(''):'<div class="empty">No proposal emails have been sent yet.</div>';
  const emailAttempts=db.proposals.filter(p=>!!p.sentAt||p.deliveryStatus==="bounced");
@@ -943,7 +965,8 @@ async function runBusinessDiscovery(){
  if(!cloudMode){toast("Sign in to the secure cloud workspace before running discovery.");return;}
  const button=$("run-business-discovery"),status=$("business-discovery-status");
  const market=$("business-market")?.value||"both",segment=$("business-segments")?.value||"both";
- const segments=segment==="both"?["home_services","coaching"]:[segment];
+ const segmentMap={both:["home_services","coaching","professional_services","hospitality","ecommerce"],home_services:["home_services"],coaching:["coaching"],professional_services:["professional_services"],hospitality:["hospitality"],ecommerce:["ecommerce"]};
+ const segments=segmentMap[segment]||segmentMap.both;
  button.disabled=true;button.textContent="Searching and auditing…";
  if(status)status.textContent="Searching public business websites and checking candidate homepages. This may take a minute.";
  try{
