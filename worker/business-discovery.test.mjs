@@ -122,3 +122,41 @@ test("an existing send lock blocks a duplicate request before contacting Meta", 
   }
   assert.equal(fetchCalled, false);
 });
+
+
+const homepage = (title, text) => ({ title, text });
+test("homepage qualification rejects an unrelated financial-services site tagged as coaching", () => {
+  assert.equal(isRelevantBusinessHomepage(
+    { website: "https://mywfg.com/", segment: "coaching", market: "international" },
+    homepage("MyWFG", "Financial services and insurance solutions for families. Contact our team to learn about retirement planning and financial protection.")
+  ), false);
+});
+test("homepage qualification rejects a US plumbing site from the India market", () => {
+  assert.equal(isRelevantBusinessHomepage(
+    { website: "https://example.com/", segment: "home_services", market: "india" },
+    homepage("Plumbing and Drain Services", "We provide plumbing repair, drain cleaning, water heater installation and emergency plumbing services in Houston, Texas. Contact our team for a quote.")
+  ), false);
+});
+test("homepage qualification accepts an India-based home-services business with matching evidence", () => {
+  assert.equal(isRelevantBusinessHomepage(
+    { website: "https://example.in/", segment: "home_services", market: "india" },
+    homepage("Plumbing and Drain Services in Dhanbad", "We provide plumbing repair, drain cleaning and water heater installation across Dhanbad, Jharkhand, India. Contact our team for service quotes and emergency repairs.")
+  ), true);
+});
+test("homepage qualification accepts a matching international local-service business", () => {
+  assert.equal(isRelevantBusinessHomepage(
+    { website: "https://example.co.uk/", segment: "home_services", market: "international" },
+    homepage("Heating and Plumbing Services London", "Our heating, plumbing and boiler repair team serves homes across London, United Kingdom. Contact us for a quote, emergency callouts and scheduled maintenance.")
+  ), true);
+});
+test("homepage qualification rejects known hotel booking aggregators", () => {
+  assert.equal(isRelevantBusinessHomepage(
+    { website: "https://www.booking.com/", segment: "hospitality", market: "india" },
+    homepage("Hotels and Accommodation", "Book hotels, resorts and accommodation around the world. Contact customer support for help with reservations and travel.")
+  ), false);
+});
+test("missing optional FAQ or entity schema does not reduce AEO heuristic score", () => {
+  const result = auditAeo("<html><h1>Home services</h1><h2>Our services</h2></html>", "Our team provides plumbing services and product installation. Contact us at our address. Read customer testimonials and learn about our qualifications and service area.");
+  assert.equal(result.findings.find(x => x.key === "entity_schema")?.points, 0);
+  assert.equal(result.findings.find(x => x.key === "faq_content")?.points, 0);
+});
