@@ -31,4 +31,4 @@ jobs:
       - name: Run WhatsApp consent and send-guard regression tests
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
-        run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.businessfix.toml --outdir=/tmp/businessfix-worker-build
