@@ -22,6 +22,8 @@ Digital Growth Autopilot is a business-discovery and problem-solving workspace b
 These are test prices for early sales, not validated market averages. A December 2026 review of published Indian provider prices found:
 - Veridian Code's Q4 2026 index reports a starter-website median of ₹8,745 (middle 50%: ₹5,124–₹12,999) and a business/CMS website median of ₹19,999 (middle 50%: ₹12,999–₹34,999), based on the provider prices it sampled. [Source](https://veridiancode.com/tools/agency-quote-checker)
 - ScaleSaathi lists a 5-page starter website at ₹5,999, a 10-page business website at ₹14,999, Local SEO at ₹6,999/month and Standard SEO at ₹12,999/month. [Source](https://scalesaathi.in/website-app-development-seo-services/)
+- Dadhich Tech lists a starter website at ₹9,999, a business website at ₹24,999 and Local SEO at ₹7,999/month. [Source](https://dadhichtechnologies.in/pricing)
+- Afwan Tech lists Local SEO at ₹15,000/month and a 5–10 page WordPress site from ₹15,999. [Source](https://www.afwantech.com/pricing)
 - OneCity lists Local SEO at ₹15,000–₹25,000/month for a broader package including up to 15 pages and technical/local work. [Source](https://onecity.co.in/seo-pricing-india)
 
 These are advertised examples, not a universal market rate. The current quick-fix price is intentionally lower because it covers only two scoped fixes, not a new website. The monthly-care and local-presence prices are entry-level, limited-scope packages; increase the quote when implementation, page count, reporting or competition requires more work.
@@ -50,9 +52,9 @@ AEO (Answer Engine Optimization) is an additional service layer, not a replaceme
 - Valid structured data only where it accurately represents visible page content.
 - Measurement of search and AI visibility only where reliable data is available.
 
-Google's current guidance says its AI search experiences build on existing Search foundations. No special AI schema or `llms.txt` file is required to appear in AI features. FAQ content is useful when it answers real customer questions, not as a universal ranking requirement. The audit therefore gives no penalty merely for missing optional FAQ or business-entity schema.
+Google's current December 2026 guidance says AI Search features rely on existing Search foundations, crawlability, helpful and reliable content, and technical eligibility. It explicitly says no special `llms.txt` file or schema is required for AI visibility; structured data remains useful for eligible rich results where supported. Google also points site owners to Search Console's generative-AI reporting to measure actual performance. The audit therefore gives no penalty merely for missing optional FAQ or business-entity schema and does not claim AI citation visibility from a homepage scan.
 
-Reference: [Google Search Central — AI features and your website](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide).
+References: [Google Search Central — AI optimization guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) and [structured data supported features](https://developers.google.com/search/docs/appearance/structured-data/search-gallery).
 
 Scores are diagnostic heuristics, not Google rankings, proof of AI visibility, or evidence that a business is losing revenue. The automated homepage check is not a full technical, accessibility, security, content or conversion audit.
 
@@ -116,6 +118,8 @@ After 30–50 manually reviewed qualified prospects, compare segments and market
 - Existing legacy email drafts for unverified prospects are blocked; a fresh draft is generated after re-verification.
 - Two legacy leads are automatically re-audited per two-hour operations cycle, prioritising those with public email addresses.
 - AEO scoring no longer penalises missing optional FAQ or entity schema, and optional signals are excluded from proposal claims.
+- Homepage audit no longer penalises missing homepage forms or booking wording when direct contact or a contact-page path is present.
+- Owner-triggered Google PageSpeed Insights mobile audits report Lighthouse scores, lab metrics, available CrUX field data and prioritized opportunities; tests are not run automatically against every discovered site.
 - Social-media and video-editing offers have been removed from the service catalogue.
 - Deployment CI runs prospect qualification regression tests before Worker deployment.
 - Production D1 includes migration `0014_business_lead_qualification.sql`.
