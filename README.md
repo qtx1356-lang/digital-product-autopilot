@@ -13,7 +13,7 @@ Initial offers include a ₹2,999–₹4,999 Website Quick-Fix Starter, ₹3,999
 - Dashboard: https://businessfix-ai-preview.pages.dev/freelancing.html
 - API Worker: `businessfix-ai-api`
 - D1 database: `businessfix-ai-db`
-- Implementation branch: `feature/digital-growth-autopilot`
+- Main branch: `main`
 
 ## What is implemented
 
