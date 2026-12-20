@@ -302,7 +302,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       let accepted = 0;
       for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || !isBusinessWebsiteResult(result, parsed, segment, region.market)) continue;
+        if (!parsed || !isBusinessWebsiteResult(result, parsed, item.segment, item.region)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
