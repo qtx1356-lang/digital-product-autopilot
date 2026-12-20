@@ -116,12 +116,13 @@ export async function requestBusinessEmailApproval(env, input = {}) {
   const draftId = String(input.draftId || "").trim();
   if (!businessId || !draftId) throw new Error("Business and draft IDs are required.");
   const [lead, draft, connection] = await Promise.all([
-    env.DB.prepare("SELECT id,business_name,website_url,public_email,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first(),
+    env.DB.prepare("SELECT id,business_name,website_url,public_email,qualification_status,email_suppressed,email_suppression_reason FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first(),
     env.DB.prepare("SELECT id,business_id,channel,recipient,subject,body,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='email' LIMIT 1").bind(draftId,businessId).first(),
     env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner'").first()
   ]);
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("Re-audit and verify this business before requesting outreach approval.");
+  if (Number(lead.email_suppressed || 0) === 1) throw new Error("Email outreach is suppressed for this business (" + String(lead.email_suppression_reason || "recipient preference") + "). Do not request another email.");
   if (!draft || draft.status !== "draft") throw new Error("Only an existing unsent email draft can be approved.");
   const recipient = String(draft.recipient || "").trim();
   if (!recipient || !isValidPublicEmail(recipient, lead.website_url) ||
