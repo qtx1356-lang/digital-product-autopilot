@@ -3,7 +3,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
-import { decideAgentApproval } from "./agent-approvals.js";
+import { decideAgentApproval, requestBusinessEmailApproval, hashApprovalPayload } from "./agent-approvals.js";
 export { AgentApprovalWorkflow } from "./agent-approval-workflow.js";
 export { SupervisorAgent } from "./supervisor-agent.js";
 const RESOURCE_CONFIG = {
@@ -2078,6 +2078,17 @@ export default {
     if (businessDraftMatch && request.method === "POST") {
       try { return withCors(json(await createBusinessOutreachDraft(env, businessDraftMatch[1])), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not prepare outreach draft.").slice(0, 240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessEmailApprovalMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-approval$/);
+    if (businessEmailApprovalMatch && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        const result = await requestBusinessEmailApproval(env, { businessId: businessEmailApprovalMatch[1], draftId: body.draftId, lawfulBasisConfirmed: body.lawfulBasisConfirmed });
+        return withCors(json(result), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Could not request email approval.").slice(0,240) }, 400), origin, allowedOrigins);
+      }
     }
 
     const businessEmailSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-send$/);
