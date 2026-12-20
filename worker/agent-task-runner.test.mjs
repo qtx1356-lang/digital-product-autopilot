@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { processAgentTasks } from "./agent-task-runner.js";
+import { processAgentTasks, validateAiOpportunityAssessment } from "./agent-task-runner.js";
 
 function makeDb(taskType = "health_check") {
   let claimAvailable = true;
@@ -62,4 +62,18 @@ test("registered but not enabled task types fail closed", async () => {
   assert.equal(result.tasks[0].status, "failed");
   assert.match(result.tasks[0].error, /not enabled/);
   assert.ok(statements.some(item => item.values?.includes("task_failed")));
+});
+
+test("AI opportunity assessments are schema-checked and bounded before use", () => {
+  const valid = validateAiOpportunityAssessment({
+    score: 81, fit: "high", recommended_offer: "seo_aeo_sprint",
+    rationale: "Evidence supports a focused improvement sprint.",
+    evidence: ["Homepage audit identified missing metadata.", "AEO readiness score is low."]
+  });
+  assert.equal(valid.score, 81);
+  assert.equal(valid.recommendedOffer, "seo_aeo_sprint");
+  assert.equal(valid.evidence.length, 2);
+  assert.equal(validateAiOpportunityAssessment({ score: 140, fit: "high", recommended_offer: "website_build" }), null);
+  assert.equal(validateAiOpportunityAssessment({ score: 50, fit: "unknown", recommended_offer: "website_build" }), null);
+  assert.equal(validateAiOpportunityAssessment({ score: 50, fit: "medium", recommended_offer: "send_email" }), null);
 });
