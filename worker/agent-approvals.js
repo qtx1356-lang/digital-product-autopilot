@@ -1,5 +1,5 @@
 import { APPROVAL_ACTIONS, transitionAgentTask } from "./agent-orchestration.js";
-import { isValidPublicEmail } from "./business-discovery.js";
+import { isValidPublicEmail, buildBusinessWhatsAppApprovalPayload } from "./business-discovery.js";
 
 const MAX_APPROVAL_PAYLOAD_BYTES = 16000;
 const DEFAULT_EXPIRY_HOURS = 168;
@@ -164,4 +164,29 @@ export async function requestBusinessEmailApproval(env, input = {}) {
       .bind(String(error?.message || error).slice(0,500),taskId).run();
     throw error;
   }
+}
+
+export async function requestBusinessWhatsAppApproval(env, input = {}) {
+  if (!env?.DB) throw new Error("Database binding is unavailable.");
+  const businessId = String(input.businessId || "").trim();
+  const draftId = String(input.draftId || "").trim();
+  if (!businessId || !draftId) throw new Error("Business and WhatsApp draft IDs are required.");
+  if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure the Meta WhatsApp Cloud API and an approved template before requesting approval.");
+  const [lead,draft] = await Promise.all([
+    env.DB.prepare("SELECT id,business_name,website_url,phone_number,qualification_status,whatsapp_opt_in,whatsapp_opt_in_source,whatsapp_opt_in_at,aeo_findings_json,recommended_offer FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first(),
+    env.DB.prepare("SELECT id,business_id,channel,recipient,body,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='whatsapp' LIMIT 1").bind(draftId,businessId).first()
+  ]);
+  if (!lead) throw new Error("Business lead not found.");
+  if (lead.qualification_status !== "homepage_verified") throw new Error("Re-audit and verify this business before requesting WhatsApp approval.");
+  if (!lead.phone_number || Number(lead.whatsapp_opt_in)!==1 || !String(lead.whatsapp_opt_in_source||"").trim() || !lead.whatsapp_opt_in_at) throw new Error("WhatsApp sending requires a recorded, timestamped opt-in and its evidence source. A public phone number is not consent.");
+  if (!draft || draft.status !== "draft" || draft.recipient !== lead.phone_number) throw new Error("Only an unsent WhatsApp draft for the opted-in number can be approved.");
+  const payload=buildBusinessWhatsAppApprovalPayload(env,lead,draft);
+  const payloadSha256=await hashApprovalPayload(payload);
+  const existing=await env.DB.prepare("SELECT id,task_id,status,expires_at,workflow_status,execution_status FROM agent_approvals WHERE action_type='send_whatsapp' AND payload_sha256=? AND datetime(expires_at)>CURRENT_TIMESTAMP AND (status='pending' OR (status='approved' AND execution_status IN ('not_started','started','uncertain'))) ORDER BY requested_at DESC LIMIT 1").bind(payloadSha256).first();
+  if(existing)return {id:existing.id,taskId:existing.task_id,actionType:"send_whatsapp",status:existing.status,expiresAt:existing.expires_at,workflowStatus:existing.workflow_status,executionStatus:existing.execution_status,payloadSha256,reused:true};
+  const taskId=crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO agent_tasks (id,agent_role,task_type,entity_type,entity_id,status,input_json,started_at) VALUES (? ,'outreach','prepare_outreach','business_lead',?,'running',?,CURRENT_TIMESTAMP)").bind(taskId,businessId,JSON.stringify({businessId,draftId,approvalRequest:true,channel:"whatsapp"})).run();
+  await env.DB.prepare("INSERT INTO agent_events (task_id,agent_role,event_type,message,metadata_json) VALUES (?,'outreach','whatsapp_approval_task_created','WhatsApp approval task created from consent-verified draft',?)").bind(taskId,JSON.stringify({businessId,draftId})).run();
+  try { return await requestAgentApproval(env,{taskId,actionType:"send_whatsapp",payload}); }
+  catch(error){await env.DB.prepare("UPDATE agent_tasks SET status='failed',error_message=?,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'").bind(String(error?.message||error).slice(0,500),taskId).run();throw error;}
 }
