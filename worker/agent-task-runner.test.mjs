@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { processAgentTasks, validateAiOpportunityAssessment } from "./agent-task-runner.js";
 
-function makeDb(taskType = "health_check") {
+function makeDb(taskType = "health_check", statusAfterExecute = null) {
   let claimAvailable = true;
   const task = {
     id: "task-1", agent_role: taskType === "health_check" ? "supervisor" : "delivery",
@@ -30,6 +30,7 @@ function makeDb(taskType = "health_check") {
             claimAvailable = false;
             return { ...task, status: "running" };
           }
+          if (this.sql.includes("SELECT status FROM agent_tasks")) return { status: statusAfterExecute || "running" };
           if (this.sql.includes("SELECT * FROM agent_tasks WHERE id = ?")) return { ...task, status: "running" };
           if (this.sql.includes("UPDATE agent_tasks")) {
             const status = this.values[0];
@@ -76,4 +77,13 @@ test("AI opportunity assessments are schema-checked and bounded before use", () 
   assert.equal(validateAiOpportunityAssessment({ score: 140, fit: "high", recommended_offer: "website_build" }), null);
   assert.equal(validateAiOpportunityAssessment({ score: 50, fit: "unknown", recommended_offer: "website_build" }), null);
   assert.equal(validateAiOpportunityAssessment({ score: 50, fit: "medium", recommended_offer: "send_email" }), null);
+});
+
+test("a task that requests approval remains paused instead of being completed or retried", async () => {
+  const { DB, statements } = makeDb("health_check", "waiting_approval");
+  const result = await processAgentTasks({ DB }, 1);
+  assert.equal(result.processed, 1);
+  assert.equal(result.tasks[0].status, "waiting_approval");
+  assert.ok(!statements.some(item => item.values?.includes("task_completed")));
+  assert.ok(!statements.some(item => item.values?.includes("task_queued")));
 });
