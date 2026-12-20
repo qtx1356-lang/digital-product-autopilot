@@ -111,7 +111,17 @@ async function refreshAgentOverview(){
   for(const [status,id] of Object.entries(map)){const target=$("agent-count-"+id);if(target)target.textContent=Number(counts[status]||0).toLocaleString();}
   const rows=Array.isArray(data.recent)?data.recent:[];
   const target=$("agent-task-rows");
-  if(target)target.innerHTML=rows.length?rows.map(task=>'<tr><td>'+esc(task.agent_role)+'</td><td>'+esc(task.task_type)+'</td><td><span class="status-pill">'+esc(task.status)+'</span></td><td>'+Number(task.attempt_count||0)+' / '+Number(task.max_attempts||3)+'</td><td>'+esc(task.updated_at?date(task.updated_at):"—")+(task.error_message?'<div class="helper">'+esc(task.error_message)+'</div>':"")+'</td></tr>').join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
+  if(target)target.innerHTML=rows.length?rows.map(task=>{
+   let summary="";
+   try{
+    const result=JSON.parse(task.result_json||"null");
+    if(result&&Number.isFinite(Number(result.score)))summary='<div class="helper">Score '+Number(result.score)+'/100 · '+esc(result.fit||"")+' · '+esc(result.recommendedOffer||"")+' · '+esc(result.reasoningMode||"")+'</div>';
+    else if(result?.businessesFound!==undefined)summary='<div class="helper">'+Number(result.businessesFound)+' businesses found · '+Number(result.leadsSaved||0)+' saved</div>';
+    else if(result?.qualified!==undefined)summary='<div class="helper">'+(result.qualified?"Homepage verified":"Not qualified")+'</div>';
+    else if(result?.recipient!==undefined)summary='<div class="helper">'+(result.recipient?"Draft recipient: "+esc(result.recipient):"Draft created without a verified recipient")+'</div>';
+   }catch{}
+   return '<tr><td>'+esc(task.agent_role)+'</td><td>'+esc(task.task_type)+summary+'</td><td><span class="status-pill">'+esc(task.status)+'</span></td><td>'+Number(task.attempt_count||0)+' / '+Number(task.max_attempts||3)+'</td><td>'+esc(task.updated_at?date(task.updated_at):"—")+(task.error_message?'<div class="helper">'+esc(task.error_message)+'</div>':"")+'</td></tr>';
+  }).join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
   const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
   const approvalTarget=$("agent-pending-approvals");
   if(approvalTarget)approvalTarget.textContent=pending.length?pending.length+" owner approval(s) are waiting. Review them before any consequential action.":"No pending agent approvals.";
