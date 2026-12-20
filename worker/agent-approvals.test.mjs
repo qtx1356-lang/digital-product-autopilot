@@ -84,7 +84,7 @@ test("owner approval decision is bound to the stored payload and never executes 
   assert.equal(result.workflowNotified, true);
   assert.equal(result.sideEffectExecuted, false);
   assert.equal(sentEvent.payload.payloadSha256, payloadSha256);
-  assert.ok(statements.some(item => /approval_approved/.test(item.sql)));
+  assert.ok(statements.some(item => item.values.includes("approval_approved")));
 });
 
 test("approval decision cannot be replayed after it is no longer pending", async () => {
