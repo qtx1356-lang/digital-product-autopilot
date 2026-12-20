@@ -35,6 +35,8 @@ These are test prices, not market averages. Confirm scope, access, revisions, ti
 - Outreach and project-conversion actions are blocked for unverified prospects. Legacy email drafts are blocked pending re-verification.
 - Scheduled requalification of up to two legacy prospects per two-hour operations cycle, prioritising records with public email addresses.
 - Limited SEO and AEO diagnostic checks. Missing FAQ or business-entity schema is not treated as a required AI-search ranking factor.
+- On-demand Google PageSpeed Insights mobile reports for verified prospects, including Lighthouse performance/accessibility/best-practices/SEO scores, lab metrics, available CrUX field metrics and top performance opportunities. Tests are owner-triggered to manage public API quota; `PAGESPEED_API_KEY` is optional but recommended for frequent use.
+- Homepage audit avoids treating a missing homepage form or booking phrase as a defect when phone/email/contact paths are present.
 - Productized service catalogue, editable quote planning and revenue target tracking based only on payments marked Paid.
 - Email proposal drafting and Gmail OAuth connection. Business prospect emails are never sent by a background job; a specific draft requires owner review, lawful-basis confirmation and an explicit send action.
 - WhatsApp draft support. WhatsApp API sending requires verified homepage fit, documented explicit opt-in and an approved Meta template.
@@ -56,7 +58,7 @@ Legacy freelance-job discovery and scheduled freelance-proposal sending are paus
 
 AEO complements SEO; it does not replace it. Google says its AI search features rely on existing Search foundations and do not require special AI schema. Structured data should be valid and used only where it accurately describes page content. FAQs should be added when they answer real customer questions, not merely to satisfy an audit. Never promise AI citations, rankings, traffic, leads or revenue.
 
-The homepage audit is a limited diagnostic, not a full technical, accessibility, security or conversion audit. Scores are triage indicators, not Google rankings or proof of AI visibility.
+The homepage audit is a limited diagnostic, not a full technical, accessibility, security or conversion audit. The PageSpeed report separates Lighthouse lab results from CrUX real-user field data and may have no field data for low-traffic URLs. Scores are triage indicators, not Google rankings or proof of AI visibility.
 
 ## Main files
 
