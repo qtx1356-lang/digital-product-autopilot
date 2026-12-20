@@ -1774,7 +1774,16 @@ export default {
         dedupeKey: "supervisor:coordinate:" + new Date().toISOString().slice(0, 13) + ":" + halfHourBucket,
         payload: {}
       });
-      await processAgentTasks(env, 2);
+      const result = await processAgentTasks(env, 2);
+      try {
+        const supervisor = env.SUPERVISOR.getByName("global");
+        await supervisor.fetch("https://supervisor.internal/cycle", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ source: "cron", summary: result })
+        });
+      } catch (error) {
+        console.warn("Scheduled supervisor heartbeat could not be recorded:", String(error?.message || error));
+      }
     })().catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_runner_failed','system','Scheduled AI agent runner failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
