@@ -98,6 +98,12 @@ export async function decideAgentApproval(env, approvalId, decision, note = "") 
     SELECT t.id,t.agent_role,?,?,? FROM agent_tasks t WHERE t.id=?`)
     .bind("approval_" + decision, "Owner " + decision + " approval request", JSON.stringify({ approvalId: row.id, actionType: row.action_type }), row.task_id).run();
 
+  try {
+    await transitionAgentTask(env,row.task_id,decision==="approved"?"completed":"cancelled",{message:decision==="approved"?"Owner approved the action; awaiting its guarded executor":"Owner rejected the action request"});
+  } catch (error) {
+    console.warn("Approval task could not be closed:",String(error?.message || error));
+  }
+
   // Approval is a recorded authorization only. It never sends, charges, publishes or delivers.
   return { ...updated, workflowNotified, sideEffectExecuted: false };
 }
