@@ -2148,8 +2148,13 @@ export default {
         });
         const gmailData = await gmailResponse.json().catch(() => ({}));
         if (!gmailResponse.ok || !gmailData.id) {
-          if (gmailResponse.status >= 400 && gmailResponse.status < 500) await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status,error:String(gmailData?.error?.message || "Gmail rejected the message").slice(0,180)}),attemptId).run();
-          else await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status || 0,reason:"Gmail acceptance could not be confirmed; duplicate sending remains blocked"}),attemptId).run();
+          if (gmailResponse.status >= 400 && gmailResponse.status < 500) {
+            await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status,error:String(gmailData?.error?.message || "Gmail rejected the message").slice(0,180)}),attemptId).run();
+            await env.DB.prepare("UPDATE agent_approvals SET execution_status='failed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status}),approvalId).run();
+          } else {
+            await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status || 0,reason:"Gmail acceptance could not be confirmed; duplicate sending remains blocked"}),attemptId).run();
+            await env.DB.prepare("UPDATE agent_approvals SET execution_status='uncertain',execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({stage:"gmail_send",httpStatus:gmailResponse.status || 0}),approvalId).run();
+          }
           return withCors(json({ error: gmailResponse.status >= 400 && gmailResponse.status < 500 ? String(gmailData?.error?.message || "Gmail rejected the message.").slice(0,220) : "Gmail acceptance could not be confirmed. This send is locked against duplicates and needs reconciliation." }, 502), origin, allowedOrigins);
         }
         const sentAt = new Date().toISOString();
