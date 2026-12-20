@@ -971,7 +971,7 @@ async function runBusinessDiscovery(){
  if(status)status.textContent="Searching public business websites and checking candidate homepages. This may take a minute.";
  try{
   const result=await api("/api/business-discovery/run",{method:"POST",body:JSON.stringify({market,segments})});
-  if(status)status.textContent="Discovery finished: "+result.businessesFound+" candidates found, "+result.websitesAudited+" websites audited, "+result.leadsSaved+" leads saved.";
+  if(status)status.textContent="Discovery finished: "+result.businessesFound+" candidates found, "+result.websitesAudited+" websites audited, "+result.leadsSaved+" qualified leads saved, "+Number(result.rejectedAfterAudit||0)+" rejected after homepage verification.";
   await refreshBusinessLeads();await refreshActivity();
  }catch(error){if(status)status.textContent="Discovery failed: "+error.message;toast(error.message);}
  finally{button.disabled=false;button.textContent="Find and audit businesses";}
