@@ -4,10 +4,10 @@ Digital Growth Autopilot is a single-owner, service-first business workspace bui
 
 ## Revenue model\n\nPrimary target: average ₹1,000/day (₹30,000/month) through a mix of fixed-scope website/SEO/AEO projects and recurring website-care retainers. This is a planning goal, not a guaranteed outcome. The dashboard counts only payments marked Paid toward collected revenue.\n\nInitial offers include a ₹2,999–₹4,999 Website Quick-Fix Starter, ₹3,999–₹6,999/month Website + SEO + AI Search Care, and larger fixed-scope website and visibility projects. Confirm scope, pricing, timelines and client approval before work begins.\n\n## Production workspace
 
-- Dashboard: https://freelancepilot-api.qtx1356.workers.dev/freelancing.html
-- Worker: `freelancepilot-api`
-- D1 database: `freelancepilot-db`
-- Main branch: `main`
+- Dashboard: https://businessfix-ai-preview.pages.dev/freelancing.html
+- API Worker: `businessfix-ai-api`
+- D1 database: `businessfix-ai-db`
+- Implementation branch: `feature/digital-growth-autopilot`
 
 ## What is implemented\n\n- Productized service catalogue with starter, project and monthly-retainer offers.\n- Revenue target tracking based on payments marked Paid; unpaid quotes and invoices are excluded.\n- Multi-segment business discovery with directory/aggregator filtering and stricter first-party/public-mailbox email validation.
 
