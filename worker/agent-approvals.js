@@ -146,8 +146,8 @@ export async function requestBusinessEmailApproval(env, input = {}) {
     lawfulBasisConfirmed: true
   };
   const payloadSha256 = await hashApprovalPayload(payload);
-  const existing = await env.DB.prepare("SELECT id,task_id,status,expires_at,workflow_status FROM agent_approvals WHERE action_type='send_email' AND payload_sha256=? AND status IN ('pending','approved') AND datetime(expires_at)>CURRENT_TIMESTAMP ORDER BY requested_at DESC LIMIT 1").bind(payloadSha256).first();
-  if (existing) return { id:existing.id, taskId:existing.task_id, actionType:"send_email", status:existing.status, expiresAt:existing.expires_at, workflowStatus:existing.workflow_status, payloadSha256, reused:true };
+  const existing = await env.DB.prepare("SELECT id,task_id,status,expires_at,workflow_status,execution_status FROM agent_approvals WHERE action_type='send_email' AND payload_sha256=? AND datetime(expires_at)>CURRENT_TIMESTAMP AND (status='pending' OR (status='approved' AND execution_status IN ('not_started','started','uncertain'))) ORDER BY requested_at DESC LIMIT 1").bind(payloadSha256).first();
+  if (existing) return { id:existing.id, taskId:existing.task_id, actionType:"send_email", status:existing.status, expiresAt:existing.expires_at, workflowStatus:existing.workflow_status, executionStatus:existing.execution_status, payloadSha256, reused:true };
 
   const taskId = crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO agent_tasks
