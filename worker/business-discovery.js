@@ -362,12 +362,17 @@ export async function runBusinessDiscovery(env, input = {}) {
     }
   }
 
-  let audited = 0, saved = 0;
+  let audited = 0, saved = 0, rejectedAfterAudit = 0;
   const samples = [];
   for (const candidate of selectedCandidates) {
     try {
       const audit = await inspectPage(candidate.website);
       audited++;
+      if (!isRelevantBusinessHomepage(candidate, audit)) {
+        rejectedAfterAudit++;
+        if (samples.length < 12) samples.push({ name: candidate.name, website: candidate.website, rejected: "Homepage did not confirm the selected service category or target market." });
+        continue;
+      }
       const findings = audit.findings;
       const summary = makeProblemSummary(findings);
       const id = crypto.randomUUID();
