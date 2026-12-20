@@ -130,7 +130,9 @@ async function refreshAgentOverview(){
    const pendingHtml=pending.map(item=>{
     let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={invalidPayload:true};}
     const detail=JSON.stringify(payload,null,2).slice(0,6000);
-    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">Approve request</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">Approval authorizes only this exact payload. It does not itself send, charge, publish or deliver.</p></article>';
+    const approveLabel=item.action_type==="send_email"?"Approve & send email":item.action_type==="send_whatsapp"?"Approve & send WhatsApp":"Approve request";
+    const approvalNote=(item.action_type==="send_email"||item.action_type==="send_whatsapp")?"Approving this request immediately runs the guarded send for this exact payload. Other action types are recorded only.":"Approval records authorization only; no external executor is enabled for this action.";
+    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">'+esc(approveLabel)+'</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">'+esc(approvalNote)+'</p></article>';
    }).join("");
    const approvedHtml=approvedActions.map(item=>{
     let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
@@ -147,10 +149,22 @@ async function refreshAgentOverview(){
    approvalTarget.innerHTML=(pendingHtml+approvedHtml+attentionHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
    approvalTarget.querySelectorAll("[data-agent-approval]").forEach(button=>button.addEventListener("click",async()=>{
     const approvalId=button.dataset.agentApproval,decision=button.dataset.agentDecision;
-    if(!confirm((decision==="approved"?"Approve":"Reject")+" this exact action request?"))return;
+    const pendingItem=pending.find(item=>item.id===approvalId);
+    let payload={};try{payload=JSON.parse(pendingItem?.payload_json||"{}");}catch{}
+    const actionLabel=pendingItem?.action_type==="send_email"?"Approve and send this exact email to "+(payload.recipient||"the reviewed recipient")+" now?":pendingItem?.action_type==="send_whatsapp"?"Approve and send this exact Meta template to the opted-in number "+(payload.recipient||"")+" now?":(decision==="approved"?"Approve":"Reject")+" this exact action request?";
+    if(!confirm(decision==="approved"?actionLabel:"Reject this exact action request?"))return;
     button.disabled=true;
-    try{await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});toast(decision==="approved"?"Approval recorded. Review the approved-action card before execution.":"Request rejected.");await refreshAgentOverview();}
-    catch(error){toast("Approval decision failed: "+error.message);button.disabled=false;}
+    try{
+     await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});
+     if(decision==="approved"&&pendingItem?.action_type==="send_email"&&payload.businessId&&payload.draftId){
+      const sent=await api("/api/businesses/"+encodeURIComponent(payload.businessId)+"/email-send",{method:"POST",body:JSON.stringify({approvalId,draftId:payload.draftId})});
+      toast("Gmail accepted the approved email to "+sent.to+".");
+     }else if(decision==="approved"&&pendingItem?.action_type==="send_whatsapp"&&payload.businessId&&payload.draftId){
+      const sent=await api("/api/businesses/"+encodeURIComponent(payload.businessId)+"/whatsapp-send",{method:"POST",body:JSON.stringify({approvalId,draftId:payload.draftId})});
+      toast("Meta accepted the approved WhatsApp template for "+sent.phone+".");
+     }else{toast(decision==="approved"?"Approval recorded. No executor is enabled for this action yet.":"Request rejected.");}
+     await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();
+    }catch(error){toast("Approval recorded or action stopped: "+error.message);button.disabled=false;await refreshAgentOverview();}
    }));
    approvalTarget.querySelectorAll("[data-agent-execute-email]").forEach(button=>button.addEventListener("click",async()=>{
     const approvalId=button.dataset.agentExecuteEmail,businessId=button.dataset.businessId,draftId=button.dataset.draftId;
