@@ -456,10 +456,11 @@ export async function setBusinessWhatsAppConsent(env, businessId, input = {}) {
 export async function sendBusinessWhatsAppTemplate(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
+  if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before sending WhatsApp outreach.");
   if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
 
-  const aeo = JSON.parse(lead.aeo_findings_json || "[]");
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
   const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
   const version = env.WHATSAPP_GRAPH_API_VERSION || "v27.0";
 
