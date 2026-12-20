@@ -2193,7 +2193,8 @@ export default {
           env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedSent:true}),attemptDetails.approvalId),
           env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),sent_at=COALESCE(sent_at,CURRENT_TIMESTAMP) WHERE id=?").bind(attemptDetails.draftId),
           env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),sent_at=COALESCE(sent_at,CURRENT_TIMESTAMP) WHERE id=?").bind(details.draftId),
-          env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId)
+          env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId),
+          env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_whatsapp_sent','business',?,?,?)").bind(businessId,"Owner reconciled WhatsApp template as accepted by Meta",JSON.stringify({approvalId:details.approvalId,reconciledByOwner:true}))
         ]);
         return withCors(json({businessId,reconciled:true,confirmedSent:true}),origin,allowedOrigins);
       }
