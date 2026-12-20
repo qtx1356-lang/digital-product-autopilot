@@ -124,7 +124,20 @@ async function refreshAgentOverview(){
   }).join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
   const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
   const approvalTarget=$("agent-pending-approvals");
-  if(approvalTarget)approvalTarget.textContent=pending.length?pending.length+" owner approval(s) are waiting. Review them before any consequential action.":"No pending agent approvals.";
+  if(approvalTarget){
+   approvalTarget.innerHTML=pending.length?pending.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={invalidPayload:true};}
+    const detail=JSON.stringify(payload,null,2).slice(0,6000);
+    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," "))+'</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">Approve request</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">This decision records authorization for this exact payload. It does not send messages, create payment links, publish a website or execute the action.</p></article>';
+   }).join(""):'<div class="empty">No pending owner approvals.</div>';
+   approvalTarget.querySelectorAll("[data-agent-approval]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentApproval,decision=button.dataset.agentDecision;
+    if(!confirm((decision==="approved"?"Approve":"Reject")+" this exact action request?"))return;
+    button.disabled=true;
+    try{const result=await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});toast(decision==="approved"?"Approval recorded. No external action was executed.":"Request rejected.");await refreshAgentOverview();}
+    catch(error){toast("Approval decision failed: "+error.message);button.disabled=false;}
+   }));
+  }
   const supervisor=data.supervisor||{};
   const supervisorLabel=supervisor.lastCycleAt?" · Durable supervisor heartbeat: "+new Date(supervisor.lastCycleAt).toLocaleString():" · Durable supervisor has not recorded a cycle yet";
   const status=$("agent-monitor-status");
