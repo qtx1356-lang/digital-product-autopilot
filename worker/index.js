@@ -2247,6 +2247,19 @@ export default {
       }
     }
 
+    const businessWhatsAppReconcileMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-reconcile$/);
+    if(businessWhatsAppReconcileMatch&&request.method==="POST"){
+      const body=await request.json().catch(()=>({}));
+      if(body.confirmedNotSent!==true)return withCors(json({error:"Check Meta WhatsApp message history and confirm this message was not accepted before reconciling."},400),origin,allowedOrigins);
+      const businessId=businessWhatsAppReconcileMatch[1];
+      const attempt=await env.DB.prepare("SELECT id,event_type,status,details_json FROM business_channel_events WHERE business_id=? AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+      if(!attempt||attempt.event_type!=="send_started"||attempt.status!=="uncertain")return withCors(json({error:"There is no uncertain WhatsApp attempt to reconcile."},409),origin,allowedOrigins);
+      let details={};try{details=JSON.parse(attempt.details_json||"{}");}catch{}
+      await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Meta message history and confirmed no message was accepted"}),attempt.id).run();
+      if(details.approvalId)await env.DB.prepare("UPDATE agent_approvals SET execution_status='failed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedNotSent:true}),details.approvalId).run();
+      return withCors(json({businessId,reconciled:true,retryAllowed:true}),origin,allowedOrigins);
+    }
+
     const businessConvertMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/convert-to-project$/);
     if (businessConvertMatch && request.method === "POST") {
       try {
