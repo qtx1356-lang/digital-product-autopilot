@@ -21,7 +21,7 @@ async function coordinatePipeline(env) {
   const [unverified, verified, draftable] = await Promise.all([
     env.DB.prepare("SELECT id FROM business_leads WHERE qualification_status='legacy_unverified' AND website_url IS NOT NULL AND website_url!='' ORDER BY created_at ASC LIMIT 5").all(),
     env.DB.prepare("SELECT b.id FROM business_leads b WHERE b.qualification_status='homepage_verified' AND NOT EXISTS (SELECT 1 FROM agent_tasks t WHERE t.agent_role='scorer' AND t.task_type='score_opportunity' AND t.entity_type='business_lead' AND t.entity_id=b.id) ORDER BY b.updated_at ASC LIMIT 10").all(),
-    env.DB.prepare("SELECT b.id FROM business_leads b WHERE b.qualification_status='homepage_verified' AND (b.public_email IS NOT NULL OR b.contact_url IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM business_outreach_drafts d WHERE d.business_id=b.id AND d.channel='email') ORDER BY b.updated_at ASC LIMIT 5").all()
+    env.DB.prepare("SELECT b.id FROM business_leads b WHERE b.qualification_status='homepage_verified' AND COALESCE(b.email_suppressed,0)=0 AND (b.public_email IS NOT NULL OR b.contact_url IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM business_outreach_drafts d WHERE d.business_id=b.id AND d.channel='email') ORDER BY b.updated_at ASC LIMIT 5").all()
   ]);
   let queued = 0;
   for (const row of unverified.results || []) {
