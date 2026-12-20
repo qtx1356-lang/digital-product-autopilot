@@ -67,3 +67,8 @@
 .service-card li{font-size:10px;line-height:1.55;color:#6f7a8e;margin:4px 0}
 .service-excludes{font-size:10px;line-height:1.55;color:#8a7180;background:#fff9fb;padding:9px;border-radius:7px}
 @media(max-width:700px){.service-catalogue{grid-template-columns:1fr}.quote-result{align-items:flex-start;flex-direction:column}.quote-result .secondary-btn{width:100%}}
+
+.growth-revenue-panel{margin:18px 0 24px}
+.growth-revenue-stats{margin-top:16px}
+.growth-progress-track{height:10px;background:#edf0f6;border-radius:99px;overflow:hidden;margin-top:15px}
+.growth-progress-track>div{height:100%;width:0;background:linear-gradient(90deg,#6957e8,#168c69);border-radius:99px;transition:width .25s ease}
