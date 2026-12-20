@@ -2226,6 +2226,8 @@ export default {
           env.DB.prepare("SELECT * FROM agent_approvals WHERE id=? LIMIT 1").bind(approvalId).first()
         ]);
         if(!lead||!draft)return withCors(json({error:"Business lead or WhatsApp draft not found."},404),origin,allowedOrigins);
+        if(lead.qualification_status!=="homepage_verified"||Number(lead.whatsapp_opt_in)!==1||!lead.whatsapp_opt_in_source||!lead.whatsapp_opt_in_at)return withCors(json({error:"A current, timestamped WhatsApp opt-in and verified prospect are required."},409),origin,allowedOrigins);
+        if(draft.status!=="draft"||draft.recipient!==lead.phone_number)return withCors(json({error:"The WhatsApp draft is no longer sendable or its recipient changed."},409),origin,allowedOrigins);
         if(!approval||approval.action_type!=="send_whatsapp"||approval.status!=="approved"||approval.execution_status!=="not_started")return withCors(json({error:"This WhatsApp action has not been approved or has already been executed/claimed."},409),origin,allowedOrigins);
         if(!approval.expires_at||Date.parse(approval.expires_at)<=Date.now())return withCors(json({error:"The WhatsApp approval has expired. Request a fresh review."},409),origin,allowedOrigins);
         const approvedPayload=buildBusinessWhatsAppApprovalPayload(env,lead,draft);
