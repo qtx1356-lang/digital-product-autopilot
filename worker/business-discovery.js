@@ -1,5 +1,5 @@
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
-const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$|kayak\.com$|agoda\.com$|booking\.com$|tripadvisor\.com$|expedia\.com$|hotels\.com$|trivago\.com$|makemytrip\.com$|goibibo\.com$|cleartrip\.com$|yatra\.com$|microsoft\.com$|hilton\.com$|marriott\.com$|ihg\.com$|hyatt\.com$|accor\.com$|choicehotels\.com$|bestwestern\.com$)/i;
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$|kayak\.com$|agoda\.com$|booking\.com$|tripadvisor\.com$|expedia\.com$|hotels\.com$|trivago\.com$|makemytrip\.com$|goibibo\.com$|cleartrip\.com$|yatra\.com$|microsoft\.com$|hilton\.com$|marriott\.com$|ihg\.com$|hyatt\.com$|accor\.com$|choicehotels\.com$|bestwestern\.com$|psychologytoday\.com$|betterup\.com$|lowes\.com$|homedepot\.com$|walmart\.com$|target\.com$|amazon\.com$|ebay\.com$|etsy\.com$|wayfair\.com$|alibaba\.com$|aliexpress\.com$|bestbuy\.com$|costco\.com$|samsclub\.com$|menards\.com$|harborfreight\.com$)/i;
 
 function safePublicUrl(value) {
   try {
@@ -189,16 +189,29 @@ function businessNameFromResult(item, url) {
   return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
 }
 
-function isBusinessWebsiteResult(item, url) {
+function isBusinessWebsiteResult(item, url, segment, market) {
   const host = String(url.hostname || "").toLowerCase().replace(/^www\./, "");
   const title = String(item?.title || "").replace(/\s+/g, " ").trim();
   const snippet = String(item?.content || "").replace(/\s+/g, " ").slice(0, 1200);
   const path = String(url.pathname || "/").toLowerCase();
+  const text = title + " " + snippet;
   if (!host || /\.(gov|mil)$/i.test(host)) return false;
   if (/^(search results?|results? for|directory|business directory|company listings?|jobs? board|careers?)\b/i.test(title)) return false;
   if (/\b(top\s+\d+|best\s+\d+|business directory|company directory|company listings?|reviews? of|compare prices|hotel deals|flight deals|booking portal|job board|marketplace)\b/i.test(title)) return false;
-  if (/\b(search results|business directory|company directory|hotel deals|flight deals|price comparison|booking portal|job board|marketplace)\b/i.test(title + " " + snippet)) return false;
+  if (/\b(search results|business directory|company directory|hotel deals|flight deals|price comparison|booking portal|job board|marketplace)\b/i.test(text)) return false;
   if (/\/(directory|category|search|blog|article|listing|jobs?|tag|page)(\/|$)/i.test(path)) return false;
+  const segmentSignals = {
+    home_services: /\b(plumb(?:er|ing)?|hvac|heating|air conditioning|electrician|electrical|roofing|roofer|cleaning|pest control|handyman|home repair|drain|garage door|landscap(?:e|ing)|painting)\b/i,
+    coaching: /\b(coach(?:ing)?|tutor(?:ing)?|training|academy|institute|learning|education|test prep|career development)\b/i,
+    professional_services: /\b(account(?:ing|ant)?|consult(?:ing|ant)|architect(?:ure)?|law firm|legal services|design studio|marketing agency|business advisory|financial advisory|bookkeeping)\b/i,
+    hospitality: /\b(hotel|inn|resort|guesthouse|homestay|bed and breakfast|tour operator|restaurant|travel company|lodging|accommodation)\b/i,
+    ecommerce: /\b(online store|shop|e-?commerce|retail brand|products|catalogue|catalog|storefront)\b/i
+  };
+  if (!segmentSignals[segment] || !segmentSignals[segment].test(text)) return false;
+  if (market === "india") {
+    const indiaSignal = /\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\b/i.test(text);
+    if (!indiaSignal && !host.endsWith(".in") && !host.endsWith(".co.in")) return false;
+  }
   return title.length >= 3 && title.length <= 160;
 }
 
@@ -289,7 +302,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       let accepted = 0;
       for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || !isBusinessWebsiteResult(result, parsed)) continue;
+        if (!parsed || !isBusinessWebsiteResult(result, parsed, segment, region.market)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
