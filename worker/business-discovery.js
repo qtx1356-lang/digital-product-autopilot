@@ -549,12 +549,38 @@ export async function setBusinessWhatsAppConsent(env, businessId, input = {}) {
   return { businessId, whatsappOptIn: true, phone: lead.phone_number };
 }
 
-export async function sendBusinessWhatsAppTemplate(env, businessId) {
+export function buildBusinessWhatsAppApprovalPayload(env, lead, draft) {
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
+  const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
+  return {
+    channel: "whatsapp",
+    businessId: String(lead.id),
+    businessName: String(lead.business_name),
+    draftId: String(draft.id),
+    recipient: String(lead.phone_number),
+    websiteUrl: String(lead.website_url),
+    summary,
+    recommendedOffer: String(lead.recommended_offer || "Website and AEO improvement plan"),
+    templateName: String(env.WHATSAPP_TEMPLATE_NAME || ""),
+    templateLanguage: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "en"),
+    graphApiVersion: String(env.WHATSAPP_GRAPH_API_VERSION || "v27.0"),
+    consentSource: String(lead.whatsapp_opt_in_source || ""),
+    consentAt: String(lead.whatsapp_opt_in_at || "")
+  };
+}
+
+export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayload = null) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before sending WhatsApp outreach.");
   if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
+  if (expectedPayload) {
+    const draft = await env.DB.prepare("SELECT id,business_id,channel,recipient,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='whatsapp' LIMIT 1").bind(expectedPayload.draftId,businessId).first();
+    if (!draft || draft.status !== "draft" || draft.recipient !== lead.phone_number) throw new Error("The WhatsApp draft changed or is no longer sendable. Request a fresh approval.");
+    const currentSnapshot = buildBusinessWhatsAppApprovalPayload(env,lead,draft);
+    if (JSON.stringify(currentSnapshot) !== JSON.stringify(expectedPayload)) throw new Error("The WhatsApp recipient, consent record or approved template details changed. Request a fresh approval.");
+  }
 
   const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
   const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
