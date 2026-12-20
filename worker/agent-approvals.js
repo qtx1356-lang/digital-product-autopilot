@@ -1,0 +1,97 @@
+import { APPROVAL_ACTIONS, transitionAgentTask } from "./agent-orchestration.js";
+
+const MAX_APPROVAL_PAYLOAD_BYTES = 16000;
+const DEFAULT_EXPIRY_HOURS = 168;
+
+function toHex(bytes) {
+  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function hashApprovalPayload(payload) {
+  const serialized = JSON.stringify(payload);
+  return toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(serialized)));
+}
+
+export async function requestAgentApproval(env, input) {
+  if (!env?.DB) throw new Error("Database binding is unavailable.");
+  const taskId = String(input?.taskId || "").trim();
+  const actionType = String(input?.actionType || "").trim();
+  const payload = input?.payload;
+  if (!taskId) throw new Error("A task ID is required for an approval request.");
+  if (!APPROVAL_ACTIONS.includes(actionType)) throw new Error("This action is not in the approval allowlist.");
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("Approval payload must be an object.");
+  const serialized = JSON.stringify(payload);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_APPROVAL_PAYLOAD_BYTES) throw new Error("Approval payload exceeds 16 KB.");
+  const task = await env.DB.prepare("SELECT id,status FROM agent_tasks WHERE id=? LIMIT 1").bind(taskId).first();
+  if (!task) throw new Error("Agent task not found.");
+  if (task.status !== "running") throw new Error("Only a running task can request approval.");
+  const id = crypto.randomUUID();
+  const payloadSha256 = await hashApprovalPayload(payload);
+  const expiryHours = Math.max(1, Math.min(720, Number(input.expiresHours) || DEFAULT_EXPIRY_HOURS));
+  const expiresAt = new Date(Date.now() + expiryHours * 3600000).toISOString();
+  const results = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO agent_approvals
+      (id,task_id,action_type,payload_json,payload_sha256,status,expires_at)
+      VALUES (?,?,?,?,?,'pending',?)`).bind(id, taskId, actionType, serialized, payloadSha256, expiresAt),
+    env.DB.prepare(`UPDATE agent_tasks SET status='waiting_approval',lease_expires_at=NULL,
+      updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'`).bind(taskId)
+  ]);
+  if (Number(results?.[1]?.meta?.changes || 0) !== 1) throw new Error("Task changed while requesting approval.");
+  await env.DB.prepare(`INSERT INTO agent_events (task_id,agent_role,event_type,message,metadata_json)
+    SELECT id,agent_role,'approval_requested','Owner approval requested',? FROM agent_tasks WHERE id=?`)
+    .bind(JSON.stringify({ approvalId: id, actionType, expiresAt }), taskId).run();
+
+  let workflowStatus = "start_failed";
+  try {
+    if (!env.AGENT_APPROVAL_WORKFLOW) throw new Error("Approval Workflow binding is unavailable.");
+    await env.AGENT_APPROVAL_WORKFLOW.create({ id, params: { approvalId: id } });
+    workflowStatus = "started";
+  } catch (error) {
+    console.warn("Approval Workflow could not be started:", String(error?.message || error));
+  }
+  await env.DB.prepare("UPDATE agent_approvals SET workflow_status=? WHERE id=?").bind(workflowStatus, id).run();
+  return { id, taskId, actionType, status: "pending", expiresAt, workflowStatus, payloadSha256 };
+}
+
+export async function decideAgentApproval(env, approvalId, decision, note = "") {
+  if (!env?.DB) throw new Error("Database binding is unavailable.");
+  if (!["approved", "rejected"].includes(decision)) throw new Error("Decision must be approved or rejected.");
+  const row = await env.DB.prepare("SELECT * FROM agent_approvals WHERE id=? LIMIT 1").bind(String(approvalId)).first();
+  if (!row) throw new Error("Approval request not found.");
+  if (row.status !== "pending") throw new Error("This approval has already been decided.");
+  if (!row.expires_at || Date.parse(row.expires_at) <= Date.now()) {
+    await env.DB.prepare("UPDATE agent_approvals SET status='expired',decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").bind(row.id).run();
+    throw new Error("This approval request has expired.");
+  }
+  let payload;
+  try { payload = JSON.parse(row.payload_json); } catch { throw new Error("Stored approval payload is invalid."); }
+  const actualHash = await hashApprovalPayload(payload);
+  if (!row.payload_sha256 || actualHash !== row.payload_sha256) throw new Error("Approval payload integrity check failed.");
+  const updated = await env.DB.prepare(`UPDATE agent_approvals
+    SET status=?,decided_at=CURRENT_TIMESTAMP,decided_by='workspace_owner',decision_note=?
+    WHERE id=? AND status='pending' AND payload_sha256=? AND expires_at>CURRENT_TIMESTAMP
+    RETURNING id,task_id,action_type,status,decided_at,expires_at`)
+    .bind(decision, String(note || "").slice(0, 500), row.id, actualHash).first();
+  if (!updated) throw new Error("Approval changed concurrently or expired; refresh the queue.");
+
+  let workflowNotified = false;
+  try {
+    const instance = await env.AGENT_APPROVAL_WORKFLOW.get(row.id);
+    await instance.sendEvent({
+      type: "approval-decision",
+      payload: { approvalId: row.id, decision, payloadSha256: actualHash, decidedBy: "workspace_owner" }
+    });
+    workflowNotified = true;
+    await env.DB.prepare("UPDATE agent_approvals SET workflow_status='notified' WHERE id=?").bind(row.id).run();
+  } catch (error) {
+    console.warn("Approval decision persisted but workflow notification failed:", String(error?.message || error));
+    await env.DB.prepare("UPDATE agent_approvals SET workflow_status='notify_failed' WHERE id=?").bind(row.id).run();
+  }
+
+  await env.DB.prepare(`INSERT INTO agent_events (task_id,agent_role,event_type,message,metadata_json)
+    SELECT t.id,t.agent_role,?,?,? FROM agent_tasks t WHERE t.id=?`)
+    .bind("approval_" + decision, "Owner " + decision + " approval request", JSON.stringify({ approvalId: row.id, actionType: row.action_type }), row.task_id).run();
+
+  // Approval is a recorded authorization only. It never sends, charges, publishes or delivers.
+  return { ...updated, workflowNotified, sideEffectExecuted: false };
+}
