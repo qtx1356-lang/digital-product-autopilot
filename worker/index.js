@@ -2190,7 +2190,7 @@ export default {
       if(confirmedSent){
         await env.DB.batch([
           env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',status='owner_confirmed_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed the message was sent",approvalId:attemptDetails.approvalId}),attempt.id),
-          env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedSent:true,recipient:attempt.recipient||null}),attemptDetails.approvalId),
+          env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedSent:true}),attemptDetails.approvalId),
           env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),sent_at=COALESCE(sent_at,CURRENT_TIMESTAMP) WHERE id=?").bind(attemptDetails.draftId),
           env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId)
         ]);
