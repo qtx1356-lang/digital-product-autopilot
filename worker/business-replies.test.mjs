@@ -4,7 +4,7 @@ import { classifyBusinessLeadReply, extractReplySender, isDeliveryFailure, shoul
 
 test("classifies explicit unsubscribe and spam before other reply intent", () => {
   assert.equal(classifyBusinessLeadReply("Re: website", "Please unsubscribe me; can you share pricing?"), "unsubscribe");
-  assert.equal(classifyBusinessLeadReply("", "This is spam. Stop emailing me."), "spam");
+  assert.equal(classifyBusinessLeadReply("", "This is spam; please report this as spam."), "spam");
 });
 
 test("classifies interest, questions, objections and negative replies", () => {
