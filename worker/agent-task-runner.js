@@ -242,7 +242,7 @@ export async function getAgentOverview(env) {
   const [counts, recent, approvals] = await Promise.all([
     env.DB.prepare("SELECT status,COUNT(*) AS total FROM agent_tasks GROUP BY status").all(),
     env.DB.prepare("SELECT id,agent_role,task_type,entity_type,entity_id,status,attempt_count,max_attempts,error_message,result_json,created_at,updated_at,completed_at FROM agent_tasks ORDER BY created_at DESC LIMIT 30").all(),
-    env.DB.prepare("SELECT id,task_id,action_type,status,requested_at FROM agent_approvals WHERE status='pending' ORDER BY requested_at ASC LIMIT 30").all()
+    env.DB.prepare("SELECT id,task_id,action_type,status,payload_json,payload_sha256,expires_at,workflow_status,requested_at FROM agent_approvals WHERE status='pending' ORDER BY requested_at ASC LIMIT 30").all()
   ]);
   return {
     counts: Object.fromEntries((counts.results || []).map(row => [row.status, Number(row.total || 0)])),
