@@ -101,3 +101,56 @@ export async function decideAgentApproval(env, approvalId, decision, note = "") 
   // Approval is a recorded authorization only. It never sends, charges, publishes or delivers.
   return { ...updated, workflowNotified, sideEffectExecuted: false };
 }
+
+export async function requestBusinessEmailApproval(env, input = {}) {
+  if (!env?.DB) throw new Error("Database binding is unavailable.");
+  if (input.lawfulBasisConfirmed !== true) throw new Error("Confirm that you have a lawful basis or required consent before requesting email approval.");
+  const businessId = String(input.businessId || "").trim();
+  const draftId = String(input.draftId || "").trim();
+  if (!businessId || !draftId) throw new Error("Business and draft IDs are required.");
+  const [lead, draft, connection] = await Promise.all([
+    env.DB.prepare("SELECT id,business_name,website_url,public_email,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first(),
+    env.DB.prepare("SELECT id,business_id,channel,recipient,subject,body,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='email' LIMIT 1").bind(draftId,businessId).first(),
+    env.DB.prepare("SELECT email FROM gmail_connection WHERE id='owner'").first()
+  ]);
+  if (!lead) throw new Error("Business lead not found.");
+  if (lead.qualification_status !== "homepage_verified") throw new Error("Re-audit and verify this business before requesting outreach approval.");
+  if (!draft || draft.status !== "draft") throw new Error("Only an existing unsent email draft can be approved.");
+  const recipient = String(draft.recipient || "").trim();
+  if (!recipient || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient) ||
+      !lead.public_email || recipient.toLowerCase() !== String(lead.public_email).toLowerCase()) {
+    throw new Error("The draft must use the verified public business email; do not guess a recipient.");
+  }
+  if (!connection || String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") {
+    throw new Error("Connect sanjivsinha06@gmail.com before requesting email approval.");
+  }
+  if (!draft.subject || draft.subject.length > 240 || !draft.body || draft.body.length > 12000) {
+    throw new Error("The draft subject or body is empty or exceeds the safe approval size.");
+  }
+  const payload = {
+    channel: "email",
+    businessId,
+    businessName: lead.business_name,
+    draftId,
+    recipient,
+    subject: String(draft.subject),
+    body: String(draft.body),
+    sender: "sanjivsinha06@gmail.com",
+    lawfulBasisConfirmed: true
+  };
+  const taskId = crypto.randomUUID();
+  await env.DB.prepare(`INSERT INTO agent_tasks
+    (id,agent_role,task_type,entity_type,entity_id,status,input_json,started_at)
+    VALUES (?,'outreach','prepare_outreach','business_lead',?,'running',?,CURRENT_TIMESTAMP)`)
+    .bind(taskId,businessId,JSON.stringify({businessId,draftId,approvalRequest:true})).run();
+  await env.DB.prepare(`INSERT INTO agent_events (task_id,agent_role,event_type,message,metadata_json)
+    VALUES (?,'outreach','email_approval_task_created','Email approval task created from reviewed draft',?)`)
+    .bind(taskId,JSON.stringify({businessId,draftId})).run();
+  try {
+    return await requestAgentApproval(env,{taskId,actionType:"send_email",payload});
+  } catch (error) {
+    await env.DB.prepare("UPDATE agent_tasks SET status='failed',error_message=?,completed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'")
+      .bind(String(error?.message || error).slice(0,500),taskId).run();
+    throw error;
+  }
+}
