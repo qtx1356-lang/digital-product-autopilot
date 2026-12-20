@@ -1015,6 +1015,35 @@ async function processBusinessLeadReplies(env, limit = 20) {
   }
   return { checked, repliesFound, draftsCreated, suppressed, bounced, failures };
 }
+
+async function runBusinessLeadReplySync(env) {
+  try {
+    const result = await processBusinessLeadReplies(env, 20);
+    const success = !result.error && !result.skipped;
+    const lastError = result.error || result.skipped || (Number(result.failures || 0) > 0 ? String(result.failures) + " Gmail thread fetch(es) failed." : null);
+    await env.DB.prepare(`INSERT INTO business_reply_sync_state
+      (id,last_checked_at,last_success_at,last_error,checked,replies_found,drafts_created,suppressed,bounced,failures)
+      VALUES ('owner',CURRENT_TIMESTAMP,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END,?,?,?,?,?,?,?)
+      ON CONFLICT(id) DO UPDATE SET
+        last_checked_at=CURRENT_TIMESTAMP,
+        last_success_at=CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE business_reply_sync_state.last_success_at END,
+        last_error=excluded.last_error,checked=excluded.checked,replies_found=excluded.replies_found,
+        drafts_created=excluded.drafts_created,suppressed=excluded.suppressed,bounced=excluded.bounced,failures=excluded.failures`)
+      .bind(success ? 1 : 0, lastError, Number(result.checked || 0), Number(result.repliesFound || 0),
+        Number(result.draftsCreated || 0), Number(result.suppressed || 0), Number(result.bounced || 0),
+        Number(result.failures || 0), success ? 1 : 0).run();
+    return result;
+  } catch (error) {
+    try {
+      await env.DB.prepare(`INSERT INTO business_reply_sync_state (id,last_checked_at,last_error)
+        VALUES ('owner',CURRENT_TIMESTAMP,?)
+        ON CONFLICT(id) DO UPDATE SET last_checked_at=CURRENT_TIMESTAMP,last_error=excluded.last_error`)
+        .bind(String(error?.message || error).slice(0, 500)).run();
+    } catch {}
+    throw error;
+  }
+}
+
 async function requalifyLegacyBusinessLeads(env, limit = 2) {
   const candidates = await env.DB.prepare(
     "SELECT id FROM business_leads WHERE qualification_status='legacy_unverified' AND status!='not_a_fit' ORDER BY CASE WHEN public_email IS NOT NULL AND trim(public_email)!='' THEN 0 ELSE 1 END, audit_score DESC, created_at ASC LIMIT ?"
@@ -1819,7 +1848,7 @@ export default {
     })().catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_runner_failed','system','Scheduled AI agent runner failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
-    else if (controller.cron === "*/15 * * * *") ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
+    else if (controller.cron === "*/15 * * * *") ctx.waitUntil(runBusinessLeadReplySync(env).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
     else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
