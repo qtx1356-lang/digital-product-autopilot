@@ -1,5 +1,5 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
-import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
+import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -1984,6 +1984,12 @@ export default {
       } catch (error) {
         return withCors(json({ error: String(error?.message || "Business discovery failed.").slice(0, 260) }, 502), origin, allowedOrigins);
       }
+    }
+
+    const businessPageSpeedMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/pagespeed$/);
+    if (businessPageSpeedMatch && request.method === "POST") {
+      try { return withCors(json(await runPageSpeedAudit(env, businessPageSpeedMatch[1])), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "PageSpeed test failed.").slice(0, 260) }, 502), origin, allowedOrigins); }
     }
 
     const businessAuditMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/audit$/);
