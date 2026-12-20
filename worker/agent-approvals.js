@@ -30,13 +30,19 @@ export async function requestAgentApproval(env, input) {
   const expiryHours = Math.max(1, Math.min(168, Number(input.expiresHours) || DEFAULT_EXPIRY_HOURS));
   const expiresAt = new Date(Date.now() + expiryHours * 3600000).toISOString();
   const results = await env.DB.batch([
+    env.DB.prepare(`UPDATE agent_tasks SET status='waiting_approval',lease_expires_at=NULL,
+      updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'
+      AND NOT EXISTS (SELECT 1 FROM agent_approvals WHERE task_id=? AND status='pending')`).bind(taskId, taskId),
     env.DB.prepare(`INSERT INTO agent_approvals
       (id,task_id,action_type,payload_json,payload_sha256,status,expires_at)
-      VALUES (?,?,?,?,?,'pending',?)`).bind(id, taskId, actionType, serialized, payloadSha256, expiresAt),
-    env.DB.prepare(`UPDATE agent_tasks SET status='waiting_approval',lease_expires_at=NULL,
-      updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='running'`).bind(taskId)
+      SELECT ?,?,?,?,?,'pending',?
+      WHERE EXISTS (SELECT 1 FROM agent_tasks WHERE id=? AND status='waiting_approval')
+      AND NOT EXISTS (SELECT 1 FROM agent_approvals WHERE task_id=? AND status='pending')`)
+      .bind(id, taskId, actionType, serialized, payloadSha256, expiresAt, taskId, taskId)
   ]);
-  if (Number(results?.[1]?.meta?.changes || 0) !== 1) throw new Error("Task changed while requesting approval.");
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1 || Number(results?.[1]?.meta?.changes || 0) !== 1) {
+    throw new Error("Task changed or already has a pending approval; refresh before retrying.");
+  }
   await env.DB.prepare(`INSERT INTO agent_events (task_id,agent_role,event_type,message,metadata_json)
     SELECT id,agent_role,'approval_requested','Owner approval requested',? FROM agent_tasks WHERE id=?`)
     .bind(JSON.stringify({ approvalId: id, actionType, expiresAt }), taskId).run();
