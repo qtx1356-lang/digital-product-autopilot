@@ -45,13 +45,35 @@ Cloudflare's current guidance for existing Workers requires a SQLite-backed Dura
 
 ## Implementation stages
 
-1. **Foundation (this branch):** role allowlists, task validation, D1 task/event/approval schema, idempotent enqueue, conditional task claim, state-transition rules and CI tests.
-2. **Supervisor runtime:** add a named SQLite-backed Durable Object and Agents SDK Lifecycle with authenticated routing; keep existing Worker routes intact.
-3. **Specialist executors:** connect the existing discovery, website audit, PageSpeed, contact verification, proposal, delivery and client/revenue functions through bounded task handlers.
-4. **Workflow durability:** add Workflows for discovery-to-audit-to-verification-to-scoring pipelines, retries, pause/resume and owner approval.
-5. **Dashboard:** agent health, queued/running/failed tasks, activity timeline, pending approvals and per-lead/project task history.
-6. **Controlled rollout:** shadow mode first, then owner-approved actions only; measure task success, false positives, duplicate prevention, latency and cost before enabling scheduled autonomy.
+1. **Foundation (implemented on this branch):** role allowlists, task validation, D1 task/event/approval schema, idempotent enqueue, conditional task claim, bounded retries and expired-lease recovery.
+2. **First execution runtime (implemented on this branch):** D1-backed task executor connected to existing business discovery, homepage audit, PageSpeed, contact validation, opportunity scoring and outreach-draft functions. No external message is sent by these handlers.
+3. **Supervisor scheduling (implemented on this branch):** five-minute cron runner; supervisor coordination is deduplicated to a 30-minute window. Existing discovery, Gmail-reply and project schedules remain separate.
+4. **Dashboard monitoring (implemented on this branch):** authenticated overview endpoint and a single agent-monitoring panel showing queue counts, recent task state, attempts, errors and pending approval count.
+5. **Agents SDK runtime (next):** add a named SQLite-backed Durable Object and Agents SDK Lifecycle with authenticated routing. Keep the existing Worker routes and D1 business records intact.
+6. **Workflow durability (next):** use Cloudflare Workflows for longer multi-step pipelines, durable retries, pause/resume and owner approval waits.
+7. **Controlled rollout:** validate migrations and production bindings, run in shadow mode, then enable owner-approved actions only; measure task success, false positives, duplicate prevention, latency and cost before increasing autonomy.
+
+## Current execution scope
+
+Enabled task handlers:
+- Supervisor coordination and health checks.
+- Business discovery.
+- Homepage business-fit audit and verification.
+- PageSpeed mobile audit (only after homepage verification).
+- Public contact-data validation (not consent validation).
+- Opportunity scoring.
+- Email outreach draft preparation.
+
+Other registered role/task pairs remain policy definitions only and fail closed if submitted to this executor. In particular, project delivery, client-reply classification, revenue reconciliation and any send/payment/publish action are not yet executed by the agent runtime.
+
+The five-minute runner can process up to two tasks per scheduled invocation (three on an explicit owner-triggered run). Each task has a bounded lease and retry count. Repeated work is prevented by durable deduplication keys. The supervisor only queues drafts for owner review; it never sends an email or WhatsApp message.
+
+## Deployment boundary
+
+This branch targets the existing businessfix-ai-api configuration in wrangler.businessfix.toml, which is the deployed Worker with the existing D1 binding and project-execution Workflow binding. The root wrangler.toml describes a separate legacy Worker configuration and must not be used as the production deployment target for this change.
+
+The D1 migration is included in the branch but has not been applied to production. The Worker and Pages production deployments have not been changed by this branch. Merge, apply the migration to the intended D1 database, deploy with the BusinessFix config, and verify authenticated monitor/cron behavior before enabling the new schedule.
 
 ## Not yet implemented
 
-No AI model invocation, Durable Object Agent class, workflow binding, agent API routes, dashboard UI, production migration or deployment is included in this first foundation commit. The existing production Worker is unchanged until the staged runtime and tests are complete.
+No Agents SDK Durable Object class, Workflow-based pipeline, approval decision API/UI, or production migration/deployment is included yet. The first executor release is a deterministic, D1-backed orchestration layer that calls existing tested business functions; it is not yet a free-form autonomous AI reasoning loop. The approval table is a persistence foundation only, and the actual side-effect handlers remain blocked until an authenticated approval mechanism and consent checks are implemented.
