@@ -430,7 +430,7 @@ export async function createBusinessWhatsAppDraft(env, businessId) {
 }
 
 export async function setBusinessWhatsAppConsent(env, businessId, input = {}) {
-  const lead = await env.DB.prepare("SELECT id,phone_number,whatsapp_opt_in FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  const lead = await env.DB.prepare("SELECT id,phone_number,whatsapp_opt_in,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (!lead.phone_number) throw new Error("A verified WhatsApp number is required before recording consent.");
 
