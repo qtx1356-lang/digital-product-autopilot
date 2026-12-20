@@ -147,16 +147,21 @@ async function inspectPage(url) {
   const description = html.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)[\"']/i)?.[1] ||
     html.match(/<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+name=[\"']description[\"']/i)?.[1] || "";
   const lower = html.toLowerCase();
+  const visibleText = textFromHtml(html);
+  const contactUrl = extractContactUrl(html, current);
+  let email = extractEmail(html, current), phone = extractPhone(html);
+  const hasDirectContact = !!(email || phone || /(href=["']tel:|href=["']mailto:|wa\.me\/|api\.whatsapp\.com)/i.test(html));
+  const hasContactPath = !!contactUrl || /href=["'][^"']*(contact|enquir|quote|book|appointment)[^"']*["']/i.test(html);
   const findings = [];
   const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
   if (!safePublicUrl(current)?.protocol.startsWith("https")) add("https", "Website does not use HTTPS", "high", 20);
   if (!title) add("title", "Homepage has no detectable page title", "medium", 8);
   if (!description.trim()) add("meta_description", "Homepage has no meta description", "low", 6);
-  if (!/<meta[^>]+name=[\"']viewport[\"']/i.test(html)) add("mobile_viewport", "No mobile viewport declaration was detected", "high", 18);
-  if (!/<form\b/i.test(html)) add("contact_form", "No HTML form was detected on the homepage", "medium", 12);
-  if (!/(contact|enquir|quote|book|appointment|call now|get started|request)/i.test(textFromHtml(html))) add("clear_cta", "No clear contact, booking or quote action was detected in homepage text", "high", 20);
-  if (!/(href=[\"']tel:|href=[\"']mailto:|wa\.me\/|api\.whatsapp\.com)/i.test(html)) add("direct_contact", "No telephone, email or WhatsApp link was detected", "medium", 12);
-  if (!/(book now|booking|appointment|schedule|reserve)/i.test(textFromHtml(html))) add("booking_path", "No booking or appointment language was detected", "low", 8);
+  if (!/<meta[^>]+name=["']viewport["']/i.test(html)) add("mobile_viewport", "No mobile viewport declaration was detected", "high", 18);
+  // A form or booking widget may live on a separate contact page, or a business may
+  // legitimately use phone, WhatsApp or email. Do not score homepage form absence as a defect.
+  if (!/(contact|enquir|quote|book|appointment|call now|get started|request|get in touch|call us|contact us)/i.test(visibleText) && !hasContactPath && !hasDirectContact) add("clear_cta", "No clear enquiry or contact path was detected on the homepage", "medium", 10);
+  if (!hasDirectContact && !hasContactPath) add("direct_contact", "No direct contact details or contact-page link were detected on the homepage", "medium", 8);
   if (!/<link[^>]+rel=["']canonical["']/i.test(html)) add("canonical", "No canonical URL declaration was detected on the homepage", "low", 6);
   if (!/<h1\b/i.test(html)) add("h1", "No primary H1 heading was detected", "medium", 8);
   if (!/<meta[^>]+property=["']og:title["']/i.test(html)) add("open_graph", "No Open Graph title was detected for social sharing", "low", 4);
@@ -394,6 +399,94 @@ export async function runBusinessDiscovery(env, input = {}) {
   await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_run','business','Business discovery completed',?)")
     .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved, rejectedAfterAudit })).run();
   return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, rejectedAfterAudit, diagnostics, samples };
+}
+
+export async function runPageSpeedAudit(env, businessId) {
+  const lead = await env.DB.prepare("SELECT id,business_name,website_url,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+  if (!lead) throw new Error("Business lead not found.");
+  if (lead.qualification_status !== "homepage_verified") throw new Error("Run homepage business-fit verification before a PageSpeed test.");
+  const website = safePublicUrl(lead.website_url);
+  if (!website) throw new Error("The saved website URL is not a valid public HTTP(S) address.");
+
+  const endpoint = new URL("https://www.googleapis.com/pagespeedonline/v5/runPagespeed");
+  endpoint.searchParams.set("url", website.toString());
+  endpoint.searchParams.set("strategy", "mobile");
+  for (const category of ["performance", "accessibility", "best-practices", "seo"]) endpoint.searchParams.append("category", category);
+  if (env.PAGESPEED_API_KEY) endpoint.searchParams.set("key", env.PAGESPEED_API_KEY);
+
+  const response = await fetch(endpoint.toString(), {
+    headers: { "accept": "application/json" },
+    signal: AbortSignal.timeout(35000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = String(payload?.error?.message || "Google PageSpeed Insights could not complete this test.").slice(0, 220);
+    throw new Error(response.status === 429 ? "PageSpeed quota reached. Try again later or configure a Google PageSpeed API key. " + detail : detail);
+  }
+
+  const lighthouse = payload.lighthouseResult || {};
+  const categories = lighthouse.categories || {};
+  const score = key => Number.isFinite(categories[key]?.score) ? Math.round(categories[key].score * 100) : null;
+  const auditValue = key => {
+    const item = lighthouse.audits?.[key];
+    return item && item.score !== null && item.score !== undefined ? {
+      title: String(item.title || key).slice(0, 140),
+      displayValue: String(item.displayValue || "").slice(0, 100),
+      score: Math.round(Number(item.score) * 100)
+    } : null;
+  };
+  const labMetrics = {};
+  for (const key of ["first-contentful-paint", "largest-contentful-paint", "total-blocking-time", "cumulative-layout-shift", "speed-index"]) {
+    const value = auditValue(key);
+    if (value) labMetrics[key] = value;
+  }
+  const field = payload.loadingExperience?.metrics || payload.originLoadingExperience?.metrics || {};
+  const fieldMetrics = {};
+  for (const [key, label] of [
+    ["LARGEST_CONTENTFUL_PAINT_MS", "LCP"],
+    ["INTERACTION_TO_NEXT_PAINT", "INP"],
+    ["CUMULATIVE_LAYOUT_SHIFT_SCORE", "CLS"],
+    ["FIRST_CONTENTFUL_PAINT_MS", "FCP"],
+    ["EXPERIMENTAL_TIME_TO_FIRST_BYTE", "TTFB"]
+  ]) {
+    const metric = field[key];
+    if (metric && Number.isFinite(metric.percentile)) fieldMetrics[label] = {
+      percentile: metric.percentile,
+      category: String(metric.category || "UNKNOWN")
+    };
+  }
+  const opportunities = Object.values(lighthouse.audits || {})
+    .filter(item => item && item.score !== null && item.score !== undefined && Number(item.score) < 0.9 &&
+      (Number(item.details?.overallSavingsMs || 0) > 0 || item.details?.type === "opportunity"))
+    .sort((a,b) => Number(b.details?.overallSavingsMs || 0) - Number(a.details?.overallSavingsMs || 0))
+    .slice(0,5)
+    .map(item => ({
+      title: String(item.title || "Improvement opportunity").slice(0,140),
+      displayValue: String(item.displayValue || "").slice(0,100),
+      savingsMs: Math.round(Number(item.details?.overallSavingsMs || 0))
+    }));
+  const result = {
+    businessId,
+    businessName: lead.business_name,
+    website: website.toString(),
+    strategy: "mobile",
+    testedAt: new Date().toISOString(),
+    scores: {
+      performance: score("performance"),
+      accessibility: score("accessibility"),
+      bestPractices: score("best-practices"),
+      seo: score("seo")
+    },
+    labMetrics,
+    fieldMetrics,
+    fieldDataAvailable: Object.keys(fieldMetrics).length > 0,
+    opportunities,
+    reportUrl: String(lighthouse.finalDisplayedUrl || website.toString())
+  };
+  await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(), businessId, 200, "Google PageSpeed Insights · Mobile", "", result.scores.performance ?? 0,
+      JSON.stringify({ type: "pagespeed", ...result })).run();
+  return result;
 }
 
 export async function auditBusinessWebsite(env, businessId) {
