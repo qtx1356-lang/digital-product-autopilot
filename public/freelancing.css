@@ -77,3 +77,7 @@
 .growth-revenue-stats{margin-top:16px}
 .growth-progress-track{height:10px;background:#edf0f6;border-radius:99px;overflow:hidden;margin-top:15px}
 .growth-progress-track>div{height:100%;width:0;background:linear-gradient(90deg,#6957e8,#168c69);border-radius:99px;transition:width .25s ease}
+
+/* Agent approval queue: bounded, readable payload review. */
+.approval-payload{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;padding:12px;border:1px solid var(--border,#d9dee8);border-radius:10px;background:var(--surface-muted,#f6f7f9);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+#agent-pending-approvals .discovery-panel{margin-top:12px}
