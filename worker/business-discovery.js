@@ -169,10 +169,7 @@ async function inspectPage(url) {
   const images = [...html.matchAll(/<img\b([^>]*)>/gi)];
   if (images.length && images.filter(img => /\balt=["'][^"']+["']/i.test(img[1])).length / images.length < 0.8) add("image_alt", "Some homepage images appear to lack descriptive alternative text", "low", 6);
   const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
-  const visibleText = textFromHtml(html);
   const aeo = auditAeo(html, visibleText);
-  const contactUrl = extractContactUrl(html, current);
-  let email = extractEmail(html, current), phone = extractPhone(html);
   if (contactUrl && (!email || !phone)) {
     try {
       const extra = await inspectContactPage(contactUrl, current);
