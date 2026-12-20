@@ -1,6 +1,5 @@
-import { discoverContactForms } from "./contact-forms.js";
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
-const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$)/i;
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$|kayak\.com$|agoda\.com$|booking\.com$|tripadvisor\.com$|expedia\.com$|hotels\.com$|trivago\.com$|makemytrip\.com$|goibibo\.com$|cleartrip\.com$|yatra\.com$|microsoft\.com$|hilton\.com$|marriott\.com$|ihg\.com$|hyatt\.com$|accor\.com$|choicehotels\.com$|bestwestern\.com$|psychologytoday\.com$|betterup\.com$|lowes\.com$|homedepot\.com$|walmart\.com$|target\.com$|amazon\.com$|ebay\.com$|etsy\.com$|wayfair\.com$|alibaba\.com$|aliexpress\.com$|bestbuy\.com$|costco\.com$|samsclub\.com$|menards\.com$|harborfreight\.com$|psychology\.com$|expertise\.com$|positivepsychology\.com$|bobvila\.com$|onlinetrackpackage\.com$|parcelszen\.com$|bloomberglinea\.com$|stockanalysis\.com$)/i;
 
 function safePublicUrl(value) {
   try {
@@ -26,12 +25,25 @@ function extractContactUrl(html, baseUrl) {
   return "";
 }
 
-function extractEmail(html) {
+export function isValidPublicEmail(value, websiteUrl = "") {
+  const email = String(value || "").trim().toLowerCase();
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$/i.test(email)) return false;
+  const [local, domain] = email.split("@");
+  if (!domain || domain.split(".").length < 2) return false;
+  if (/\.(?:png|jpe?g|gif|svg|webp|ico|avif|bmp)$/i.test(email) || /^\d+x?\.(?:png|jpe?g|gif|svg|webp|ico)$/i.test(domain)) return false;
+  if (/(?:^|[._+-])(image|logo|placeholder|cropped|avatar|banner|thumbnail|favicon|sprite|pixel|tracking)(?:[._+-]|$)/i.test(local)) return false;
+  if (/^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|abuse)@/i.test(email)) return false;
+  if (/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(domain)) return false;
+  let host = "";
+  try { host = new URL(websiteUrl).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
+  const firstParty = !!host && (domain === host || domain.endsWith("." + host) || host.endsWith("." + domain));
+  const publicMailbox = /^(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|yahoo\.(com|co\.in|in|co\.uk)|icloud\.com|me\.com|protonmail\.com|proton\.me|zoho\.(com|in)|rediffmail\.com|aol\.com)$/i.test(domain);
+  return firstParty || publicMailbox;
+}
+
+function extractEmail(html, websiteUrl = "") {
   const matches = String(html || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
-  return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x =>
-    !/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(x) &&
-    !/^(no-?reply|do-?not-?reply|mailer-daemon)@/i.test(x)
-  ) || "";
+  return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x => isValidPublicEmail(x, websiteUrl)) || "";
 }
 
 function extractPhone(html) {
@@ -49,14 +61,14 @@ function extractPhone(html) {
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
-function auditAeo(html, visibleText) {
+export function auditAeo(html, visibleText) {
   const lower = String(html || "").toLowerCase();
   const findings = [];
   const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
   const jsonLd = [...String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
   const schemas = jsonLd.map(x => x[1]).join(" ").toLowerCase();
-  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
-  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
+  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional enhancement; not required for AI Search visibility)", "info", 0);
+  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No dedicated FAQ section was detected (optional; add one only when it helps answer real customer questions)", "info", 0);
   if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
   if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
   if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
@@ -74,6 +86,34 @@ function textFromHtml(html) {
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&").replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'").replace(/\s+/g, " ").trim().slice(0, 12000);
+}
+
+async function inspectContactPage(contactUrl, homepageUrl) {
+  const contact = safePublicUrl(contactUrl);
+  const homepage = safePublicUrl(homepageUrl);
+  if (!contact || !homepage || contact.hostname !== homepage.hostname) return { email: "", phone: "" };
+  let response = await fetch(contact.toString(), {
+    method: "GET",
+    redirect: "manual",
+    headers: { "user-agent": "BusinessFixAudit/1.0 (+public contact-page checks)", "accept": "text/html,application/xhtml+xml" },
+    signal: AbortSignal.timeout(8000)
+  });
+  if (response.status >= 300 && response.status < 400) {
+    const location = response.headers.get("location");
+    if (!location) return { email: "", phone: "" };
+    const next = safePublicUrl(new URL(location, contact).toString());
+    if (!next || next.hostname !== homepage.hostname) return { email: "", phone: "" };
+    response = await fetch(next.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: { "user-agent": "BusinessFixAudit/1.0 (+public contact-page checks)", "accept": "text/html,application/xhtml+xml" },
+      signal: AbortSignal.timeout(8000)
+    });
+  }
+  const type = response.headers.get("content-type") || "";
+  if (!response.ok || !/text\/html|application\/xhtml\+xml/i.test(type)) return { email: "", phone: "" };
+  const html = (await response.text()).slice(0, 200000);
+  return { email: extractEmail(html, homepage.toString()), phone: extractPhone(html) };
 }
 
 async function inspectPage(url) {
@@ -126,11 +166,19 @@ async function inspectPage(url) {
   const score = Math.min(100, findings.reduce((n, f) => n + f.points, 0));
   const visibleText = textFromHtml(html);
   const aeo = auditAeo(html, visibleText);
+  const contactUrl = extractContactUrl(html, current);
+  let email = extractEmail(html, current), phone = extractPhone(html);
+  if (contactUrl && (!email || !phone)) {
+    try {
+      const extra = await inspectContactPage(contactUrl, current);
+      email = email || extra.email;
+      phone = phone || extra.phone;
+    } catch {}
+  }
   return {
     finalUrl: current, httpStatus: response.status, title, metaDescription: description.slice(0, 500),
-    email: extractEmail(html), phone: extractPhone(html), contactUrl: extractContactUrl(html, current),
+    email, phone, contactUrl,
     findings, score, aeoScore: aeo.score, aeoFindings: aeo.findings, schemaTypesDetected: aeo.schemaTypesDetected,
-    contactForms: discoverContactForms(html, current),
     text: visibleText
   };
 }
@@ -141,11 +189,73 @@ function businessNameFromResult(item, url) {
   return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
 }
 
+function isBusinessWebsiteResult(item, url, segment, market) {
+  const host = String(url.hostname || "").toLowerCase().replace(/^www\./, "");
+  const title = String(item?.title || "").replace(/\s+/g, " ").trim();
+  const snippet = String(item?.content || "").replace(/\s+/g, " ").slice(0, 1200);
+  const path = String(url.pathname || "/").toLowerCase();
+  const text = title + " " + snippet;
+  if (!host || /\.(gov|mil)$/i.test(host)) return false;
+  if (/^(search results?|results? for|directory|business directory|company listings?|jobs? board|careers?)\b/i.test(title)) return false;
+  if (/\b(top\s+\d+|best\s+\d+|business directory|company directory|company listings?|reviews? of|compare prices|hotel deals|flight deals|booking portal|job board|marketplace)\b/i.test(title)) return false;
+  if (/\b(search results|business directory|company directory|hotel deals|flight deals|price comparison|booking portal|job board|marketplace)\b/i.test(text)) return false;
+  if (/\/(directory|category|search|blog|article|listing|jobs?|tag|page)(\/|$)/i.test(path)) return false;
+  const segmentSignals = {
+    home_services: /\b(plumb(?:er|ing)?|hvac|heating|air conditioning|electrician|electrical|roofing|roofer|cleaning|pest control|handyman|home repair|drain|garage door|landscap(?:e|ing)|painting)\b/i,
+    coaching: /\b(coach(?:ing)?|tutor(?:ing)?|training|academy|institute|learning|education|test prep|career development)\b/i,
+    professional_services: /\b(account(?:ing|ant)?|consult(?:ing|ant)|architect(?:ure)?|law firm|legal services|design studio|marketing agency|business advisory|financial advisory|bookkeeping)\b/i,
+    hospitality: /\b(hotel|inn|resort|guesthouse|homestay|bed and breakfast|tour operator|restaurant|travel company|lodging|accommodation)\b/i,
+    ecommerce: /\b(online store|shop|e-?commerce|retail brand|products|catalogue|catalog|storefront)\b/i
+  };
+  if (!segmentSignals[segment] || !segmentSignals[segment].test(text)) return false;
+  if (market === "india") {
+    const indiaSignal = /\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\b/i.test(text);
+    if (!indiaSignal && !host.endsWith(".in") && !host.endsWith(".co.in")) return false;
+  }
+  return title.length >= 3 && title.length <= 160;
+}
+
+export function isRelevantBusinessHomepage(candidate, audit) {
+  const website = safePublicUrl(candidate?.website || "");
+  if (!website) return false;
+  const host = website.hostname.toLowerCase().replace(/^www\./, "");
+  const title = String(audit?.title || "").toLowerCase();
+  const body = String(audit?.text || "").toLowerCase();
+  if (body.length < 100) return false;
+  const combined = title + " " + body;
+  const segmentPatterns = {
+    home_services: [/\bplumb(?:er|ing)?|drain(?:age)?\b/i, /\bhvac|heating|air conditioning\b/i, /\belectric(?:ian|al)|wiring\b/i, /\broof(?:ing|er)|gutter\b/i, /\bcleaning|pest control\b/i, /\bhandyman|home repair|garage door\b/i, /\blandscap(?:e|ing)|painting\b/i],
+    coaching: [/\bcoach(?:ing)?\b/i, /\btutor(?:ing)?|test prep\b/i, /\btraining|academy|institute\b/i, /\bcourse|classes|learning program\b/i, /\bcareer development|professional development\b/i],
+    professional_services: [/\baccount(?:ing|ant)|bookkeeping|tax preparation\b/i, /\bconsult(?:ing|ant)|business advisory\b/i, /\barchitect(?:ure)?|engineering firm\b/i, /\blaw firm|legal services|attorney\b/i, /\bmarketing agency|design studio|branding\b/i, /\bfinancial advisory|wealth management\b/i],
+    hospitality: [/\bhotel|inn|resort|guesthouse|homestay\b/i, /\brestaurant|cafe|dining|catering\b/i, /\btour operator|travel company|guided tour\b/i, /\bbed and breakfast|lodging|accommodation\b/i],
+    ecommerce: [/\be-?commerce|online store|shop online\b/i, /\bshopping cart|add to cart|checkout\b/i, /\bproduct catalog(?:ue)?|product collection\b/i, /\bshipping|returns policy|order tracking\b/i]
+  };
+  const patterns = segmentPatterns[candidate?.segment];
+  if (!patterns) return false;
+  const matches = patterns.filter(pattern => pattern.test(combined)).length;
+  const titleMatch = patterns.some(pattern => pattern.test(title));
+  if (!titleMatch && matches < 2) return false;
+  if (!/\b(contact|about|services?|our team|locations?|address|call|quote|book|appointment|pricing|hours)\b/i.test(body)) return false;
+
+  const indiaEvidence = /\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\b/i.test(combined);
+  const indiaDomain = host.endsWith(".in") || host.endsWith(".co.in");
+  if (candidate.market === "india" && !indiaDomain && !indiaEvidence) return false;
+
+  const internationalEvidence = /\b(united states|usa|united kingdom|uk|canada|australia|new zealand|united arab emirates|uae|dubai|abu dhabi|london|manchester|toronto|vancouver|sydney|melbourne|auckland|wellington|new york|houston|dallas|austin|oklahoma city|columbus|chicago|los angeles|san francisco|seattle|denver|miami|boston|atlanta|phoenix|tampa|orlando)\b/i.test(combined);
+  const internationalDomain = /\.(uk|co\.uk|ca|com\.au|au|co\.nz|nz|ae)$/i.test(host);
+  if (candidate.market === "international" && (indiaDomain || (!internationalEvidence && !internationalDomain))) return false;
+  return true;
+}
+
 function segmentOffer(segment, findings, aeoFindings = []) {
   const keys = findings.map(f => f.key);
   if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
   if (keys.includes("clear_cta") || keys.includes("contact_form") || keys.includes("direct_contact")) {
-    return segment === "coaching" ? "Admission Enquiry Conversion Setup" : "Website Enquiry & Quote Conversion Fix";
+    if (segment === "coaching") return "Admission Enquiry Conversion Setup";
+    if (segment === "ecommerce") return "Product Page SEO & Conversion Improvements";
+    if (segment === "hospitality") return "Booking Enquiry & Local Search Improvements";
+    if (segment === "professional_services") return "Professional Services Lead-Generation Fix";
+    return "Website Enquiry & Quote Conversion Fix";
   }
   if (keys.includes("mobile_viewport") || keys.includes("https")) return "Website Reliability & Mobile Fix";
   return "Website Conversion Audit and Improvement";
@@ -156,57 +266,106 @@ function makeProblemSummary(findings) {
   return findings.slice(0, 4).map(f => f.label).join("; ");
 }
 
+function decodeSearchHtml(value) {
+  return String(value || "").replace(/&amp;/g,"&").replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&nbsp;/g," ");
+}
+export function extractSearchResults(html, source) {
+  const text=String(html||"");
+  const found=[];
+  if(source==="ddg"){
+    for(const m of text.matchAll(/<a[^>]+class=["'][^"']*result__a[^"']*["'][^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)){
+      let href=decodeSearchHtml(m[1]);try{const u=new URL(href);const redirect=u.searchParams.get("uddg");if(redirect)href=decodeURIComponent(redirect);}catch{}
+      found.push({url:href,title:decodeSearchHtml(m[2].replace(/<[^>]*>/g," ")),content:""});
+    }
+  } else {
+    for(const m of text.matchAll(/<item>([\s\S]*?)<\/item>/gi)){
+      const block=m[1],link=(block.match(/<link>([\s\S]*?)<\/link>/i)||[])[1]||"",title=(block.match(/<title>([\s\S]*?)<\/title>/i)||[])[1]||"",desc=(block.match(/<description>([\s\S]*?)<\/description>/i)||[])[1]||"";
+      found.push({url:decodeSearchHtml(link.replace(/<!\[CDATA\[|\]\]>/g,"").trim()),title:decodeSearchHtml(title.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," ")),content:decodeSearchHtml(desc.replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<[^>]*>/g," "))});
+    }
+  }
+  return found;
+}
+export async function searchPublicWebFallback(query) {
+  const headers={"user-agent":"Mozilla/5.0 (compatible; BusinessFixBot/1.0; +https://businessfix-ai-preview.pages.dev)","accept":"text/html,application/rss+xml,application/xml;q=0.9,*/*;q=0.8"};
+  const attempts=[
+    {source:"ddg",url:"https://html.duckduckgo.com/html/?q="+encodeURIComponent(query)},
+    {source:"bing",url:"https://www.bing.com/search?format=rss&q="+encodeURIComponent(query)}
+  ];
+  const errors=[];
+  for(const attempt of attempts){
+    try{
+      const response=await fetch(attempt.url,{headers,signal:AbortSignal.timeout(12000)});
+      if(!response.ok)throw new Error("HTTP "+response.status);
+      const results=extractSearchResults(await response.text(),attempt.source).filter(x=>x.url);
+      if(results.length)return {source:attempt.source,results:results.slice(0,12)};
+      errors.push(attempt.source+": no parseable results");
+    }catch(error){errors.push(attempt.source+": "+String(error?.message||error).slice(0,100));}
+  }
+  throw new Error("Free public search temporarily unavailable ("+errors.join("; ")+"). Retry later; no paid search API is configured.");
+}
+
 export async function runBusinessDiscovery(env, input = {}) {
-  if (!env.TAVILY_API_KEY) throw new Error("TAVILY_API_KEY is not configured. Add the existing search API secret in Cloudflare before running business discovery.");
   const market = ["india", "international", "both"].includes(input.market) ? input.market : "both";
-  const allowedSegments = ["home_services", "coaching"];
-  const segments = Array.isArray(input.segments) ? input.segments.filter(s => allowedSegments.includes(s)) : allowedSegments;
+  const allowedSegments = ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"];
+  const segments = Array.isArray(input.segments) ? [...new Set(input.segments.filter(s => allowedSegments.includes(s)))] : allowedSegments;
   if (!segments.length) throw new Error("Select at least one supported business segment.");
   const regions = market === "india" ? [{ market: "india", label: "India" }]
     : market === "international" ? [{ market: "international", label: "international markets" }]
     : [{ market: "india", label: "India" }, { market: "international", label: "international markets" }];
   const queries = [];
+  const segmentQueries = {
+    home_services: "independent plumbing HVAC electrical cleaning roofing home repair service companies",
+    coaching: "independent coaching tutoring training centres academies institutes",
+    professional_services: "small accounting consulting architecture design marketing professional service firms",
+    hospitality: "independent hotels guesthouses homestays tour operators hospitality businesses",
+    ecommerce: "independent ecommerce brands online stores small retail businesses"
+  };
   for (const region of regions) for (const segment of segments) {
-    const service = segment === "home_services" ? "plumbing HVAC electrical cleaning roofing home repair service companies" : "coaching centres tutoring institutes training academies";
+    const service = segmentQueries[segment];
     queries.push({ region: region.market, segment, query: region.market === "india"
-      ? service + " business website contact quote enquiry booking India"
-      : service + " small business website contact quote booking in the United States United Kingdom Canada Australia New Zealand and UAE" });
+      ? service + " official business website contact enquiry India -directory -marketplace -jobs -reviews"
+      : service + " official small business website contact in the United States United Kingdom Canada Australia New Zealand and UAE -directory -marketplace -jobs -reviews" });
   }
   const candidates = new Map();
   const diagnostics = [];
   for (const item of queries) {
     try {
-      const response = await fetch("https://api.tavily.com/search", {
-        method: "POST",
-        headers: { "content-type": "application/json", "authorization": "Bearer " + env.TAVILY_API_KEY },
-        body: JSON.stringify({ query: item.query, topic: "general", search_depth: "basic", max_results: 8, include_raw_content: false })
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error("Search provider HTTP " + response.status);
+      const search = await searchPublicWebFallback(item.query);
       let accepted = 0;
-      for (const result of payload.results || []) {
+      for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
+        if (!parsed || !isBusinessWebsiteResult(result, parsed, item.segment, item.region)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
         candidates.set(key, { name: businessNameFromResult(result, parsed), website, sourceUrl: result.url, segment: item.segment, market: item.region, snippet: String(result.content || "").slice(0, 1200) });
         accepted++;
       }
-      diagnostics.push({ segment: item.segment, market: item.region, results: (payload.results || []).length, candidates: accepted });
+      diagnostics.push({ segment: item.segment, market: item.region, provider: search.source, results: search.results.length, candidates: accepted });
     } catch (error) {
       diagnostics.push({ segment: item.segment, market: item.region, error: String(error?.message || error).slice(0, 160) });
     }
   }
 
+  // Rotate across every market/segment group so early search queries cannot consume the entire audit budget.
+  const candidateGroups = new Map();
+  for (const candidate of candidates.values()) {
+    const groupKey = candidate.market + ":" + candidate.segment;
+    if (!candidateGroups.has(groupKey)) candidateGroups.set(groupKey, []);
+    candidateGroups.get(groupKey).push(candidate);
+  }
+  const selectedCandidates = [];
+  while (selectedCandidates.length < 12 && [...candidateGroups.values()].some(group => group.length)) {
+    for (const group of candidateGroups.values()) {
+      if (group.length && selectedCandidates.length < 12) selectedCandidates.push(group.shift());
+    }
+  }
+
   let audited = 0, saved = 0;
   const samples = [];
-  for (const candidate of [...candidates.values()].slice(0, 12)) {
+  for (const candidate of selectedCandidates) {
     try {
       const audit = await inspectPage(candidate.website);
-      if (audit.contactUrl && !audit.contactForms.length) {
-        try { const contactPage = await inspectPage(audit.contactUrl); audit.contactForms = contactPage.contactForms; } catch {}
-      }
       audited++;
       const findings = audit.findings;
       const summary = makeProblemSummary(findings);
@@ -215,7 +374,6 @@ export async function runBusinessDiscovery(env, input = {}) {
         "INSERT INTO business_leads (id,business_name,website_url,segment,market,source_url,public_email,contact_url,phone_number,audit_score,seo_score,aeo_score,aeo_findings_json,problem_summary,findings_json,recommended_offer,status,last_audited_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'discovered',CURRENT_TIMESTAMP) ON CONFLICT(website_url) DO UPDATE SET business_name=excluded.business_name,source_url=excluded.source_url,public_email=COALESCE(excluded.public_email,business_leads.public_email),contact_url=COALESCE(excluded.contact_url,business_leads.contact_url),phone_number=COALESCE(excluded.phone_number,business_leads.phone_number),audit_score=excluded.audit_score,seo_score=excluded.seo_score,aeo_score=excluded.aeo_score,aeo_findings_json=excluded.aeo_findings_json,problem_summary=excluded.problem_summary,findings_json=excluded.findings_json,recommended_offer=excluded.recommended_offer,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP RETURNING id"
       ).bind(id,candidate.name,candidate.website,candidate.segment,candidate.market,candidate.sourceUrl,audit.email || null,audit.contactUrl || null,audit.phone || null,audit.score,100-audit.score,audit.aeoScore,JSON.stringify(audit.aeoFindings),summary,JSON.stringify(findings),segmentOffer(candidate.segment,findings,audit.aeoFindings)).first();
       const leadId = result?.id || id;
-      await env.DB.prepare("UPDATE business_leads SET contact_forms_json=? WHERE id=?").bind(JSON.stringify(audit.contactForms || []),leadId).run();
       await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
         .bind(crypto.randomUUID(),leadId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(findings)).run();
       saved++;
@@ -226,20 +384,16 @@ export async function runBusinessDiscovery(env, input = {}) {
   }
   const runId = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO business_discovery_runs (id,market,segments_json,businesses_found,websites_audited,leads_saved,summary_json) VALUES (?,?,?,?,?,?,?)")
-    .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples })).run();
+    .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples, rejectedAfterAudit })).run();
   await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_run','business','Business discovery completed',?)")
     .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved })).run();
-  return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, diagnostics, samples };
+  return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, rejectedAfterAudit, diagnostics, samples };
 }
 
 export async function auditBusinessWebsite(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   const audit = await inspectPage(lead.website_url);
-  if (audit.contactUrl && !audit.contactForms.length) {
-    try { const contactPage = await inspectPage(audit.contactUrl); audit.contactForms = contactPage.contactForms; } catch {}
-  }
-  await env.DB.prepare("UPDATE business_leads SET contact_forms_json=? WHERE id=?").bind(JSON.stringify(audit.contactForms || []),businessId).run();
   await env.DB.prepare("INSERT INTO business_audits (id,business_id,http_status,page_title,meta_description,score,findings_json) VALUES (?,?,?,?,?,?,?)")
     .bind(crypto.randomUUID(),businessId,audit.httpStatus,audit.title,audit.metaDescription,audit.score,JSON.stringify(audit.findings)).run();
   await env.DB.prepare("UPDATE business_leads SET public_email=COALESCE(?,public_email),contact_url=COALESCE(?,contact_url),phone_number=COALESCE(?,phone_number),audit_score=?,seo_score=?,aeo_score=?,aeo_findings_json=?,problem_summary=?,findings_json=?,recommended_offer=?,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
@@ -251,6 +405,8 @@ export async function createBusinessWhatsAppDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (!lead.phone_number) throw new Error("No publicly listed business phone or WhatsApp number was detected. Verify a number manually first.");
+  const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+  if (existing) return { id:existing.id, businessId, phone:existing.recipient, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, whatsappOptIn:!!lead.whatsapp_opt_in, requiresOwnerReview:true };
   const aeo = JSON.parse(lead.aeo_findings_json || "[]");
   const website = JSON.parse(lead.findings_json || "[]");
   const body = "Hello " + lead.business_name + ", I reviewed your public website " + lead.website_url + ". A limited check found potential improvements in website discovery and AI answer readiness: " +
@@ -360,8 +516,20 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
 export async function createBusinessOutreachDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
+  if (lead.public_email && !isValidPublicEmail(lead.public_email, lead.website_url)) {
+    await env.DB.prepare("UPDATE business_leads SET public_email=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+    lead.public_email = null;
+  }
   const findings = JSON.parse(lead.findings_json || "[]");
   const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
+  const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
+  if (existing) {
+    if (existing.recipient && !isValidPublicEmail(existing.recipient, lead.website_url)) {
+      await env.DB.prepare("UPDATE business_outreach_drafts SET recipient=NULL,status='blocked_invalid_recipient' WHERE id=?").bind(existing.id).run();
+      return { id:existing.id, businessId, recipient:null, subject:existing.subject, body:existing.body, status:"blocked_invalid_recipient", createdAt:existing.created_at, reused:true, requiresOwnerReview:true };
+    }
+    return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
+  }
   if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
   const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
