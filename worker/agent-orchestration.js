@@ -67,8 +67,16 @@ export function isValidAgentTransition(from, to) {
   return Boolean(TRANSITIONS[from]?.includes(to));
 }
 
+const SAFE_AUTOMATED_ACTIONS = Object.freeze([
+  "coordinate", "health_check", "discover_businesses", "audit_website",
+  "run_pagespeed", "verify_business", "verify_contact", "score_opportunity",
+  "draft_proposal", "prepare_outreach", "classify_reply", "draft_followup",
+  "plan_project", "prepare_deliverable", "quality_check"
+]);
+
 export function requiresHumanApproval(actionType) {
-  return APPROVAL_ACTIONS.includes(String(actionType || ""));
+  // Default-deny: only explicitly enumerated preparation/analysis actions are automatic.
+  return !SAFE_AUTOMATED_ACTIONS.includes(String(actionType || ""));
 }
 
 export async function enqueueAgentTask(env, input) {
