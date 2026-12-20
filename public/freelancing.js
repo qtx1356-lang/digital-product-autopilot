@@ -124,6 +124,7 @@ async function refreshAgentOverview(){
   }).join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
   const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
   const approvedActions=Array.isArray(data.approvedActions)?data.approvedActions:[];
+  const executionAttention=Array.isArray(data.executionAttention)?data.executionAttention:[];
   const approvalTarget=$("agent-pending-approvals");
   if(approvalTarget){
    const pendingHtml=pending.map(item=>{
@@ -136,7 +137,12 @@ async function refreshAgentOverview(){
     if(item.action_type!=="send_email"||payload.channel!=="email")return '<article class="discovery-panel"><div class="eyebrow">APPROVED ACTION · EXECUTOR NOT ENABLED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">This action is approved but has no enabled executor in this release.</p></article>';
     return '<article class="discovery-panel"><div class="eyebrow">APPROVED EMAIL · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · From: '+esc(payload.sender||"") +'</p><p>'+esc(payload.subject||"") +'</p><button class="primary-btn" type="button" data-agent-execute-email="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved email</button><p class="helper">This sends the exact approved draft once. A changed recipient or message will be rejected.</p></article>';
    }).join("");
-   approvalTarget.innerHTML=(pendingHtml+approvedHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
+   const attentionHtml=executionAttention.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
+    const detail=item.execution_status==="uncertain"||item.execution_status==="started"?"Check Gmail Sent and provider history before any retry. Duplicate sending is intentionally locked.":item.execution_status==="failed"?"The provider definitively rejected this attempt. Correct the issue and request a fresh approval.":"A previous send lock exists; verify the existing message before taking action."; 
+    return '<article class="discovery-panel"><div class="eyebrow">EXECUTION NEEDS REVIEW · '+esc(item.execution_status)+'</div><h3>'+esc(payload.businessName||item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Recipient: '+esc(payload.recipient||"not recorded")+'</p><p>'+esc(detail)+'</p></article>';
+   }).join("");
+   approvalTarget.innerHTML=(pendingHtml+approvedHtml+attentionHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
    approvalTarget.querySelectorAll("[data-agent-approval]").forEach(button=>button.addEventListener("click",async()=>{
     const approvalId=button.dataset.agentApproval,decision=button.dataset.agentDecision;
     if(!confirm((decision==="approved"?"Approve":"Reject")+" this exact action request?"))return;
