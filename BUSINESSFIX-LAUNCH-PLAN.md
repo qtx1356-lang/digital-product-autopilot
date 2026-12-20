@@ -19,7 +19,12 @@ Digital Growth Autopilot is a business-discovery and problem-solving workspace b
 
 ## Productized services and indicative India pricing
 
-These are test prices for early sales, not validated market averages. Published provider prices vary widely and should only be compared when scope, deliverables and support are similar.
+These are test prices for early sales, not validated market averages. A December 2026 review of published Indian provider prices found:
+- Veridian Code's Q4 2026 index reports a starter-website median of ₹8,745 (middle 50%: ₹5,124–₹12,999) and a business/CMS website median of ₹19,999 (middle 50%: ₹12,999–₹34,999), based on the provider prices it sampled. [Source](https://veridiancode.com/tools/agency-quote-checker)
+- ScaleSaathi lists a 5-page starter website at ₹5,999, a 10-page business website at ₹14,999, Local SEO at ₹6,999/month and Standard SEO at ₹12,999/month. [Source](https://scalesaathi.in/website-app-development-seo-services/)
+- OneCity lists Local SEO at ₹15,000–₹25,000/month for a broader package including up to 15 pages and technical/local work. [Source](https://onecity.co.in/seo-pricing-india)
+
+These are advertised examples, not a universal market rate. The current quick-fix price is intentionally lower because it covers only two scoped fixes, not a new website. The monthly-care and local-presence prices are entry-level, limited-scope packages; increase the quote when implementation, page count, reporting or competition requires more work.
 
 | Offer | Scope boundary | Indicative price |
 |---|---|---:|
