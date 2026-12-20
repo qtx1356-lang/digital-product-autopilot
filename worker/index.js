@@ -2122,9 +2122,15 @@ export default {
         if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "BusinessFix AI is configured to send from sanjivsinha06@gmail.com. Reconnect that account before sending." }, 409), origin, allowedOrigins);
         const counts = await env.DB.prepare("SELECT SUM(CASE WHEN date(datetime(sent_at), '+330 minutes')=date('now','+330 minutes') THEN 1 ELSE 0 END) AS sent_day, SUM(CASE WHEN datetime(sent_at)>=datetime('now','-1 hour') THEN 1 ELSE 0 END) AS sent_hour FROM (SELECT sent_at FROM proposals WHERE sent_at IS NOT NULL UNION ALL SELECT created_at AS sent_at FROM business_channel_events WHERE channel='email' AND event_type='message_accepted')").first();
         if (Number(counts?.sent_day || 0) >= 10 || Number(counts?.sent_hour || 0) >= 1) return withCors(json({ error: "Gmail safety limit reached: maximum 10 proposal emails per India calendar day and one per hour across the workspace." }, 429), origin, allowedOrigins);
+        const claimed = await env.DB.prepare("UPDATE agent_approvals SET execution_status='started',execution_started_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND execution_status='not_started' AND payload_sha256=? AND datetime(expires_at)>CURRENT_TIMESTAMP RETURNING id").bind(approvalId,currentPayloadHash).first();
+        if (!claimed) return withCors(json({ error: "This approval was claimed by another request, expired or changed. Refresh the approval queue." }, 409), origin, allowedOrigins);
         attemptId = crypto.randomUUID();
-        const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'email','send_started',?,'pending',?)").bind(attemptId,businessId,to,JSON.stringify({draftId})).run();
-        if (Number(lock.meta?.changes || 0) !== 1) return withCors(json({ error: "An email was already accepted or is awaiting reconciliation for this business. Duplicate sending is blocked." }, 409), origin, allowedOrigins);
+        const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'email','send_started',?,'pending',?)").bind(attemptId,businessId,to,JSON.stringify({draftId,approvalId})).run();
+        if (Number(lock.meta?.changes || 0) !== 1) {
+          await env.DB.prepare("UPDATE agent_approvals SET execution_status='blocked',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({reason:"A previous send attempt or accepted message already exists for this business."}),approvalId).run();
+          return withCors(json({ error: "An email was already accepted or is awaiting reconciliation for this business. Duplicate sending is blocked." }, 409), origin, allowedOrigins);
+        }
+
         const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
         const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
           method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
