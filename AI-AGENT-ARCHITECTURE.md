@@ -61,10 +61,12 @@ Enabled task handlers:
 - Homepage business-fit audit and verification.
 - PageSpeed mobile audit (only after homepage verification).
 - Public contact-data validation (not consent validation).
-- Opportunity scoring.
+- Opportunity scoring: Workers AI Llama 3.3 70B JSON Mode returns a schema-validated fit score, offer category, evidence and rationale. If inference is unavailable or invalid, the runner records a deterministic fallback; the AI cannot authorize outreach.
 - Email outreach draft preparation.
 
 Other registered role/task pairs remain policy definitions only and fail closed if submitted to this executor. In particular, project delivery, client-reply classification, revenue reconciliation and any send/payment/publish action are not yet executed by the agent runtime.
+
+The opportunity scorer uses the existing Workers AI binding with the documented Llama 3.3 70B model and JSON Mode. The model receives only bounded business audit fields and findings; its structured output is validated against an allowlist, and deterministic scoring remains the fallback. AI output cannot create facts, infer consent or authorize a side effect. See the Cloudflare model and JSON Mode documentation: https://developers.cloudflare.com/ai/models/@cf/meta/llama-3.3-70b-instruct-fp8-fast/ and https://developers.cloudflare.com/workers-ai/features/json-mode/.
 
 The five-minute runner can process up to two tasks per scheduled invocation (three on an explicit owner-triggered run). Each task has a bounded lease and retry count. Repeated work is prevented by durable deduplication keys. The supervisor only queues drafts for owner review; it never sends an email or WhatsApp message.
 
