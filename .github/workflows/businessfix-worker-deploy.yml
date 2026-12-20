@@ -34,6 +34,7 @@ jobs:
           grep -q 'change-password-form' public/freelancing.js
           ! grep -qi 'TAVILY_API_KEY\|api.tavily.com' worker/index.js worker/business-discovery.js
           node --check worker/index.js
+          node --check worker/supervisor-agent.js
           node --check worker/business-discovery.js
           echo "Password-change endpoint and dashboard controls are present."
 
@@ -41,6 +42,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
+
+      - name: Install pinned Agents SDK dependency
+        run: npm install --no-audit --no-fund
 
       - name: Run business qualification and consent regression tests
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
