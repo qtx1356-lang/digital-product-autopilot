@@ -15,13 +15,15 @@ const lead = {
   website_url: "https://example.test/",
   phone_number: "919999999999",
   whatsapp_opt_in: 1,
+  qualification_status: "homepage_verified",
   whatsapp_opt_in_source: "Explicit website form opt-in",
   aeo_findings_json: "[]",
   recommended_offer: "Website improvement plan"
 };
 
 class MockDB {
-  constructor() {
+  constructor(leadOverride = {}) {
+    this.lead = { ...lead, ...leadOverride };
     this.statements = [];
     this.eventType = "send_started";
     this.eventStatus = "pending";
@@ -33,8 +35,8 @@ class MockDB {
     return {
       bind(...values) { params = values; return this; },
       async first() {
-        if (sql.startsWith("SELECT * FROM business_leads")) return { ...lead };
-        if (sql.startsWith("SELECT id,phone_number,whatsapp_opt_in")) return { id: lead.id, phone_number: lead.phone_number, whatsapp_opt_in: 1 };
+        if (sql.startsWith("SELECT * FROM business_leads")) return { ...db.lead };
+        if (sql.startsWith("SELECT id,phone_number,whatsapp_opt_in")) return { id: db.lead.id, phone_number: db.lead.phone_number, whatsapp_opt_in: db.lead.whatsapp_opt_in, qualification_status: db.lead.qualification_status };
         if (sql.startsWith("SELECT event_type")) return { event_type: db.eventType };
         return null;
       },
@@ -166,12 +168,12 @@ test("missing optional FAQ or entity schema does not reduce AEO heuristic score"
 });
 
 test("email outreach drafts are blocked for legacy unverified prospects", async () => {
-  const db = new MockDB();
+  const db = new MockDB({ qualification_status: "legacy_unverified" });
   await assert.rejects(createBusinessOutreachDraft(envWith(db), "lead-1"), /has not passed homepage business-fit verification/i);
   assert.equal(db.statements.length, 0);
 });
 test("WhatsApp drafts are blocked for legacy unverified prospects", async () => {
-  const db = new MockDB();
+  const db = new MockDB({ qualification_status: "legacy_unverified" });
   await assert.rejects(createBusinessWhatsAppDraft(envWith(db), "lead-1"), /has not passed homepage business-fit verification/i);
   assert.equal(db.statements.length, 0);
 });
