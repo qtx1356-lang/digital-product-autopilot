@@ -315,9 +315,23 @@ export async function runBusinessDiscovery(env, input = {}) {
     }
   }
 
+  // Rotate across every market/segment group so early search queries cannot consume the entire audit budget.
+  const candidateGroups = new Map();
+  for (const candidate of candidates.values()) {
+    const groupKey = candidate.market + ":" + candidate.segment;
+    if (!candidateGroups.has(groupKey)) candidateGroups.set(groupKey, []);
+    candidateGroups.get(groupKey).push(candidate);
+  }
+  const selectedCandidates = [];
+  while (selectedCandidates.length < 12 && [...candidateGroups.values()].some(group => group.length)) {
+    for (const group of candidateGroups.values()) {
+      if (group.length && selectedCandidates.length < 12) selectedCandidates.push(group.shift());
+    }
+  }
+
   let audited = 0, saved = 0;
   const samples = [];
-  for (const candidate of [...candidates.values()].slice(0, 12)) {
+  for (const candidate of selectedCandidates) {
     try {
       const audit = await inspectPage(candidate.website);
       audited++;
