@@ -125,8 +125,10 @@ async function refreshAgentOverview(){
   const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
   const approvalTarget=$("agent-pending-approvals");
   if(approvalTarget)approvalTarget.textContent=pending.length?pending.length+" owner approval(s) are waiting. Review them before any consequential action.":"No pending agent approvals.";
+  const supervisor=data.supervisor||{};
+  const supervisorLabel=supervisor.lastCycleAt?" · Durable supervisor heartbeat: "+new Date(supervisor.lastCycleAt).toLocaleString():" · Durable supervisor has not recorded a cycle yet";
   const status=$("agent-monitor-status");
-  if(status)status.textContent="Last refreshed "+new Date().toLocaleString()+" · "+rows.length+" recent task(s) shown.";
+  if(status)status.textContent="Last refreshed "+new Date().toLocaleString()+" · "+rows.length+" recent task(s) shown."+supervisorLabel;
  }catch(error){
   const status=$("agent-monitor-status");if(status)status.textContent="Agent monitor unavailable: "+error.message+" (confirm the agent database migration has been applied).";
  }
