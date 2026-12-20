@@ -79,3 +79,13 @@ The D1 migration is included in the branch but has not been applied to productio
 ## Not yet implemented
 
 No Agents SDK Durable Object class, Workflow-based pipeline, approval decision API/UI, or production migration/deployment is included yet. The first executor release is a deterministic, D1-backed orchestration layer that calls existing tested business functions; it is not yet a free-form autonomous AI reasoning loop. The approval table is a persistence foundation only, and the actual side-effect handlers remain blocked until an authenticated approval mechanism and consent checks are implemented.
+
+
+## Persistent supervisor runtime (PR #76 follow-on)
+
+- Adds the pinned `agents` package and `nodejs_compat` for the existing Worker configuration.
+- Adds a named SQLite-backed `SupervisorAgent` Durable Object using `Lifecycle.install(this)`.
+- The authenticated agent overview reads the supervisor's durable last-cycle state; manual cycles record a bounded summary.
+- D1 remains the business task ledger; the Durable Object stores only supervisor heartbeat/last-cycle metadata.
+- New DO migration tag `v1` is separate from D1 migration `0015` and has not been applied to production.
+- This does not enable arbitrary model actions, external sending, or autonomous approvals. Long-running client workflows remain on the existing Cloudflare Workflows integration.
