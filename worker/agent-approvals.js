@@ -1,4 +1,5 @@
 import { APPROVAL_ACTIONS, transitionAgentTask } from "./agent-orchestration.js";
+import { isValidPublicEmail } from "./business-discovery.js";
 
 const MAX_APPROVAL_PAYLOAD_BYTES = 16000;
 const DEFAULT_EXPIRY_HOURS = 168;
@@ -123,7 +124,7 @@ export async function requestBusinessEmailApproval(env, input = {}) {
   if (lead.qualification_status !== "homepage_verified") throw new Error("Re-audit and verify this business before requesting outreach approval.");
   if (!draft || draft.status !== "draft") throw new Error("Only an existing unsent email draft can be approved.");
   const recipient = String(draft.recipient || "").trim();
-  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) ||
+  if (!recipient || !isValidPublicEmail(recipient, lead.website_url) ||
       !lead.public_email || recipient.toLowerCase() !== String(lead.public_email).toLowerCase()) {
     throw new Error("The draft must use the verified public business email; do not guess a recipient.");
   }
@@ -144,6 +145,10 @@ export async function requestBusinessEmailApproval(env, input = {}) {
     sender: "sanjivsinha06@gmail.com",
     lawfulBasisConfirmed: true
   };
+  const payloadSha256 = await hashApprovalPayload(payload);
+  const existing = await env.DB.prepare("SELECT id,task_id,status,expires_at,workflow_status FROM agent_approvals WHERE action_type='send_email' AND payload_sha256=? AND status IN ('pending','approved') AND datetime(expires_at)>CURRENT_TIMESTAMP ORDER BY requested_at DESC LIMIT 1").bind(payloadSha256).first();
+  if (existing) return { id:existing.id, taskId:existing.task_id, actionType:"send_email", status:existing.status, expiresAt:existing.expires_at, workflowStatus:existing.workflow_status, payloadSha256, reused:true };
+
   const taskId = crypto.randomUUID();
   await env.DB.prepare(`INSERT INTO agent_tasks
     (id,agent_role,task_type,entity_type,entity_id,status,input_json,started_at)
