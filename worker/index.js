@@ -2094,10 +2094,12 @@ export default {
     const businessEmailSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-send$/);
     if (businessEmailSendMatch && request.method === "POST") {
       let attemptId = "";
+      let approvalId = "";
       try {
         const businessId = businessEmailSendMatch[1];
         const body = await request.json().catch(() => ({}));
-        if (body.approved !== true || body.lawfulBasisConfirmed !== true) return withCors(json({ error: "Review the recipient and message, and confirm you have a lawful basis to contact this business before sending." }, 400), origin, allowedOrigins);
+        approvalId = String(body.approvalId || "");
+        if (!/^[a-f0-9-]{36}$/i.test(approvalId)) return withCors(json({ error: "An approved email action ID is required. Request and approve the exact draft first." }, 400), origin, allowedOrigins);
         if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Gmail sending is not configured in this environment." }, 503), origin, allowedOrigins);
         const lead = await env.DB.prepare("SELECT id,business_name,public_email,website_url,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
         if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
