@@ -1,99 +1,138 @@
-# BusinessFix AI — service-first launch plan
+# Digital Growth Autopilot — service-first operating plan
 
 ## Positioning
 
-BusinessFix AI is the new business-discovery and problem-solving workflow built inside the existing FreelancePilot repository. It finds operating businesses with observable website and customer-enquiry friction, documents the evidence, and prepares a specific fixed-scope service offer.
+Digital Growth Autopilot is a business-discovery and problem-solving workspace built by extending the existing FreelancePilot codebase. It finds operating businesses with observable website and enquiry friction, verifies that the website belongs to the intended business category and market, documents the evidence, and prepares a fixed-scope service offer.
 
-**Initial market:** India and international markets.
+**Revenue goal:** average ₹1,000/day (approximately ₹30,000/month) in collected service revenue. This is a planning target, not a forecast or guarantee.
 
-**Initial segments:**
-- Home services: plumbing, HVAC, electrical, cleaning, roofing and repair businesses.
+**Initial markets:** India and selected international markets (United States, United Kingdom, Canada, Australia, New Zealand and UAE).
+
+**Active business segments:**
+- Home services: plumbing, HVAC, electrical, cleaning, roofing, repair and related trades.
 - Coaching and training: coaching centres, tutoring institutes and training academies.
+- Professional services: accounting, consulting, architecture, legal, design and marketing firms.
+- Hospitality: independent hotels, guesthouses, homestays, restaurants and tour operators.
+- Ecommerce: independent online stores and retail brands.
 
-**Launch model:** sell services first. Build a SaaS subscription around the repeatable discovery, audit and reporting workflow only after the first paid service jobs validate demand.
+**Launch model:** sell services first. Consider a SaaS subscription only after paid service work validates which discovery, audit and reporting tasks are repeatable and valuable. Metricool, social-media scheduling and video-editing services are not part of the current plan.
 
-## Initial productized services
+## Productized services and indicative India pricing
 
-The following are test ranges for early customer interviews and proposals, not validated market prices or guaranteed revenue.
+These are test prices for early sales, not validated market averages. Published provider prices vary widely and should only be compared when scope, deliverables and support are similar.
 
-| Offer | Typical scope | India test range | International test range |
-|---|---|---:|---:|
-| Website Quick Fix | One clearly scoped mobile, contact-path or website issue | ₹2,999–₹4,999 | $49–$99 |
-| Enquiry Conversion Setup | Landing page improvements, enquiry form, WhatsApp/call CTA and basic lead tracking | ₹7,999–₹14,999 | $149–$299 |
-| AI Search / AEO Readiness Sprint | Audit and improve entity clarity, expert information, useful Q&A, service facts, crawlability and appropriate structured data; measure AI visibility where data is available | ₹4,999–₹9,999 | $99–$199 |
-| Growth Care | Monthly checks, small updates, form checks and a short monthly report | ₹2,999–₹5,999/month | $49–$99/month |
+| Offer | Scope boundary | Indicative price |
+|---|---|---:|
+| Website Quick-Fix Starter | Up to two agreed homepage/contact-flow fixes, mobile checks, basic metadata corrections and handover | ₹2,999–₹4,999 one-time |
+| Website + SEO + AI Search Care | Monthly technical checks, up to two priority page/content improvements, useful answer-led information and reporting | ₹3,999–₹6,999/month |
+| SEO + AI Search Readiness Sprint | Up to five priority pages, technical/on-page review, search intent, answer clarity, valid structured-data review and action plan | ₹7,500–₹15,000 one-time |
+| WordPress Website Repair | Up to five agreed pages and five scoped fixes, mobile/form checks and basic asset optimisation | ₹5,000–₹12,000 one-time |
+| Small Business Website | Up to five core pages, responsive layout, enquiry form, basic SEO and launch handover | ₹15,000–₹35,000 one-time |
+| Local Search & Business Profile Care | Business Profile completeness, local details consistency, local landing-page recommendations and monthly review | ₹5,000–₹10,000/month |
+| Helpful Website Content Pack | Four researched articles or service-page drafts with search intent, internal-link suggestions and one revision | ₹4,000–₹8,000 per pack |
 
-Never promise increased revenue, search ranking, AI citations or conversion rates without measurement. AEO is an additional service layer, not a replacement for SEO. The AEO audit reports detectable gaps and does not claim that missing FAQ or Organization markup automatically prevents AI visibility. Quote only after confirming the client's requirements, access, acceptance criteria and delivery timeline.
+Quote only after confirming requirements, access, acceptance criteria, revisions, taxes, third-party costs and delivery timeline. Do not promise increased revenue, search ranking, AI citations, traffic or conversion rates without measurement.
 
-## Prospect qualification
+**Revenue scenario:** eight monthly-care clients at ₹3,999 each would equal ₹31,992 gross monthly recurring revenue before costs and taxes. This illustrates the target arithmetic; it is not a client-acquisition forecast.
 
-1. Find official business websites through the configured public search provider.
-2. Exclude social profiles, job boards, directories, marketplaces and obvious editorial pages.
-3. Audit a limited public homepage sample for observable signals: HTTPS, title, meta description, viewport, contact form presence, direct contact links, enquiry/booking language.
-4. Store the source URL, checked page, findings and audit timestamp.
-5. Prioritize leads with multiple relevant findings. A score is a triage signal, not proof of lost sales.
-6. Recheck findings manually before making a claim to the business.
+## Research-based SEO and AEO positioning
+
+AEO (Answer Engine Optimization) is an additional service layer, not a replacement for SEO. The offer is to make accurate business information easier to crawl, understand, trust and reuse in answer experiences through:
+- Strong technical SEO foundations and indexability.
+- Clear business identity, services, locations and contact information.
+- Useful, specific answers to real customer questions.
+- Evidence of expertise, credentials, customer outcomes and trust where genuine.
+- Valid structured data only where it accurately represents visible page content.
+- Measurement of search and AI visibility only where reliable data is available.
+
+Google's current guidance says its AI search experiences build on existing Search foundations. No special AI schema or `llms.txt` file is required to appear in AI features. FAQ content is useful when it answers real customer questions, not as a universal ranking requirement. The audit therefore gives no penalty merely for missing optional FAQ or business-entity schema.
+
+Reference: [Google Search Central — AI features and your website](https://developers.google.com/search/docs/appearance/ai-features).
+
+Scores are diagnostic heuristics, not Google rankings, proof of AI visibility, or evidence that a business is losing revenue. The automated homepage check is not a full technical, accessibility, security, content or conversion audit.
+
+## Prospect discovery and qualification
+
+1. Search public web results for official business websites across all five segments and both markets.
+2. Exclude social profiles, job boards, directories, marketplaces, aggregators and obvious editorial pages.
+3. Inspect the public homepage and check that its content supports the selected service category and target market.
+4. Save only prospects that pass the homepage-fit check; retain source URL, checked website, market, segment, audit evidence and timestamp.
+5. Keep old records explicitly marked `legacy_unverified` until they pass a fresh homepage audit. Mark confirmed mismatches `rejected`; mark network/audit failures separately.
+6. Prioritise verified prospects with specific, observable issues and valid public contact details.
+7. Recheck each finding manually before contacting the business.
 
 The first audit intentionally does not claim that a form is broken, a website is insecure, or revenue is being lost. Those claims require separate verification.
 
-## AEO and SEO assessment model
-
-The discovery audit reports two distinct scores: (1) visible website/SEO foundation issues and (2) AI answer-readiness signals. AEO checks include entity clarity, relevant structured data where appropriate, useful question-and-answer content, expertise, service-area facts, contact identity, proof and semantic page structure. These are diagnostic heuristics, not Google ranking factors or proof of inclusion/exclusion from an AI answer. Google says its generative search features continue to use core Search systems and helpful content; structured data is not a special requirement for AI answers. Do not sell llms.txt or schema snippets as magic ranking fixes.
-
 ## Outreach policy
 
-- Prepare a personalised draft that names only findings actually observed.
-- A publicly listed email address is a contact detail, not automatic marketing consent.
-- No automatic cold-email sending in this phase.
+- Prepare personalised drafts that mention only observed findings and use the verified business website.
+- A public email address is a contact detail, not automatic marketing consent. Review lawful basis, recipient, message, local rules and opt-out history before sending.
+- Background jobs do not send business prospect emails. A specific email draft requires owner review and an explicit send action.
 - WhatsApp drafts may open a prefilled click-to-chat link for owner review.
-- API-based WhatsApp marketing messages require documented explicit opt-in, a configured Meta WhatsApp Business Cloud API account, and an approved marketing template. A public phone number is not consent. Sending is owner-triggered; do not automate unsolicited bulk messages. Outside the 24-hour customer-service window, use an approved template.
-- Review the recipient, message, local marketing/privacy rules and opt-out history before any contact.
+- WhatsApp API marketing requires documented explicit opt-in, an approved Meta template and a verified prospect. A public phone number is not consent.
 - Suppress bounces and opt-outs; do not repeatedly contact non-responders.
 - Never fabricate a prior relationship, a website test, a client result or an urgency claim.
 
 ## Sales and delivery flow
 
-Discovery → evidence-backed audit → qualified prospect → owner-reviewed outreach → interested reply → fixed-scope quotation → client approval → payment/deposit → project workspace → production → QA → client review → delivery → recurring-care offer.
+Discovery → homepage qualification → evidence-backed audit → owner-reviewed outreach → interested reply → fixed-scope quotation → client approval → deposit/payment → project workspace → production → QA → client review → delivery → recurring-care offer.
 
-Client project creation and work commencement remain behind owner approval. Draft deliverables must pass quality review before delivery.
+Client project creation and work commencement remain behind owner approval of scope, price and timeline. Draft deliverables must pass quality review before delivery.
 
-## First validation target
+## Automation schedule
+
+Cloudflare Worker schedules:
+- Twice daily at 07:30 and 19:30 India time: public business discovery across five segments and both markets.
+- Every 15 minutes: check replies to business outreach; no outbound prospect emails are sent.
+- Every two hours: re-verify up to two legacy prospects, process approved project tasks, check Gmail replies/bounces, recover payment webhook events and prepare eligible business outreach drafts.
+
+Legacy freelance-job discovery and scheduled freelance-proposal sending are paused. Historical records remain available but are not the active customer-acquisition pipeline.
+
+## First validation target and metrics
 
 The first milestone is **three paid projects successfully delivered**, not a large volume of scraped leads.
 
 Track:
-- Official websites discovered and successfully audited.
-- Percentage with at least one verified, commercially relevant issue.
+- Search results found, homepages audited, rejected prospects and qualified prospects saved.
 - Qualified prospects by segment and market.
-- Drafts reviewed, contacts made, positive replies and opt-outs.
+- Percentage with at least one verified, commercially relevant issue.
+- Public email/contact availability and email-domain match.
+- Drafts reviewed, contacts made, positive replies, bounces and opt-outs.
 - Proposals sent, paid projects won and revenue collected.
 - Delivery hours, gross margin, revision load and monthly-care retention.
 
-After 30–50 manually reviewed prospects, compare home services versus coaching and India versus international by positive-reply rate and paid conversion. Narrow the target segment if one is clearly outperforming.
+After 30–50 manually reviewed qualified prospects, compare segments and markets by positive-reply rate and paid conversion. Narrow the target segment if one is clearly outperforming.
 
-## Implementation sequence
+## Current implementation status
 
-1. Business lead schema, discovery, homepage audit and dashboard — implemented on the feature branch.
-2. Manual review queue, contact verification and outreach draft lifecycle.
-3. Fixed-scope quote builder and service catalogue with editable prices.
-4. Razorpay deposits, approval-gated project creation and delivery templates.
-5. Reply tracking, recurring-care renewals and reliable Overview reporting.
-6. SaaS accounts, subscriptions, usage limits and self-serve onboarding after service validation.
+- Business discovery covers five segments and India/international markets.
+- Homepage-fit qualification is persisted in D1. Legacy records default to `legacy_unverified`; rejected records are marked separately.
+- Email and WhatsApp outreach drafts, sending and project conversion are blocked until homepage verification succeeds.
+- Existing legacy email drafts for unverified prospects are blocked; a fresh draft is generated after re-verification.
+- Two legacy leads are automatically re-audited per two-hour operations cycle, prioritising those with public email addresses.
+- AEO scoring no longer penalises missing optional FAQ or entity schema, and optional signals are excluded from proposal claims.
+- Social-media and video-editing offers have been removed from the service catalogue.
+- Deployment CI runs prospect qualification regression tests before Worker deployment.
+- Production D1 includes migration `0014_business_lead_qualification.sql`.
+
+## Next build priorities
+
+1. Verify the first post-fix five-segment discovery run and review the saved homepage qualification samples.
+2. Improve contact-page and public-email verification without guessing addresses.
+3. Add stronger segment-specific issue evidence and a concise before/after audit report.
+4. Improve proposal personalisation using only verified findings and a clear package/scope.
+5. Complete the quote approval, deposit, project QA and recurring-care workflow.
+6. Add self-serve SaaS features only after the first paid service projects validate demand.
 
 ## WhatsApp integration prerequisites
 
-Configure the following as Cloudflare Worker secrets/vars after completing Meta Business setup: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, and optionally `WHATSAPP_TEMPLATE_LANGUAGE` / `WHATSAPP_GRAPH_API_VERSION`. The approved template must contain four positional body variables: business name, website URL, short AEO finding summary, and recommended offer. The current send route is deliberately blocked unless the lead has an explicit opt-in record with evidence source. Confirm template approval and test with an opted-in test number before using any real prospect.
+Configure the following as Cloudflare Worker secrets/vars only after completing Meta Business setup: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEMPLATE_NAME`, and optionally `WHATSAPP_TEMPLATE_LANGUAGE` / `WHATSAPP_GRAPH_API_VERSION`. The approved template must match the exact variable structure in the Worker. Confirm template approval and test with an opted-in test number before using any real prospect.
 
-Suggested English marketing template body for Meta review (the template must be approved before use):
+Do not assume Meta will approve suggested wording or category; submit it in WhatsApp Manager and use the actual approved template name/language.
 
-`Hi {{1}}, we reviewed the public website {{2}} and identified a few opportunities to improve how customers and AI-powered answer experiences understand your services: {{3}}. We can prepare a focused plan for {{4}}. Would you like us to share it? Reply STOP if you do not want further messages.`
-
-Do not assume Meta will approve this exact wording or category; submit it in WhatsApp Manager and use the actual approved template name/language.
-
-## Current integration prerequisites
+## Production configuration notes
 
 - Existing Cloudflare Worker and D1 binding are reused.
-- Public discovery uses the existing `TAVILY_API_KEY` Worker secret.
-- Migration `0010_business_discovery.sql` must be applied before deploying the new Worker code.
-- The scheduled discovery job is configured twice daily; the first real run must be checked for provider quota, candidate quality and D1 writes.
-- No production migration or deployment is performed by this feature branch.
+- Public discovery uses free DuckDuckGo HTML search with Bing RSS fallback; no paid search API is required.
+- Gmail sending is configured for the owner's connected account, but outbound business proposals remain owner-triggered.
+- Razorpay is not production-connected until its live secrets and signed payment webhook are configured and verified.
