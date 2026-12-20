@@ -1,7 +1,7 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
 import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail, buildBusinessWhatsAppApprovalPayload } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { classifyBusinessLeadReply, extractReplySender, isDeliveryFailure, shouldSuppressBusinessEmail } from "./business-replies.js";
+import { classifyBusinessLeadReply, extractReplySender, extractGmailMessageText, isDeliveryFailure, shouldSuppressBusinessEmail } from "./business-replies.js";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
 import { decideAgentApproval, requestBusinessEmailApproval, requestBusinessWhatsAppApproval, hashApprovalPayload } from "./agent-approvals.js";
@@ -951,14 +951,14 @@ async function processBusinessLeadReplies(env, limit = 20) {
         const hs = message.payload?.headers || [];
         const from = hs.find(h => h.name?.toLowerCase() === "from")?.value || "";
         const subject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || "";
-        return isDeliveryFailure(from, subject, message.snippet || "");
+        return isDeliveryFailure(from, subject, extractGmailMessageText(message.payload) || message.snippet || "");
       });
       if (bounceMessage) {
         const hs = bounceMessage.payload?.headers || [];
         const from = hs.find(h => h.name?.toLowerCase() === "from")?.value || "Mail delivery subsystem";
         const subject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
         const receivedAt = hs.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
-        const snippet = String(bounceMessage.snippet || "Recipient mail server reported a delivery failure.").slice(0, 500);
+        const snippet = String(extractGmailMessageText(bounceMessage.payload) || bounceMessage.snippet || "Recipient mail server reported a delivery failure.").slice(0, 500);
         const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, classification: "bounced", subject, snippet, receivedAt };
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
           .bind(crypto.randomUUID(), item.business_id, from, bounceMessage.id, "bounced", JSON.stringify(details)).run();
@@ -979,7 +979,7 @@ async function processBusinessLeadReplies(env, limit = 20) {
         const sender = extractReplySender(from);
         const replySubject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
         const replyDate = hs.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(message.internalDate || Date.now())).toISOString();
-        const snippet = String(message.snippet || "").slice(0, 500);
+        const snippet = String(extractGmailMessageText(message.payload) || message.snippet || "").slice(0, 500);
         const classification = classifyBusinessLeadReply(replySubject, snippet);
         const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
