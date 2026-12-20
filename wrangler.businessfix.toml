@@ -20,7 +20,7 @@ binding = "ASSETS"
 run_worker_first = true
 
 [triggers]
-crons = ["30 4-22/2 * * *", "*/15 * * * *", "0 2,14 * * *"]
+crons = ["30 4-22/2 * * *", "*/15 * * * *", "*/5 * * * *", "0 2,14 * * *"]
 
 [ai]
 binding = "AI"
