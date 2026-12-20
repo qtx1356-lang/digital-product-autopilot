@@ -227,3 +227,31 @@ test("business email approval rejects changed or unverified recipients before ta
   );
   assert.equal(statements.length, 0);
 });
+
+
+test("identical active email approval requests reuse the existing immutable request", async () => {
+  const { requestBusinessEmailApproval } = await import("./agent-approvals.js");
+  const lead = { id:"lead-1",business_name:"Example Plumbing",website_url:"https://example.org/",public_email:"hello@example.org",qualification_status:"homepage_verified" };
+  const draft = { id:"draft-1",business_id:"lead-1",channel:"email",recipient:"hello@example.org",subject:"Website review",body:"A short, evidence-based improvement proposal.",status:"draft" };
+  let writes = 0;
+  const DB = {
+    prepare(sql) {
+      return {
+        sql,values:[],
+        bind(...values){this.values=values;return this;},
+        async first(){
+          if(sql.includes("FROM business_leads"))return lead;
+          if(sql.includes("FROM business_outreach_drafts"))return draft;
+          if(sql.includes("FROM gmail_connection"))return {email:"sanjivsinha06@gmail.com"};
+          if(sql.includes("FROM agent_approvals"))return {id:"existing-approval",task_id:"existing-task",status:"pending",expires_at:new Date(Date.now()+3600000).toISOString(),workflow_status:"started",execution_status:"not_started"};
+          return null;
+        },
+        async run(){writes++;return {meta:{changes:1}};}
+      };
+    }
+  };
+  const result=await requestBusinessEmailApproval({DB},{businessId:"lead-1",draftId:"draft-1",lawfulBasisConfirmed:true});
+  assert.equal(result.id,"existing-approval");
+  assert.equal(result.reused,true);
+  assert.equal(writes,0);
+});
