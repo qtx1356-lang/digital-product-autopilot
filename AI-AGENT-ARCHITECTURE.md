@@ -99,8 +99,12 @@ No Agents SDK Durable Object class, Workflow-based pipeline, approval decision A
 - The authenticated decision endpoint uses a single-owner workspace session, checks the payload digest and expiry, and performs a conditional pending-only update to prevent duplicate or stale decisions.
 - Approval records authorization for the exact payload only. It does not send email/WhatsApp, create a payment link, publish a site, change client scope or confirm delivery. Separate guarded executors and action-specific consent checks must be implemented before any of those effects can run.
 - If Workflow notification fails after the decision is committed, the decision remains visible in D1 with `workflow_status=notify_failed`; it is not treated as a failed or reversed owner decision.
-- Approval cards appear only when an internal action handler calls `requestAgentApproval()`. The current execution release does not yet create external-action requests or execute those actions.
+- Business email outreach now has a guarded approval path: the owner must attest to a lawful basis/required consent, the system snapshots the verified public recipient, sender, subject and exact body, and the owner approves that immutable payload in the dashboard.
+- Identical pending email approvals are deduplicated; migration 0017 adds one-time execution state and an index for pending payload uniqueness.
+- After approval, the dashboard exposes an explicit **Execute approved email** action. The sender re-reads the lead and draft, checks the SHA-256 digest, Gmail account, approval expiry, daily/hourly limits and existing send lock before calling Gmail.
+- A successful Gmail acceptance marks the approval executed. Definite rejection is recorded as failed; ambiguous outcomes are marked uncertain and locked against retries until Gmail Sent is reconciled. A changed draft or recipient requires a new approval.
+- WhatsApp sending still has its separate opt-in evidence gate and is not yet wired into this agent approval executor. Other consequential actions remain blocked until their own executors are implemented.
 
 ### Deployment boundary
 
-The new approval migration 0016, the earlier agent ledger migration 0015, the SQLite Durable Object migration and the `AGENT_APPROVAL_WORKFLOW` binding are all branch changes only. They have not been applied to the production database or Worker.
+The agent ledger migration 0015, approval integrity migration 0016, approved-action execution migration 0017, SQLite Durable Object migration and the `AGENT_APPROVAL_WORKFLOW` binding are branch changes only. They have not been applied to the production database or Worker.
