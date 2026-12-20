@@ -235,6 +235,11 @@ export async function processAgentTasks(env, limit = 2) {
       processed.push({ taskId: task.id, role: task.agent_role, taskType: task.task_type, status: completed.status, result });
     } catch (error) {
       const message = String(error?.message || error).slice(0, 1000);
+      const current = await env.DB.prepare("SELECT status FROM agent_tasks WHERE id=? LIMIT 1").bind(task.id).first();
+      if (current?.status === "waiting_approval") {
+        processed.push({ taskId: task.id, role: task.agent_role, taskType: task.task_type, status: "waiting_approval", error: message });
+        continue;
+      }
       const retry = Number(task.attempt_count || 0) < Number(task.max_attempts || 3);
       await transitionAgentTask(env, task.id, retry ? "queued" : "failed", {
         error: message, message: retry ? "Agent task failed; queued for retry" : "Agent task exhausted retries"
