@@ -1,5 +1,5 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
-import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate } from "./business-discovery.js";
+import { runBusinessDiscovery, auditBusinessWebsite, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -989,8 +989,8 @@ async function processBusinessLeadOutreachDrafts(env, limit = 3) {
   const skipped = [];
   for (const row of candidates.results || []) {
     try {
-      const lead = await env.DB.prepare("SELECT public_email FROM business_leads WHERE id=? LIMIT 1").bind(row.id).first();
-      if (!lead || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(lead.public_email || "").trim())) {
+      const lead = await env.DB.prepare("SELECT public_email,website_url FROM business_leads WHERE id=? LIMIT 1").bind(row.id).first();
+      if (!lead || !isValidPublicEmail(lead.public_email, lead.website_url)) {
         skipped.push({ businessId: row.id, reason: "No valid public email." });
         continue;
       }
@@ -1784,7 +1784,7 @@ export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
 export default {
   async scheduled(controller, env, ctx) {
     if (controller.cron === "*/15 * * * *") ctx.waitUntil(processScheduledProposalEmails(env));
-    else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching"] }).catch(async error => {
+    else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
     else ctx.waitUntil(runScheduledAutopilot(env));
@@ -2031,7 +2031,7 @@ export default {
         if (!draft) return withCors(json({ error: "Business email draft not found." }, 404), origin, allowedOrigins);
         if (draft.status !== "draft") return withCors(json({ error: "This email draft is no longer sendable." }, 409), origin, allowedOrigins);
         const to = String(draft.recipient || lead.public_email || "").trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || !lead.public_email || to.toLowerCase() !== String(lead.public_email).toLowerCase()) return withCors(json({ error: "No verified public business email is attached to this draft. Do not guess a recipient." }, 400), origin, allowedOrigins);
+        if (!isValidPublicEmail(to, lead.website_url) || !lead.public_email || to.toLowerCase() !== String(lead.public_email).toLowerCase()) return withCors(json({ error: "No verified public business email is attached to this draft. Do not guess a recipient." }, 400), origin, allowedOrigins);
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail before sending a BusinessFix proposal." }, 409), origin, allowedOrigins);
         if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "BusinessFix AI is configured to send from sanjivsinha06@gmail.com. Reconnect that account before sending." }, 409), origin, allowedOrigins);
