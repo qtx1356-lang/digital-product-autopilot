@@ -42,6 +42,8 @@ test("external and consequential actions always require explicit owner approval"
   for (const action of APPROVAL_ACTIONS) assert.equal(requiresHumanApproval(action), true, action);
   assert.equal(requiresHumanApproval("draft_proposal"), false);
   assert.equal(requiresHumanApproval("audit_website"), false);
+  assert.equal(requiresHumanApproval("unknown_external_action"), true);
+  assert.equal(requiresHumanApproval(""), true);
 });
 
 test("expired tasks at their attempt limit are marked failed and audited", async () => {
