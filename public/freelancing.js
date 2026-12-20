@@ -123,19 +123,34 @@ async function refreshAgentOverview(){
    return '<tr><td>'+esc(task.agent_role)+'</td><td>'+esc(task.task_type)+summary+'</td><td><span class="status-pill">'+esc(task.status)+'</span></td><td>'+Number(task.attempt_count||0)+' / '+Number(task.max_attempts||3)+'</td><td>'+esc(task.updated_at?date(task.updated_at):"—")+(task.error_message?'<div class="helper">'+esc(task.error_message)+'</div>':"")+'</td></tr>';
   }).join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
   const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
+  const approvedActions=Array.isArray(data.approvedActions)?data.approvedActions:[];
   const approvalTarget=$("agent-pending-approvals");
   if(approvalTarget){
-   approvalTarget.innerHTML=pending.length?pending.map(item=>{
+   const pendingHtml=pending.map(item=>{
     let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={invalidPayload:true};}
     const detail=JSON.stringify(payload,null,2).slice(0,6000);
-    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," "))+'</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">Approve request</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">This decision records authorization for this exact payload. It does not send messages, create payment links, publish a website or execute the action.</p></article>';
-   }).join(""):'<div class="empty">No pending owner approvals.</div>';
+    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">Approve request</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">Approval authorizes only this exact payload. It does not itself send, charge, publish or deliver.</p></article>';
+   }).join("");
+   const approvedHtml=approvedActions.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
+    if(item.action_type!=="send_email"||payload.channel!=="email")return '<article class="discovery-panel"><div class="eyebrow">APPROVED ACTION · EXECUTOR NOT ENABLED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">This action is approved but has no enabled executor in this release.</p></article>';
+    return '<article class="discovery-panel"><div class="eyebrow">APPROVED EMAIL · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · From: '+esc(payload.sender||"") +'</p><p>'+esc(payload.subject||"") +'</p><button class="primary-btn" type="button" data-agent-execute-email="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved email</button><p class="helper">This sends the exact approved draft once. A changed recipient or message will be rejected.</p></article>';
+   }).join("");
+   approvalTarget.innerHTML=(pendingHtml+approvedHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
    approvalTarget.querySelectorAll("[data-agent-approval]").forEach(button=>button.addEventListener("click",async()=>{
     const approvalId=button.dataset.agentApproval,decision=button.dataset.agentDecision;
     if(!confirm((decision==="approved"?"Approve":"Reject")+" this exact action request?"))return;
     button.disabled=true;
-    try{const result=await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});toast(decision==="approved"?"Approval recorded. No external action was executed.":"Request rejected.");await refreshAgentOverview();}
+    try{await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});toast(decision==="approved"?"Approval recorded. Review the approved-action card before execution.":"Request rejected.");await refreshAgentOverview();}
     catch(error){toast("Approval decision failed: "+error.message);button.disabled=false;}
+   }));
+   approvalTarget.querySelectorAll("[data-agent-execute-email]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentExecuteEmail,businessId=button.dataset.businessId,draftId=button.dataset.draftId;
+    if(!businessId||!draftId){toast("Approved email payload is incomplete. Do not execute.");return;}
+    if(!confirm("Send this exact approved email to the reviewed recipient now?"))return;
+    button.disabled=true;button.textContent="Sending…";
+    try{const result=await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-send",{method:"POST",body:JSON.stringify({approvalId,draftId})});toast("Gmail accepted the approved email to "+result.to+".");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Email execution stopped: "+error.message);button.disabled=false;button.textContent="Execute approved email";await refreshAgentOverview();}
    }));
   }
   const supervisor=data.supervisor||{};
