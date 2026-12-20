@@ -141,7 +141,7 @@ async function refreshAgentOverview(){
    const attentionHtml=executionAttention.map(item=>{
     let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
     const detail=item.execution_status==="uncertain"||item.execution_status==="started"?"Check Gmail Sent and provider history before any retry. Duplicate sending is intentionally locked.":item.execution_status==="failed"?"The provider definitively rejected this attempt. Correct the issue and request a fresh approval.":"A previous send lock exists; verify the existing message before taking action."; 
-    const reconcileButton=item.execution_status==="uncertain"?(payload.channel==="whatsapp"?'<button class="secondary-btn" type="button" data-agent-reconcile-whatsapp="'+esc(payload.businessId||"") +'">I checked Meta history — confirm not sent</button>':'<button class="secondary-btn" type="button" data-agent-reconcile-email="'+esc(payload.businessId||"") +'">I checked Gmail Sent — confirm not sent</button>'):"";
+    const reconcileButton=item.execution_status==="uncertain"?(payload.channel==="whatsapp"?'<div class="form-actions"><button class="primary-btn" type="button" data-agent-reconcile-whatsapp-sent="'+esc(payload.businessId||"") +'">Meta confirms accepted</button><button class="secondary-btn" type="button" data-agent-reconcile-whatsapp="'+esc(payload.businessId||"") +'">Meta confirms not accepted</button></div>':'<div class="form-actions"><button class="primary-btn" type="button" data-agent-reconcile-email-sent="'+esc(payload.businessId||"") +'">Gmail Sent confirms sent</button><button class="secondary-btn" type="button" data-agent-reconcile-email="'+esc(payload.businessId||"") +'">Gmail Sent confirms not sent</button></div>'):"";
     return '<article class="discovery-panel"><div class="eyebrow">EXECUTION NEEDS REVIEW · '+esc(item.execution_status)+'</div><h3>'+esc(payload.businessName||item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Recipient: '+esc(payload.recipient||"not recorded")+'</p><p>'+esc(detail)+'</p>'+reconcileButton+'</article>';
    }).join("");
    approvalTarget.innerHTML=(pendingHtml+approvedHtml+attentionHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
@@ -175,6 +175,21 @@ async function refreshAgentOverview(){
     button.disabled=true;
     try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});toast("WhatsApp attempt reconciled. A fresh owner approval can now be requested.");await refreshAgentOverview();}
     catch(error){toast("WhatsApp reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+
+   approvalTarget.querySelectorAll("[data-agent-reconcile-email-sent]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileEmailSent;if(!businessId)return;
+    if(!confirm("Only continue after personally checking Gmail Sent and confirming this exact email was sent. Mark the approval executed?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedSent:true})});toast("Gmail send reconciled as sent.");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Gmail reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+   approvalTarget.querySelectorAll("[data-agent-reconcile-whatsapp-sent]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileWhatsappSent;if(!businessId)return;
+    if(!confirm("Only continue after checking Meta WhatsApp message history and confirming this template was accepted. Mark the approval executed?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-reconcile",{method:"POST",body:JSON.stringify({confirmedSent:true})});toast("Meta WhatsApp send reconciled as accepted.");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Meta reconciliation failed: "+error.message);button.disabled=false;}
    }));
 
    approvalTarget.querySelectorAll("[data-agent-reconcile-email]").forEach(button=>button.addEventListener("click",async()=>{
