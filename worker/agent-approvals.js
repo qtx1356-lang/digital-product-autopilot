@@ -69,7 +69,7 @@ export async function decideAgentApproval(env, approvalId, decision, note = "") 
   if (!row.payload_sha256 || actualHash !== row.payload_sha256) throw new Error("Approval payload integrity check failed.");
   const updated = await env.DB.prepare(`UPDATE agent_approvals
     SET status=?,decided_at=CURRENT_TIMESTAMP,decided_by='workspace_owner',decision_note=?
-    WHERE id=? AND status='pending' AND payload_sha256=? AND expires_at>CURRENT_TIMESTAMP
+    WHERE id=? AND status='pending' AND payload_sha256=? AND datetime(expires_at)>CURRENT_TIMESTAMP
     RETURNING id,task_id,action_type,status,decided_at,expires_at`)
     .bind(decision, String(note || "").slice(0, 500), row.id, actualHash).first();
   if (!updated) throw new Error("Approval changed concurrently or expired; refresh the queue.");
