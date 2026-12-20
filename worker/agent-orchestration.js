@@ -95,8 +95,33 @@ export async function enqueueAgentTask(env, input) {
   return { task: row, deduplicated: false };
 }
 
+export async function reapExhaustedAgentTasks(env) {
+  if (!env?.DB) throw new Error("Database binding is unavailable.");
+  // Expired final leases must become visible failures, not remain stranded forever.
+  const expired = await env.DB.prepare(`
+    UPDATE agent_tasks
+    SET status = 'failed',
+        error_message = COALESCE(error_message, 'Maximum execution attempts exhausted after lease expiry.'),
+        completed_at = CURRENT_TIMESTAMP,
+        lease_expires_at = NULL,
+        updated_at = CURRENT_TIMESTAMP
+    WHERE attempt_count >= max_attempts
+      AND (status = 'queued' OR (status = 'running' AND lease_expires_at < CURRENT_TIMESTAMP))
+    RETURNING id, agent_role
+  `).all();
+  const rows = expired?.results || [];
+  if (rows.length) {
+    await env.DB.batch(rows.map((row) => env.DB.prepare(`
+      INSERT INTO agent_events (task_id, agent_role, event_type, message)
+      VALUES (?, ?, 'task_failed', 'Task failed after exhausting execution attempts')
+    `).bind(row.id, row.agent_role)));
+  }
+  return rows.length;
+}
+
 export async function claimNextAgentTask(env, leaseSeconds = 180) {
   if (!env?.DB) throw new Error("Database binding is unavailable.");
+  await reapExhaustedAgentTasks(env);
   const lease = Math.max(30, Math.min(900, Number(leaseSeconds) || 180));
   // Single conditional UPDATE makes concurrent cron invocations compete for one task safely.
   const row = await env.DB.prepare(`
