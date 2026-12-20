@@ -34,10 +34,11 @@ jobs:
           node --check worker/agent-approvals.js
           node --check worker/agent-approval-workflow.js
           node --check worker/business-discovery.js
+          node --check worker/business-replies.js
           node --check public/freelancing.js
       - name: Run agent orchestration policy tests
         run: node --experimental-default-type=module --test worker/agent-orchestration.test.mjs worker/agent-task-runner.test.mjs worker/agent-approvals.test.mjs
       - name: Run WhatsApp consent and send-guard regression tests
-        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
+        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/business-replies.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.businessfix.toml --outdir=/tmp/businessfix-worker-build
