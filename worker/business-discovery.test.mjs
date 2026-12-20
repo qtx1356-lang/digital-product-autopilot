@@ -6,13 +6,14 @@ import {
   createBusinessOutreachDraft,
   createBusinessWhatsAppDraft,
   isRelevantBusinessHomepage,
-  auditAeo
+  auditAeo,
+  runPageSpeedAudit
 } from "./business-discovery.js";
 
 const lead = {
   id: "lead-1",
   business_name: "Example Home Services",
-  website_url: "https://example.test/",
+  website_url: "https://example.com/",
   phone_number: "919999999999",
   whatsapp_opt_in: 1,
   qualification_status: "homepage_verified",
@@ -36,6 +37,7 @@ class MockDB {
       bind(...values) { params = values; return this; },
       async first() {
         if (sql.startsWith("SELECT * FROM business_leads")) return { ...db.lead };
+        if (sql.startsWith("SELECT id,business_name,website_url,qualification_status FROM business_leads")) return { id:db.lead.id,business_name:db.lead.business_name,website_url:db.lead.website_url,qualification_status:db.lead.qualification_status };
         if (sql.startsWith("SELECT id,phone_number,whatsapp_opt_in")) return { id: db.lead.id, phone_number: db.lead.phone_number, whatsapp_opt_in: db.lead.whatsapp_opt_in, qualification_status: db.lead.qualification_status };
         if (sql.startsWith("SELECT event_type")) return { event_type: db.eventType };
         return null;
@@ -176,4 +178,68 @@ test("WhatsApp drafts are blocked for legacy unverified prospects", async () => 
   const db = new MockDB({ qualification_status: "legacy_unverified" });
   await assert.rejects(createBusinessWhatsAppDraft(envWith(db), "lead-1"), /has not passed homepage business-fit verification/i);
   assert.equal(db.statements.length, 0);
+});
+
+test("PageSpeed test refuses a legacy prospect before making an external request", async () => {
+  const db = new MockDB({ qualification_status: "legacy_unverified" });
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async () => { called = true; throw new Error("must not be called"); };
+  try {
+    await assert.rejects(runPageSpeedAudit(envWith(db), "lead-1"), /homepage business-fit verification/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(called, false);
+  assert.equal(db.statements.length, 0);
+});
+
+test("PageSpeed test stores mobile Lighthouse scores and real-user metrics separately", async () => {
+  const db = new MockDB();
+  const originalFetch = globalThis.fetch;
+  let requested = "";
+  globalThis.fetch = async url => {
+    requested = String(url);
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        lighthouseResult: {
+          finalDisplayedUrl: "https://example.com/",
+          categories: {
+            performance: { score: 0.82 },
+            accessibility: { score: 0.96 },
+            "best-practices": { score: 1 },
+            seo: { score: 0.91 }
+          },
+          audits: {
+            "largest-contentful-paint": { score: 0.8, title: "Largest Contentful Paint", displayValue: "2.8 s" },
+            "total-blocking-time": { score: 0.9, title: "Total Blocking Time", displayValue: "150 ms" },
+            "unused-javascript": { score: 0.2, title: "Reduce unused JavaScript", displayValue: "Potential savings 300 ms", details: { overallSavingsMs: 300, type: "opportunity" } }
+          }
+        },
+        loadingExperience: {
+          metrics: {
+            LARGEST_CONTENTFUL_PAINT_MS: { percentile: 2400, category: "AVERAGE" },
+            INTERACTION_TO_NEXT_PAINT: { percentile: 180, category: "GOOD" }
+          }
+        }
+      })
+    };
+  };
+  try {
+    const result = await runPageSpeedAudit(envWith(db), "lead-1");
+    assert.equal(result.scores.performance, 82);
+    assert.equal(result.scores.accessibility, 96);
+    assert.equal(result.fieldMetrics.LCP.percentile, 2400);
+    assert.equal(result.fieldDataAvailable, true);
+    assert.equal(result.opportunities[0].savingsMs, 300);
+    assert.match(requested, /strategy=mobile/);
+    assert.match(requested, /category=accessibility/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(db.statements.length, 1);
+  assert.match(db.statements[0].sql, /INSERT INTO business_audits/);
+  assert.match(db.statements[0].params[6], /"type":"pagespeed"/);
 });
