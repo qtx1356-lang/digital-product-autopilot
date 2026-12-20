@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   setBusinessWhatsAppConsent,
   sendBusinessWhatsAppTemplate,
+  createBusinessOutreachDraft,
+  createBusinessWhatsAppDraft,
   isRelevantBusinessHomepage,
   auditAeo
 } from "./business-discovery.js";
@@ -161,4 +163,15 @@ test("missing optional FAQ or entity schema does not reduce AEO heuristic score"
   const result = auditAeo("<html><h1>Home services</h1><h2>Our services</h2></html>", "Our team provides plumbing services and product installation. Contact us at our address. Read customer testimonials and learn about our qualifications and service area.");
   assert.equal(result.findings.find(x => x.key === "entity_schema")?.points, 0);
   assert.equal(result.findings.find(x => x.key === "faq_content")?.points, 0);
+});
+
+test("email outreach drafts are blocked for legacy unverified prospects", async () => {
+  const db = new MockDB();
+  await assert.rejects(createBusinessOutreachDraft(envWith(db), "lead-1"), /has not passed homepage business-fit verification/i);
+  assert.equal(db.statements.length, 0);
+});
+test("WhatsApp drafts are blocked for legacy unverified prospects", async () => {
+  const db = new MockDB();
+  await assert.rejects(createBusinessWhatsAppDraft(envWith(db), "lead-1"), /has not passed homepage business-fit verification/i);
+  assert.equal(db.statements.length, 0);
 });
