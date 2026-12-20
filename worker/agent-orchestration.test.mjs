@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   AGENT_ROLES, APPROVAL_ACTIONS, validateAgentTask,
-  isValidAgentTransition, requiresHumanApproval
+  isValidAgentTransition, requiresHumanApproval, reapExhaustedAgentTasks
 } from "./agent-orchestration.js";
 
 test("all specialist roles have a non-empty, explicit task allowlist", () => {
@@ -42,4 +42,28 @@ test("external and consequential actions always require explicit owner approval"
   for (const action of APPROVAL_ACTIONS) assert.equal(requiresHumanApproval(action), true, action);
   assert.equal(requiresHumanApproval("draft_proposal"), false);
   assert.equal(requiresHumanApproval("audit_website"), false);
+});
+
+test("expired tasks at their attempt limit are marked failed and audited", async () => {
+  const rows = [
+    { id: "task-a", agent_role: "auditor" },
+    { id: "task-b", agent_role: "discovery" }
+  ];
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async all() { assert.match(this.sql, /attempt_count >= max_attempts/); return { results: rows }; }
+      };
+    },
+    async batch(batch) { statements.push(...batch); }
+  };
+  const count = await reapExhaustedAgentTasks({ DB });
+  assert.equal(count, 2);
+  assert.equal(statements.length, 2);
+  assert.ok(statements.every((s) => /task_failed/.test(s.sql)));
+  assert.deepEqual(statements.map((s) => s.values), [["task-a", "auditor"], ["task-b", "discovery"]]);
 });
