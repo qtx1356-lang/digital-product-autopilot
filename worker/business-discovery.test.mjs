@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   setBusinessWhatsAppConsent,
   sendBusinessWhatsAppTemplate,
+  buildBusinessWhatsAppApprovalPayload,
   createBusinessOutreachDraft,
   createBusinessWhatsAppDraft,
   isRelevantBusinessHomepage,
@@ -260,4 +261,40 @@ test("homepage audit does not flag absent homepage forms or booking language as 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+test("WhatsApp approval snapshot binds consent evidence and Meta template configuration", () => {
+  const approvedLead={...lead,whatsapp_opt_in_at:"2026-12-20 10:00:00",aeo_findings_json:JSON.stringify([{label:"Missing entity data",points:12}])};
+  const draft={id:"wa-draft-1",business_id:approvedLead.id,channel:"whatsapp",recipient:approvedLead.phone_number,status:"draft"};
+  const payload=buildBusinessWhatsAppApprovalPayload({
+    WHATSAPP_TEMPLATE_NAME:"approved_template",WHATSAPP_TEMPLATE_LANGUAGE:"en",
+    WHATSAPP_PHONE_NUMBER_ID:"phone-id",WHATSAPP_GRAPH_API_VERSION:"v27.0"
+  },approvedLead,draft);
+  assert.equal(payload.recipient,approvedLead.phone_number);
+  assert.equal(payload.consentSource,approvedLead.whatsapp_opt_in_source);
+  assert.equal(payload.consentAt,approvedLead.whatsapp_opt_in_at);
+  assert.equal(payload.templateName,"approved_template");
+  assert.equal(payload.phoneNumberId,"phone-id");
+  assert.equal(payload.summary,"Missing entity data");
+});
+
+test("WhatsApp sender rejects a changed draft snapshot before calling Meta", async () => {
+  const leadWithConsent={...lead,whatsapp_opt_in_at:"2026-12-20 10:00:00"};
+  const draft={id:"wa-draft-1",business_id:leadWithConsent.id,channel:"whatsapp",recipient:leadWithConsent.phone_number,status:"draft"};
+  const DB={
+    prepare(sql){return{bind(){return this;},async first(){if(sql.startsWith("SELECT * FROM business_leads"))return leadWithConsent;if(sql.startsWith("SELECT id,business_id,channel,recipient,status"))return draft;return null;}};}
+  };
+  const originalFetch=globalThis.fetch;
+  let called=false;
+  globalThis.fetch=async()=>{called=true;throw new Error("must not call Meta");};
+  try{
+    await assert.rejects(
+      sendBusinessWhatsAppTemplate({
+        DB,WHATSAPP_ACCESS_TOKEN:"test-token",WHATSAPP_PHONE_NUMBER_ID:"phone-id",
+        WHATSAPP_TEMPLATE_NAME:"approved_template"
+      },leadWithConsent.id,{draftId:draft.id,recipient:"wrong-number"})
+    ,/changed/);
+  }finally{globalThis.fetch=originalFetch;}
+  assert.equal(called,false);
 });
