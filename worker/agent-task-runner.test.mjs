@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { processAgentTasks } from "./agent-task-runner.js";
+
+function makeDb(taskType = "health_check") {
+  let claimAvailable = true;
+  const task = {
+    id: "task-1", agent_role: taskType === "health_check" ? "supervisor" : "delivery",
+    task_type: taskType, entity_id: null, input_json: "{}",
+    attempt_count: 1, max_attempts: 3, status: "running"
+  };
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      const statement = {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async all() {
+          statements.push({ sql: this.sql, values: this.values });
+          if (this.sql.includes("SET status = 'failed'")) return { results: [] };
+          if (this.sql.includes("SELECT status,COUNT(*) AS total FROM agent_tasks")) {
+            return { results: [{ status: "queued", total: 2 }, { status: "running", total: 1 }] };
+          }
+          return { results: [] };
+        },
+        async first() {
+          statements.push({ sql: this.sql, values: this.values });
+          if (this.sql.includes("SET status = 'running'")) {
+            if (!claimAvailable) return null;
+            claimAvailable = false;
+            return { ...task, status: "running" };
+          }
+          if (this.sql.includes("SELECT * FROM agent_tasks WHERE id = ?")) return { ...task, status: "running" };
+          if (this.sql.includes("UPDATE agent_tasks")) {
+            const status = this.values[0];
+            return { ...task, status, error_message: this.values[2] };
+          }
+          return null;
+        },
+        async run() { statements.push({ sql: this.sql, values: this.values }); return { meta: { changes: 1 } }; }
+      };
+      return statement;
+    },
+    async batch(items) { statements.push(...items.map(item => ({ sql: item.sql, values: item.values }))); }
+  };
+  return { DB, statements };
+}
+
+test("supervisor health task executes and is persisted as completed", async () => {
+  const { DB, statements } = makeDb();
+  const result = await processAgentTasks({ DB }, 2);
+  assert.equal(result.processed, 1);
+  assert.equal(result.tasks[0].status, "completed");
+  assert.deepEqual(result.tasks[0].result.counts, { queued: 2, running: 1 });
+  assert.ok(statements.some(item => item.sql.includes("task_completed")));
+});
+
+test("registered but not enabled task types fail closed", async () => {
+  const { DB, statements } = makeDb("prepare_deliverable");
+  const result = await processAgentTasks({ DB }, 1);
+  assert.equal(result.processed, 1);
+  assert.equal(result.tasks[0].status, "failed");
+  assert.match(result.tasks[0].error, /not enabled/);
+  assert.ok(statements.some(item => item.sql.includes("task_failed")));
+});
