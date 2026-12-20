@@ -58,6 +58,79 @@ async function coordinatePipeline(env) {
   };
 }
 
+export function validateAiOpportunityAssessment(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const score = Number(value.score);
+  const fit = String(value.fit || "");
+  const offers = ["quick_fix", "seo_aeo_sprint", "monthly_care", "website_build", "manual_review"];
+  if (!Number.isInteger(score) || score < 0 || score > 100) return null;
+  if (!["high", "medium", "low"].includes(fit)) return null;
+  if (!offers.includes(String(value.recommended_offer || ""))) return null;
+  const evidence = Array.isArray(value.evidence)
+    ? value.evidence.filter(item => typeof item === "string").slice(0, 4).map(item => item.slice(0, 220))
+    : [];
+  return {
+    score, fit, recommendedOffer: String(value.recommended_offer),
+    rationale: String(value.rationale || "").slice(0, 700), evidence
+  };
+}
+
+async function assessWithWorkersAI(env, lead, baseline) {
+  if (!env.AI?.run) return { ...baseline, reasoningMode: "deterministic_fallback", aiReason: "Workers AI binding is unavailable." };
+  try {
+    let findings = [];
+    let aeoFindings = [];
+    try { findings = JSON.parse(lead.findings_json || "[]").slice(0, 8); } catch {}
+    try { aeoFindings = JSON.parse(lead.aeo_findings_json || "[]").slice(0, 8); } catch {}
+    const response = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+      messages: [
+        {
+          role: "system",
+          content: "You are the opportunity-scoring specialist for a small-business website improvement service. Use only the supplied evidence. Do not invent website defects, traffic, rankings, customer intent, budgets, or contact permissions. A public email or phone number is contact data, not consent. Score commercial fit and evidence quality, not the likelihood of AI search rankings. Return only the requested JSON object."
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            business: lead.business_name, segment: lead.segment, market: lead.market,
+            homepageAuditScore: Number(lead.audit_score || 0),
+            seoScore: Number(lead.seo_score || 0), aeoReadinessScore: Number(lead.aeo_score || 0),
+            problemSummary: String(lead.problem_summary || "").slice(0, 1200),
+            homepageFindings: findings, aeoFindings,
+            hasPublicEmail: Boolean(lead.public_email), hasContactPage: Boolean(lead.contact_url),
+            hasPhone: Boolean(lead.phone_number), deterministicScore: baseline.score
+          })
+        }
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          type: "object",
+          properties: {
+            score: { type: "integer", minimum: 0, maximum: 100 },
+            fit: { type: "string", enum: ["high", "medium", "low"] },
+            recommended_offer: { type: "string", enum: ["quick_fix", "seo_aeo_sprint", "monthly_care", "website_build", "manual_review"] },
+            rationale: { type: "string" },
+            evidence: { type: "array", items: { type: "string" }, maxItems: 4 }
+          },
+          required: ["score", "fit", "recommended_offer", "rationale", "evidence"]
+        }
+      },
+      max_tokens: 350
+    });
+    let candidate = response?.response ?? response;
+    if (typeof candidate === "string") candidate = JSON.parse(candidate);
+    if (candidate?.response && typeof candidate.response === "object") candidate = candidate.response;
+    const assessment = validateAiOpportunityAssessment(candidate);
+    if (!assessment) throw new Error("Workers AI returned an invalid opportunity assessment.");
+    return { ...baseline, ...assessment, reasoningMode: "workers_ai", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" };
+  } catch (error) {
+    return {
+      ...baseline, reasoningMode: "deterministic_fallback",
+      aiReason: String(error?.message || "Workers AI assessment unavailable.").slice(0, 220)
+    };
+  }
+}
+
 async function scoreBusiness(env, businessId) {
   const lead = await env.DB.prepare(
     "SELECT id,business_name,qualification_status,audit_score,seo_score,aeo_score,public_email,contact_url,phone_number FROM business_leads WHERE id=? LIMIT 1"
@@ -71,11 +144,12 @@ async function scoreBusiness(env, businessId) {
   const seo = Number(lead.seo_score || 0);
   const contact = lead.public_email || lead.contact_url || lead.phone_number ? 1 : 0;
   const score = Math.round(Math.max(0, Math.min(100, audit * 0.35 + aeo * 0.25 + seo * 0.2 + contact * 20)));
-  return {
+  const baseline = {
     businessId, businessName: lead.business_name, eligible: true, score,
     components: { audit, aeo, seo, contactVerified: Boolean(contact) },
     recommendedAction: score >= 60 ? "prepare_owner_reviewed_outreach" : "improve_qualification"
   };
+  return assessWithWorkersAI(env, lead, baseline);
 }
 
 async function verifyContact(env, businessId) {
