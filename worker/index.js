@@ -2180,13 +2180,26 @@ export default {
     const businessEmailReconcileMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/email-reconcile$/);
     if (businessEmailReconcileMatch && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
-      if (body.confirmedNotSent !== true) return withCors(json({ error: "First check Gmail Sent and confirm that this message was not sent." }, 400), origin, allowedOrigins);
+      const confirmedNotSent=body.confirmedNotSent===true;
+      const confirmedSent=body.confirmedSent===true;
+      if(confirmedNotSent===confirmedSent)return withCors(json({error:"Choose exactly one result after checking Gmail Sent: message was sent, or message was not sent."},400),origin,allowedOrigins);
       const businessId = businessEmailReconcileMatch[1];
       const attempt = await env.DB.prepare("SELECT id,event_type,status,details_json FROM business_channel_events WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
-      if (!attempt || attempt.event_type !== "send_started" || attempt.status !== "uncertain") return withCors(json({ error: "There is no completed uncertain email attempt to reconcile. Wait for any in-progress send to finish." }, 409), origin, allowedOrigins);
+      if (!attempt || attempt.event_type !== "send_started" || attempt.status !== "uncertain") return withCors(json({ error: "There is no uncertain email attempt to reconcile. Check that the send has finished." }, 409), origin, allowedOrigins);
       let attemptDetails={};try{attemptDetails=JSON.parse(attempt.details_json||"{}");}catch{}
-      await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed no message was sent"}),attempt.id).run();
-      if(attemptDetails.approvalId) await env.DB.prepare("UPDATE agent_approvals SET execution_status='failed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedNotSent:true}),attemptDetails.approvalId).run();
+      if(confirmedSent){
+        await env.DB.batch([
+          env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',status='owner_confirmed_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed the message was sent",approvalId:attemptDetails.approvalId}),attempt.id),
+          env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedSent:true,recipient:attempt.recipient||null}),attemptDetails.approvalId),
+          env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=COALESCE(approved_at,CURRENT_TIMESTAMP),sent_at=COALESCE(sent_at,CURRENT_TIMESTAMP) WHERE id=?").bind(attemptDetails.draftId),
+          env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId)
+        ]);
+        return withCors(json({businessId,reconciled:true,confirmedSent:true}),origin,allowedOrigins);
+      }
+      await env.DB.batch([
+        env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='owner_confirmed_not_sent',details_json=? WHERE id=?").bind(JSON.stringify({reconciledByOwner:true,reason:"Owner checked Gmail Sent and confirmed no message was sent",approvalId:attemptDetails.approvalId}),attempt.id),
+        env.DB.prepare("UPDATE agent_approvals SET execution_status='failed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='uncertain'").bind(JSON.stringify({reconciledByOwner:true,confirmedNotSent:true}),attemptDetails.approvalId)
+      ]);
       return withCors(json({businessId,reconciled:true,retryAllowed:true}), origin, allowedOrigins);
     }
 
