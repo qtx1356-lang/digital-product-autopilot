@@ -979,8 +979,9 @@ async function processBusinessLeadReplies(env, limit = 20) {
         const sender = extractReplySender(from);
         const replySubject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
         const replyDate = hs.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(message.internalDate || Date.now())).toISOString();
-        const snippet = String(extractGmailMessageText(message.payload) || message.snippet || "").slice(0, 500);
-        const classification = classifyBusinessLeadReply(replySubject, snippet);
+        const messageText = String(extractGmailMessageText(message.payload) || message.snippet || "").slice(0, 4000);
+        const snippet = messageText.slice(0, 500);
+        const classification = classifyBusinessLeadReply(replySubject, messageText);
         const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
           .bind(crypto.randomUUID(), item.business_id, from, message.id, classification, JSON.stringify(details)).run();
