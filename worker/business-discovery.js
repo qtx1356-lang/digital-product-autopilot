@@ -631,9 +631,15 @@ export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayl
         : "WhatsApp API send failed: " + String(details.error || "Check template approval, token, phone number ID and recipient format").slice(0,180));
     }
     const messageId = payload.messages?.[0]?.id || null;
-    await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
-      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API",approvalId}),attemptId).run();
-    await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+    const eventUpdate=env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
+      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API",approvalId}),attemptId);
+    const leadUpdate=env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId);
+    if(approvalId){
+      await env.DB.batch([eventUpdate,leadUpdate,env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId,recipient:lead.phone_number}),approvalId)]);
+    }else{
+      await eventUpdate.run();
+      await leadUpdate.run();
+    }
     return { businessId, phone: lead.phone_number, messageId, status: "accepted_by_provider" };
   } catch (error) {
     const current = await env.DB.prepare("SELECT event_type FROM business_channel_events WHERE id=?").bind(attemptId).first();
