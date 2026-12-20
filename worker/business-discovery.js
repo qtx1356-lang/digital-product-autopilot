@@ -569,7 +569,7 @@ export function buildBusinessWhatsAppApprovalPayload(env, lead, draft) {
   };
 }
 
-export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayload = null) {
+export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayload = null, approvalId = null) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before sending WhatsApp outreach.");
@@ -590,8 +590,8 @@ export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayl
   // Keep ambiguous attempts locked: Meta may have accepted a message even if the
   // network response was lost. Manual reconciliation is safer than duplicate contact.
   const attemptId = crypto.randomUUID();
-  const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending','{}')")
-    .bind(attemptId,businessId,lead.phone_number).run();
+  const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending',?)")
+    .bind(attemptId,businessId,lead.phone_number,JSON.stringify({approvalId})).run();
   if (Number(lock.meta?.changes || 0) !== 1) throw new Error("A WhatsApp message is already sending or was previously accepted for this business.");
 
   const failAttempt = async (details) => {
@@ -631,14 +631,14 @@ export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayl
     }
     const messageId = payload.messages?.[0]?.id || null;
     await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
-      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API"}),attemptId).run();
+      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API",approvalId}),attemptId).run();
     await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
     return { businessId, phone: lead.phone_number, messageId, status: "accepted_by_provider" };
   } catch (error) {
     const current = await env.DB.prepare("SELECT event_type FROM business_channel_events WHERE id=?").bind(attemptId).first();
     if (current?.event_type === "send_started") {
       await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?")
-        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
+        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),approvalId,nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
       throw new Error("WhatsApp delivery status is uncertain. Do not retry until the Meta message history is checked.");
     }
     throw error;
