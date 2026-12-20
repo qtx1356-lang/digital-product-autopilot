@@ -52,7 +52,7 @@ test("supervisor health task executes and is persisted as completed", async () =
   assert.equal(result.processed, 1);
   assert.equal(result.tasks[0].status, "completed");
   assert.deepEqual(result.tasks[0].result.counts, { queued: 2, running: 1 });
-  assert.ok(statements.some(item => item.sql.includes("task_completed")));
+  assert.ok(statements.some(item => item.values?.includes("task_completed")));
 });
 
 test("registered but not enabled task types fail closed", async () => {
@@ -61,5 +61,5 @@ test("registered but not enabled task types fail closed", async () => {
   assert.equal(result.processed, 1);
   assert.equal(result.tasks[0].status, "failed");
   assert.match(result.tasks[0].error, /not enabled/);
-  assert.ok(statements.some(item => item.sql.includes("task_failed")));
+  assert.ok(statements.some(item => item.values?.includes("task_failed")));
 });
