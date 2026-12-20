@@ -6,6 +6,10 @@ on:
   push:
     branches: [feat/business-discovery-platform]
 
+concurrency:
+  group: businessfix-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
