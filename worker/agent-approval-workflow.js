@@ -32,7 +32,7 @@ export class AgentApprovalWorkflow extends WorkflowEntrypoint {
     } catch (error) {
       if (/timed out|timeout/i.test(String(error?.message || error))) {
         return step.do("expire-undecided-approval", async () => {
-          await this.env.DB.prepare("UPDATE agent_approvals SET status='expired',decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' AND expires_at<=CURRENT_TIMESTAMP").bind(approvalId).run();
+          await this.env.DB.prepare("UPDATE agent_approvals SET status='expired',decided_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending' AND datetime(expires_at)<=CURRENT_TIMESTAMP").bind(approvalId).run();
           const row = await this.env.DB.prepare("SELECT status FROM agent_approvals WHERE id=? LIMIT 1").bind(approvalId).first();
           return { approvalId, status: row?.status || "unknown", sideEffectExecuted: false };
         });
