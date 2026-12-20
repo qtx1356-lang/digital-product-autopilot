@@ -1,5 +1,5 @@
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);
-const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$)/i;
+const SKIP_HOSTS = /(^|\.)(google\.|bing\.|duckduckgo\.|yelp\.|yellowpages\.|facebook\.com$|instagram\.com$|linkedin\.com$|youtube\.com$|reddit\.com$|trustpilot\.com$|crunchbase\.com$|clutch\.co$|justdial\.com$|sulekha\.com$|indiamart\.com$|angi\.com$|thumbtack\.com$|homeadvisor\.com$|houzz\.com$|goodfirms\.co$|sortlist\.com$|kayak\.com$|agoda\.com$|booking\.com$|tripadvisor\.com$|expedia\.com$|hotels\.com$|trivago\.com$|makemytrip\.com$|goibibo\.com$|cleartrip\.com$|yatra\.com$|microsoft\.com$|hilton\.com$|marriott\.com$|ihg\.com$|hyatt\.com$|accor\.com$|choicehotels\.com$|bestwestern\.com$)/i;
 
 function safePublicUrl(value) {
   try {
@@ -25,12 +25,25 @@ function extractContactUrl(html, baseUrl) {
   return "";
 }
 
-function extractEmail(html) {
+export function isValidPublicEmail(value, websiteUrl = "") {
+  const email = String(value || "").trim().toLowerCase();
+  if (!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,24}$/i.test(email)) return false;
+  const [local, domain] = email.split("@");
+  if (!domain || domain.split(".").length < 2) return false;
+  if (/\.(?:png|jpe?g|gif|svg|webp|ico|avif|bmp)$/i.test(email) || /^\d+x?\.(?:png|jpe?g|gif|svg|webp|ico)$/i.test(domain)) return false;
+  if (/(?:^|[._+-])(image|logo|placeholder|cropped|avatar|banner|thumbnail|favicon|sprite|pixel|tracking)(?:[._+-]|$)/i.test(local)) return false;
+  if (/^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|abuse)@/i.test(email)) return false;
+  if (/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(domain)) return false;
+  let host = "";
+  try { host = new URL(websiteUrl).hostname.toLowerCase().replace(/^www\./, ""); } catch {}
+  const firstParty = !!host && (domain === host || domain.endsWith("." + host) || host.endsWith("." + domain));
+  const publicMailbox = /^(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|yahoo\.(com|co\.in|in|co\.uk)|icloud\.com|me\.com|protonmail\.com|proton\.me|zoho\.(com|in)|rediffmail\.com|aol\.com)$/i.test(domain);
+  return firstParty || publicMailbox;
+}
+
+function extractEmail(html, websiteUrl = "") {
   const matches = String(html || "").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
-  return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x =>
-    !/(example\.com|domain\.com|sentry\.io|wixpress\.com)$/i.test(x) &&
-    !/^(no-?reply|do-?not-?reply|mailer-daemon)@/i.test(x)
-  ) || "";
+  return matches.map(x => x.replace(/[.,;:]+$/, "")).find(x => isValidPublicEmail(x, websiteUrl)) || "";
 }
 
 function extractPhone(html) {
@@ -100,7 +113,7 @@ async function inspectContactPage(contactUrl, homepageUrl) {
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !/text\/html|application\/xhtml\+xml/i.test(type)) return { email: "", phone: "" };
   const html = (await response.text()).slice(0, 200000);
-  return { email: extractEmail(html), phone: extractPhone(html) };
+  return { email: extractEmail(html, homepage.toString()), phone: extractPhone(html) };
 }
 
 async function inspectPage(url) {
@@ -154,7 +167,7 @@ async function inspectPage(url) {
   const visibleText = textFromHtml(html);
   const aeo = auditAeo(html, visibleText);
   const contactUrl = extractContactUrl(html, current);
-  let email = extractEmail(html), phone = extractPhone(html);
+  let email = extractEmail(html, current), phone = extractPhone(html);
   if (contactUrl && (!email || !phone)) {
     try {
       const extra = await inspectContactPage(contactUrl, current);
@@ -176,11 +189,28 @@ function businessNameFromResult(item, url) {
   return url.hostname.replace(/^www\./, "").split(".")[0].replace(/[-_]/g, " ");
 }
 
+function isBusinessWebsiteResult(item, url) {
+  const host = String(url.hostname || "").toLowerCase().replace(/^www\./, "");
+  const title = String(item?.title || "").replace(/\s+/g, " ").trim();
+  const snippet = String(item?.content || "").replace(/\s+/g, " ").slice(0, 1200);
+  const path = String(url.pathname || "/").toLowerCase();
+  if (!host || /\.(gov|mil)$/i.test(host)) return false;
+  if (/^(search results?|results? for|directory|business directory|company listings?|jobs? board|careers?)\b/i.test(title)) return false;
+  if (/\b(top\s+\d+|best\s+\d+|business directory|company directory|company listings?|reviews? of|compare prices|hotel deals|flight deals|booking portal|job board|marketplace)\b/i.test(title)) return false;
+  if (/\b(search results|business directory|company directory|hotel deals|flight deals|price comparison|booking portal|job board|marketplace)\b/i.test(title + " " + snippet)) return false;
+  if (/\/(directory|category|search|blog|article|listing|jobs?|tag|page)(\/|$)/i.test(path)) return false;
+  return title.length >= 3 && title.length <= 160;
+}
+
 function segmentOffer(segment, findings, aeoFindings = []) {
   const keys = findings.map(f => f.key);
   if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
   if (keys.includes("clear_cta") || keys.includes("contact_form") || keys.includes("direct_contact")) {
-    return segment === "coaching" ? "Admission Enquiry Conversion Setup" : "Website Enquiry & Quote Conversion Fix";
+    if (segment === "coaching") return "Admission Enquiry Conversion Setup";
+    if (segment === "ecommerce") return "Product Page SEO & Conversion Improvements";
+    if (segment === "hospitality") return "Booking Enquiry & Local Search Improvements";
+    if (segment === "professional_services") return "Professional Services Lead-Generation Fix";
+    return "Website Enquiry & Quote Conversion Fix";
   }
   if (keys.includes("mobile_viewport") || keys.includes("https")) return "Website Reliability & Mobile Fix";
   return "Website Conversion Audit and Improvement";
@@ -231,18 +261,25 @@ export async function searchPublicWebFallback(query) {
 
 export async function runBusinessDiscovery(env, input = {}) {
   const market = ["india", "international", "both"].includes(input.market) ? input.market : "both";
-  const allowedSegments = ["home_services", "coaching"];
-  const segments = Array.isArray(input.segments) ? input.segments.filter(s => allowedSegments.includes(s)) : allowedSegments;
+  const allowedSegments = ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"];
+  const segments = Array.isArray(input.segments) ? [...new Set(input.segments.filter(s => allowedSegments.includes(s)))] : allowedSegments;
   if (!segments.length) throw new Error("Select at least one supported business segment.");
   const regions = market === "india" ? [{ market: "india", label: "India" }]
     : market === "international" ? [{ market: "international", label: "international markets" }]
     : [{ market: "india", label: "India" }, { market: "international", label: "international markets" }];
   const queries = [];
+  const segmentQueries = {
+    home_services: "independent plumbing HVAC electrical cleaning roofing home repair service companies",
+    coaching: "independent coaching tutoring training centres academies institutes",
+    professional_services: "small accounting consulting architecture design marketing professional service firms",
+    hospitality: "independent hotels guesthouses homestays tour operators hospitality businesses",
+    ecommerce: "independent ecommerce brands online stores small retail businesses"
+  };
   for (const region of regions) for (const segment of segments) {
-    const service = segment === "home_services" ? "plumbing HVAC electrical cleaning roofing home repair service companies" : "coaching centres tutoring institutes training academies";
+    const service = segmentQueries[segment];
     queries.push({ region: region.market, segment, query: region.market === "india"
-      ? service + " business website contact quote enquiry booking India"
-      : service + " small business website contact quote booking in the United States United Kingdom Canada Australia New Zealand and UAE" });
+      ? service + " official business website contact enquiry India -directory -marketplace -jobs -reviews"
+      : service + " official small business website contact in the United States United Kingdom Canada Australia New Zealand and UAE -directory -marketplace -jobs -reviews" });
   }
   const candidates = new Map();
   const diagnostics = [];
@@ -252,7 +289,7 @@ export async function runBusinessDiscovery(env, input = {}) {
       let accepted = 0;
       for (const result of search.results) {
         const parsed = safePublicUrl(result.url);
-        if (!parsed || parsed.pathname !== "/" && /\/(directory|category|search|blog|article|listing|jobs?)\b/i.test(parsed.pathname)) continue;
+        if (!parsed || !isBusinessWebsiteResult(result, parsed)) continue;
         const website = parsed.origin + "/";
         const key = parsed.hostname;
         if (candidates.has(key)) continue;
@@ -420,10 +457,20 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
 export async function createBusinessOutreachDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
+  if (lead.public_email && !isValidPublicEmail(lead.public_email, lead.website_url)) {
+    await env.DB.prepare("UPDATE business_leads SET public_email=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+    lead.public_email = null;
+  }
   const findings = JSON.parse(lead.findings_json || "[]");
   const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
   const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
-  if (existing) return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
+  if (existing) {
+    if (existing.recipient && !isValidPublicEmail(existing.recipient, lead.website_url)) {
+      await env.DB.prepare("UPDATE business_outreach_drafts SET recipient=NULL,status='blocked_invalid_recipient' WHERE id=?").bind(existing.id).run();
+      return { id:existing.id, businessId, recipient:null, subject:existing.subject, body:existing.body, status:"blocked_invalid_recipient", createdAt:existing.created_at, reused:true, requiresOwnerReview:true };
+    }
+    return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
+  }
   if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
   const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
