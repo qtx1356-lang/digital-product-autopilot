@@ -71,10 +71,10 @@ export function auditAeo(html, visibleText) {
   if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No dedicated FAQ section was detected (optional; add one only when it helps answer real customer questions)", "info", 0);
   if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
   if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
-  if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
-  if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(visibleText)) add("proof", "No customer proof, reviews or case-study language was detected", "low", 10);
-  if (!/<h1\b/i.test(html) || !/<h2\b/i.test(html)) add("semantic_headings", "Clear heading hierarchy was not detected", "low", 8);
-  if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(visibleText)) add("offer_clarity", "Specific services, products or course information may need clearer explanation", "medium", 12);
+  if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in homepage content", "medium", 12);
+  if (!/(review|testimonial|case study|results|portfolio|projects)/i.test(visibleText)) add("proof", "No customer proof, reviews or case-study language was detected in homepage text", "low", 10);
+  if (!/<h1\b/i.test(html) || !/<h2\b/i.test(html)) add("semantic_headings", "Clear heading hierarchy was not detected in homepage content", "low", 8);
+  if (!/(service|product|course|class|repair|installation|consultation|pricing)/i.test(visibleText)) add("offer_clarity", "Specific services, products or course information may need clearer explanation in homepage text", "medium", 12);
   const score = Math.max(0, 100 - findings.reduce((n, f) => n + f.points, 0));
   return { score, findings, schemaTypesDetected: (schemas.match(/"@type"\s*:\s*"[^"]+"/g) || []).slice(0, 12) };
 }
