@@ -73,7 +73,21 @@
         </div>
       </div>
       <div class="overview-counter-group" id="overview-business-counters"><div class="section-heading"><div><h2>Business growth pipeline</h2><p>New service-first customer acquisition results.</p></div><button class="text-btn" data-go="business-discovery">Open business discovery →</button></div><div class="stats-grid"><article class="stat-card"><div class="stat-label">Businesses discovered</div><div class="stat-number" id="overview-business-discovered">0</div></article><article class="stat-card"><div class="stat-label">Qualified leads with issues</div><div class="stat-number" id="overview-business-qualified">0</div></article><article class="stat-card"><div class="stat-label">Hot revenue-priority leads</div><div class="stat-number" id="overview-business-hot">0</div></article><article class="stat-card"><div class="stat-label">Outreach drafts</div><div class="stat-number" id="overview-business-drafts">0</div></article><article class="stat-card"><div class="stat-label">Business emails sent</div><div class="stat-number" id="overview-business-email-sent">0</div></article><article class="stat-card"><div class="stat-label">Failed email sends</div><div class="stat-number" id="overview-business-email-failed">0</div></article><article class="stat-card"><div class="stat-label">Email sends needing reconciliation</div><div class="stat-number" id="overview-business-email-pending">0</div></article><article class="stat-card"><div class="stat-label">Interested businesses</div><div class="stat-number" id="overview-business-interested">0</div></article><article class="stat-card"><div class="stat-label">Business client replies</div><div class="stat-number" id="overview-business-email-replies">0</div></article><article class="stat-card"><div class="stat-label">AEO improvement opportunities</div><div class="stat-number" id="overview-business-aeo">0</div></article></div></div>
-            <div class="discovery-panel growth-revenue-panel" id="growth-revenue-goal">
+            <div class="discovery-panel" id="ai-agent-monitor">
+        <div class="section-heading"><div><div class="eyebrow">AUTOMATION CONTROL PLANE</div><h2>AI agent activity</h2><p>Track specialist task execution, retries and owner approvals in one place.</p></div><div class="form-actions"><button class="secondary-btn" id="refresh-agent-monitor">Refresh</button><button class="primary-btn" id="run-agent-cycle">Run agent cycle</button></div></div>
+        <div class="stats-grid">
+          <article class="stat-card"><div class="stat-label">Queued</div><div class="stat-number" id="agent-count-queued">0</div></article>
+          <article class="stat-card"><div class="stat-label">Running</div><div class="stat-number" id="agent-count-running">0</div></article>
+          <article class="stat-card"><div class="stat-label">Waiting for approval</div><div class="stat-number" id="agent-count-waiting">0</div></article>
+          <article class="stat-card"><div class="stat-label">Completed</div><div class="stat-number" id="agent-count-completed">0</div></article>
+          <article class="stat-card"><div class="stat-label">Failed</div><div class="stat-number" id="agent-count-failed">0</div></article>
+        </div>
+        <p class="helper" id="agent-monitor-status">Agent task status will appear after sign-in and the database migration is applied.</p>
+        <div class="table-wrap"><table><thead><tr><th>Agent</th><th>Task</th><th>Status</th><th>Attempts</th><th>Updated</th></tr></thead><tbody id="agent-task-rows"><tr><td colspan="5" class="empty">No agent tasks loaded.</td></tr></tbody></table></div>
+        <div id="agent-pending-approvals" class="helper"></div>
+        <p class="helper">Drafting and analysis can run automatically. External email/WhatsApp sends, payment links, agreed pricing and live-site changes remain approval-gated; WhatsApp opt-in is checked separately.</p>
+      </div>
+      <div class="discovery-panel growth-revenue-panel" id="growth-revenue-goal">
         <div class="eyebrow">REVENUE TARGET · CASH COLLECTED, NOT QUOTES</div>
         <h2>Build toward ₹1,000 per day</h2>
         <p class="helper">Monthly target: ₹30,000. Only payments marked Paid are counted; proposals and unpaid invoices do not count as revenue.</p>
