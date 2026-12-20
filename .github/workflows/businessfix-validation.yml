@@ -23,11 +23,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install pinned Agents SDK dependency
+        run: npm install --no-audit --no-fund
       - name: Parse Worker and dashboard JavaScript
         run: |
           node --check worker/index.js
           node --check worker/agent-orchestration.js
           node --check worker/agent-task-runner.js
+          node --check worker/supervisor-agent.js
           node --check worker/business-discovery.js
           node --check public/freelancing.js
       - name: Run agent orchestration policy tests
