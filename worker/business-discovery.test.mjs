@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   setBusinessWhatsAppConsent,
-  sendBusinessWhatsAppTemplate
+  sendBusinessWhatsAppTemplate,
+  isRelevantBusinessHomepage,
+  auditAeo
 } from "./business-discovery.js";
 
 const lead = {
