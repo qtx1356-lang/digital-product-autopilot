@@ -2239,7 +2239,6 @@ export default {
         if(!claim)return withCors(json({error:"This WhatsApp approval was claimed by another request, expired or changed."},409),origin,allowedOrigins);
         claimed=true;
         const result=await sendBusinessWhatsAppTemplate(env,businessId,approvedPayload,approvalId);
-        await env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId:result.messageId,recipient:result.phone}),approvalId).run();
         return withCors(json({...result,approvalId}),origin,allowedOrigins);
       } catch(error) {
         if(claimed){
