@@ -51,3 +51,8 @@ class_name = "SupervisorAgent"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SupervisorAgent"]
+
+[[workflows]]
+name = "businessfix-agent-approval"
+binding = "AGENT_APPROVAL_WORKFLOW"
+class_name = "AgentApprovalWorkflow"
