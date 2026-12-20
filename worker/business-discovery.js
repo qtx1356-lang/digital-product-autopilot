@@ -61,14 +61,14 @@ function extractPhone(html) {
   return digits.length >= 8 && digits.length <= 15 ? digits : "";
 }
 
-function auditAeo(html, visibleText) {
+export function auditAeo(html, visibleText) {
   const lower = String(html || "").toLowerCase();
   const findings = [];
   const add = (key, label, severity, points) => findings.push({ key, label, severity, points });
   const jsonLd = [...String(html || "").matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
   const schemas = jsonLd.map(x => x[1]).join(" ").toLowerCase();
-  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional clarity enhancement, not an AI-search requirement)", "low", 6);
-  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No clear question-and-answer content was detected for common customer questions", "low", 8);
+  if (!/(organization|localbusiness|professionalservice|educationalorganization|course)/i.test(schemas)) add("entity_schema", "No relevant business entity structured data was detected (optional enhancement; not required for AI Search visibility)", "info", 0);
+  if (!/(faqpage|question|acceptedanswer)/i.test(schemas) && !/(frequently asked questions|\bfaq\b)/i.test(visibleText)) add("faq_content", "No dedicated FAQ section was detected (optional; add one only when it helps answer real customer questions)", "info", 0);
   if (!/(about us|our story|meet the team|our experts|our instructors|qualifications|certifications)/i.test(visibleText)) add("expertise", "Homepage does not clearly expose business background or expert credentials", "medium", 12);
   if (!/(service area|areas served|locations|we serve|serving [a-z])/i.test(visibleText)) add("service_area", "Service locations or coverage areas were not clearly detected", "low", 10);
   if (!/(address|telephone|email|contact)/i.test(visibleText) && !/(tel:|mailto:)/i.test(lower)) add("entity_contact", "Business contact identity is not clearly exposed in page content", "medium", 12);
@@ -215,6 +215,38 @@ function isBusinessWebsiteResult(item, url, segment, market) {
   return title.length >= 3 && title.length <= 160;
 }
 
+export function isRelevantBusinessHomepage(candidate, audit) {
+  const website = safePublicUrl(candidate?.website || "");
+  if (!website) return false;
+  const host = website.hostname.toLowerCase().replace(/^www\\./, "");
+  const title = String(audit?.title || "").toLowerCase();
+  const body = String(audit?.text || "").toLowerCase();
+  if (body.length < 100) return false;
+  const combined = title + " " + body;
+  const segmentPatterns = {
+    home_services: [/\\bplumb(?:er|ing)?|drain(?:age)?\\b/i, /\\bhvac|heating|air conditioning\\b/i, /\\belectric(?:ian|al)|wiring\\b/i, /\\broof(?:ing|er)|gutter\\b/i, /\\bcleaning|pest control\\b/i, /\\bhandyman|home repair|garage door\\b/i, /\\blandscap(?:e|ing)|painting\\b/i],
+    coaching: [/\\bcoach(?:ing)?\\b/i, /\\btutor(?:ing)?|test prep\\b/i, /\\btraining|academy|institute\\b/i, /\\bcourse|classes|learning program\\b/i, /\\bcareer development|professional development\\b/i],
+    professional_services: [/\\baccount(?:ing|ant)|bookkeeping|tax preparation\\b/i, /\\bconsult(?:ing|ant)|business advisory\\b/i, /\\barchitect(?:ure)?|engineering firm\\b/i, /\\blaw firm|legal services|attorney\\b/i, /\\bmarketing agency|design studio|branding\\b/i, /\\bfinancial advisory|wealth management\\b/i],
+    hospitality: [/\\bhotel|inn|resort|guesthouse|homestay\\b/i, /\\brestaurant|cafe|dining|catering\\b/i, /\\btour operator|travel company|guided tour\\b/i, /\\bbed and breakfast|lodging|accommodation\\b/i],
+    ecommerce: [/\\be-?commerce|online store|shop online\\b/i, /\\bshopping cart|add to cart|checkout\\b/i, /\\bproduct catalog(?:ue)?|product collection\\b/i, /\\bshipping|returns policy|order tracking\\b/i]
+  };
+  const patterns = segmentPatterns[candidate?.segment];
+  if (!patterns) return false;
+  const matches = patterns.filter(pattern => pattern.test(combined)).length;
+  const titleMatch = patterns.some(pattern => pattern.test(title));
+  if (!titleMatch && matches < 2) return false;
+  if (!/\\b(contact|about|services?|our team|locations?|address|call|quote|book|appointment|pricing|hours)\\b/i.test(body)) return false;
+
+  const indiaEvidence = /\\b(india|indian|mumbai|delhi|new delhi|bengaluru|bangalore|chennai|hyderabad|pune|kolkata|ahmedabad|jaipur|surat|lucknow|kanpur|nagpur|indore|bhopal|patna|ranchi|dhanbad|jamshedpur|kochi|coimbatore|noida|gurugram|gurgaon|ghaziabad|faridabad|thane|vadodara|visakhapatnam|mysuru|trivandrum|thiruvananthapuram)\\b/i.test(combined);
+  const indiaDomain = host.endsWith(".in") || host.endsWith(".co.in");
+  if (candidate.market === "india" && !indiaDomain && !indiaEvidence) return false;
+
+  const internationalEvidence = /\\b(united states|usa|united kingdom|uk|canada|australia|new zealand|united arab emirates|uae|dubai|abu dhabi|london|manchester|toronto|vancouver|sydney|melbourne|auckland|wellington|new york|houston|dallas|austin|oklahoma city|columbus|chicago|los angeles|san francisco|seattle|denver|miami|boston|atlanta|phoenix|tampa|orlando)\\b/i.test(combined);
+  const internationalDomain = /\\.(uk|co\\.uk|ca|com\\.au|au|co\\.nz|nz|ae)$/i.test(host);
+  if (candidate.market === "international" && (indiaDomain || (!internationalEvidence && !internationalDomain))) return false;
+  return true;
+}
+
 function segmentOffer(segment, findings, aeoFindings = []) {
   const keys = findings.map(f => f.key);
   if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
@@ -352,10 +384,10 @@ export async function runBusinessDiscovery(env, input = {}) {
   }
   const runId = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO business_discovery_runs (id,market,segments_json,businesses_found,websites_audited,leads_saved,summary_json) VALUES (?,?,?,?,?,?,?)")
-    .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples })).run();
+    .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples, rejectedAfterAudit })).run();
   await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_run','business','Business discovery completed',?)")
     .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved })).run();
-  return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, diagnostics, samples };
+  return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, rejectedAfterAudit, diagnostics, samples };
 }
 
 export async function auditBusinessWebsite(env, businessId) {
