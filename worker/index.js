@@ -980,6 +980,25 @@ async function processBusinessLeadReplies(env, limit = 20) {
   return { checked, repliesFound, draftsCreated, failures };
 }
 
+async function requalifyLegacyBusinessLeads(env, limit = 2) {
+  const candidates = await env.DB.prepare(
+    "SELECT id FROM business_leads WHERE qualification_status='legacy_unverified' AND status!='not_a_fit' ORDER BY CASE WHEN public_email IS NOT NULL AND trim(public_email)!='' THEN 0 ELSE 1 END, audit_score DESC, created_at ASC LIMIT ?"
+  ).bind(Math.max(1, Math.min(3, Number(limit) || 2))).all();
+  const result = { considered: (candidates.results || []).length, verified: 0, rejected: 0, failed: 0 };
+  for (const row of candidates.results || []) {
+    try {
+      const audit = await auditBusinessWebsite(env, row.id);
+      if (audit.qualified) result.verified++;
+      else result.rejected++;
+    } catch (error) {
+      result.failed++;
+      await env.DB.prepare("UPDATE business_leads SET qualification_status='audit_failed',problem_summary=?,last_audited_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind("Automatic homepage re-verification failed: " + String(error?.message || error).slice(0,180), row.id).run();
+    }
+  }
+  return result;
+}
+
 async function processBusinessLeadOutreachDrafts(env, limit = 3) {
   if (!env.DB) return { created: 0, skipped: "Database unavailable." };
   const candidates = await env.DB.prepare(
@@ -1010,8 +1029,13 @@ async function runScheduledAutopilot(env) {
   if (active) return;
   const runId = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
-  const summary = { discovery: null, contactRefresh: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
+  const summary = { discovery: null, contactRefresh: null, businessLeadRequalification: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
   try {
+    try {
+      summary.businessLeadRequalification = await requalifyLegacyBusinessLeads(env, 2);
+    } catch (error) {
+      summary.businessLeadRequalification = { error: String(error?.message || error).slice(0,180) };
+    }
     let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
     if (!settings) {
       await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
