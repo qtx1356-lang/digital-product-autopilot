@@ -1029,77 +1029,43 @@ async function runScheduledAutopilot(env) {
   if (active) return;
   const runId = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO automation_runs (id, status, started_at) VALUES (?, 'running', CURRENT_TIMESTAMP)").bind(runId).run();
-  const summary = { discovery: null, contactRefresh: null, businessLeadRequalification: null, proposalsCreated: 0, sendAttempts: 0, emailsSent: 0, sendFailures: 0 };
+  const summary = {
+    businessLeadRequalification: null,
+    projectWork: null,
+    legacyGmailReplyCheck: null,
+    razorpayWebhookRecovery: null,
+    businessOutreachDrafts: null,
+    businessReplyCheck: null,
+    outboundEmailsSent: 0,
+    legacyFreelanceDiscovery: { skipped: true, reason: "Paused after the transition to Digital Growth Autopilot; legacy records are preserved." }
+  };
   try {
     try {
       summary.businessLeadRequalification = await requalifyLegacyBusinessLeads(env, 2);
     } catch (error) {
       summary.businessLeadRequalification = { error: String(error?.message || error).slice(0,180) };
     }
-    let settings = await env.DB.prepare("SELECT skills_json, enabled FROM automation_settings WHERE id='owner'").first();
-    if (!settings) {
-      await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
-      settings = { skills_json: JSON.stringify(DEFAULT_AUTOPILOT_SKILLS), enabled: 1 };
-    }
-    // Inbound monitoring and already-approved client delivery work are independent
-    // of outbound discovery/proposal automation. Pausing outreach must not pause these.
     try {
       summary.projectWork = await processApprovedProjectWork(env);
     } catch (error) {
-      summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0, 220) };
+      summary.projectWork = { generated: 0, error: String(error?.message || error).slice(0,220) };
     }
     try {
       const replyResponse = await checkGmailReplies(env);
-      summary.replyCheck = await replyResponse.json().catch(() => ({ error: "Could not read reply-check result." }));
+      summary.legacyGmailReplyCheck = await replyResponse.json().catch(() => ({ error: "Could not read legacy Gmail reply-check result." }));
     } catch (error) {
-      summary.replyCheck = { error: String(error?.message || error).slice(0, 180) };
+      summary.legacyGmailReplyCheck = { error: String(error?.message || error).slice(0,180) };
+    }
+
+    let settings = await env.DB.prepare("SELECT enabled FROM automation_settings WHERE id='owner'").first();
+    if (!settings) {
+      await env.DB.prepare("INSERT OR IGNORE INTO automation_settings (id, skills_json, enabled) VALUES ('owner', ?, 1)").bind(JSON.stringify(DEFAULT_AUTOPILOT_SKILLS)).run();
+      settings = { enabled: 1 };
     }
     if (!Number(settings.enabled)) {
-      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ ...summary, reason: "Outbound autopilot is paused; approved project work and inbound reply checks still ran." }), runId).run();
+      await env.DB.prepare("UPDATE automation_runs SET status='skipped', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?")
+        .bind(JSON.stringify({ ...summary, reason: "Business outreach draft creation is paused; approved project work, legacy reply checks and prospect requalification still ran." }), runId).run();
       return;
-    }
-    if (!env.SESSION_SIGNING_KEY) throw new Error("SESSION_SIGNING_KEY is missing; outbound autopilot cannot continue.");
-
-    // Reuse saved opportunities first. Spend discovery/extraction credits only when there is no
-    // verified unsent proposal and no unproposed opportunity already approved for email outreach.
-    const existingSendable = await env.DB.prepare(
-      "SELECT p.id FROM proposals p JOIN opportunities o ON o.id=p.opportunity_id WHERE p.gmail_message_id IS NULL AND lower(p.status) NOT LIKE 'sent%' AND lower(p.status) NOT LIKE 'failed%' AND COALESCE(p.delivery_status, 'unknown') != 'bounced' AND p.client_email IS NOT NULL AND trim(p.client_email) != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND instr(o.description, p.client_email) > 0 LIMIT 1"
-    ).first();
-    const existingEligibleOpportunity = await env.DB.prepare(
-      "SELECT o.id FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) LIMIT 1"
-    ).first();
-    if (!existingSendable && !existingEligibleOpportunity) {
-      let skills = [];
-      try { skills = JSON.parse(settings.skills_json || "[]"); } catch {}
-      if (!Array.isArray(skills) || !skills.length) skills = DEFAULT_AUTOPILOT_SKILLS;
-      // Search on every scheduled cycle when no verified recipient is waiting.
-      // Refresh saved opportunities before broad discovery so contact extraction gets its
-      // own bounded subrequest budget and new leads are not held behind a cooldown.
-      summary.discoveryExecutedAt = new Date().toISOString();
-      summary.discovery = await discoverFromPublicJobFeeds(env, skills.slice(0, 9));
-      // New feed entries are eligible for source-page contact review in the same run.
-      summary.contactRefresh = await refreshScheduledOpportunityContacts(env, 3);
-    } else {
-      summary.discovery = { skipped: true, reason: "Existing verified opportunities or proposals are available." };
-      summary.contactRefresh = { skipped: true, reason: "Using existing verified contacts first." };
-    }
-
-    const eligible = await env.DB.prepare(
-      "SELECT o.id, o.title, o.description, o.source_url FROM opportunities o WHERE o.source_url IS NOT NULL AND o.source_url != '' AND instr(o.description, 'Email outreach permitted (public contact on source page): yes') > 0 AND NOT EXISTS (SELECT 1 FROM proposals p WHERE p.opportunity_id=o.id) ORDER BY COALESCE(o.updated_at, o.created_at) ASC LIMIT 5"
-    ).all();
-    for (const row of (eligible.results || [])) {
-      const emailMatch = String(row.description || "").match(/Contact email \(found on source page\):\s*([^\s]+)/i);
-      if (!emailMatch || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailMatch[1])) continue;
-      let host = "";
-      try { host = new URL(row.source_url).hostname.toLowerCase(); } catch {}
-      if (/upwork|fiverr|freelancer|peopleperhour|guru\.com|workana|linkedin|indeed|glassdoor/.test(host)) continue;
-      const draft = buildScheduledProposal(row);
-      // A project may have only one outreach record. Never recreate a draft when
-      // a draft, scheduled, sent, or failed proposal already exists for it.
-      const created = await env.DB.prepare(
-        "INSERT INTO proposals (id, opportunity_id, client_email, subject, body, status) SELECT ?, ?, ?, ?, ?, 'Draft — not sent' WHERE NOT EXISTS (SELECT 1 FROM proposals WHERE opportunity_id = ?)"
-      ).bind(crypto.randomUUID(), row.id, emailMatch[1].toLowerCase(), draft.subject, draft.body, row.id).run();
-      if (Number(created.meta?.changes || 0) > 0) summary.proposalsCreated++;
     }
 
     try {
@@ -1107,35 +1073,25 @@ async function runScheduledAutopilot(env) {
     } catch (error) {
       summary.razorpayWebhookRecovery = { error: String(error?.message || error).slice(0,180) };
     }
-
-    // Proposal emails are never sent by the background autopilot.
-    // Draft creation and reply monitoring remain automatic; sending stays a user action.
-    summary.sendAttempts = 0;
-    summary.emailsSent = 0;
-    summary.sendFailures = 0;
     try {
-      summary.businessOutreach = await processBusinessLeadOutreachDrafts(env, 3);
+      summary.businessOutreachDrafts = await processBusinessLeadOutreachDrafts(env, 3);
     } catch (error) {
-      summary.businessOutreach = { created: 0, error: String(error?.message || error).slice(0, 220) };
+      summary.businessOutreachDrafts = { created: 0, error: String(error?.message || error).slice(0,220) };
     }
-    
     try {
       summary.businessReplyCheck = await processBusinessLeadReplies(env, 20);
     } catch (error) {
-      summary.businessReplyCheck = { checked: 0, repliesFound: 0, draftsCreated: 0, error: String(error?.message || error).slice(0, 220) };
+      summary.businessReplyCheck = { checked: 0, repliesFound: 0, draftsCreated: 0, error: String(error?.message || error).slice(0,220) };
     }
 
-    if (summary.emailsSent === 0 && summary.sendAttempts === 0) {
-      summary.noEmailReason = "No eligible proposal was ready. FreelancePilot only sends when a specific project page verifies the client's email address and permits email proposals; no address is guessed.";
-    } else if (summary.emailsSent === 0 && summary.sendFailures > 0) {
-      summary.noEmailReason = "A verified proposal was available, but Gmail or the sending endpoint rejected the send attempt.";
-    }
     await env.DB.prepare("INSERT INTO activity_log (event_type, entity_type, summary, details) VALUES ('automation_run', 'automation', ?, ?)")
-      .bind("Scheduled autopilot completed: " + summary.emailsSent + " emails sent.", JSON.stringify(summary)).run();
-    await env.DB.prepare("UPDATE automation_runs SET status='completed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+      .bind("Scheduled business operations completed; no outbound emails sent.", JSON.stringify(summary)).run();
+    await env.DB.prepare("UPDATE automation_runs SET status='completed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(JSON.stringify(summary), runId).run();
   } catch (error) {
-    summary.error = String(error?.message || error).slice(0, 300);
-    await env.DB.prepare("UPDATE automation_runs SET status='failed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(summary), runId).run();
+    summary.error = String(error?.message || error).slice(0,300);
+    await env.DB.prepare("UPDATE automation_runs SET status='failed', summary_json=?, finished_at=CURRENT_TIMESTAMP WHERE id=?")
+      .bind(JSON.stringify(summary), runId).run();
   }
 }
 
@@ -1807,7 +1763,9 @@ export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
 
 export default {
   async scheduled(controller, env, ctx) {
-    if (controller.cron === "*/15 * * * *") ctx.waitUntil(processScheduledProposalEmails(env));
+    if (controller.cron === "*/15 * * * *") ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
+      try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
+    }));
     else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
