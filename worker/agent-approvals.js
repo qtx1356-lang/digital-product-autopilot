@@ -123,7 +123,7 @@ export async function requestBusinessEmailApproval(env, input = {}) {
   if (lead.qualification_status !== "homepage_verified") throw new Error("Re-audit and verify this business before requesting outreach approval.");
   if (!draft || draft.status !== "draft") throw new Error("Only an existing unsent email draft can be approved.");
   const recipient = String(draft.recipient || "").trim();
-  if (!recipient || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(recipient) ||
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient) ||
       !lead.public_email || recipient.toLowerCase() !== String(lead.public_email).toLowerCase()) {
     throw new Error("The draft must use the verified public business email; do not guess a recipient.");
   }
