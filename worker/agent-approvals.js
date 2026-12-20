@@ -27,7 +27,7 @@ export async function requestAgentApproval(env, input) {
   if (task.status !== "running") throw new Error("Only a running task can request approval.");
   const id = crypto.randomUUID();
   const payloadSha256 = await hashApprovalPayload(payload);
-  const expiryHours = Math.max(1, Math.min(720, Number(input.expiresHours) || DEFAULT_EXPIRY_HOURS));
+  const expiryHours = Math.max(1, Math.min(168, Number(input.expiresHours) || DEFAULT_EXPIRY_HOURS));
   const expiresAt = new Date(Date.now() + expiryHours * 3600000).toISOString();
   const results = await env.DB.batch([
     env.DB.prepare(`INSERT INTO agent_approvals
