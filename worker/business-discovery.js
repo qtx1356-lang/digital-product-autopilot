@@ -249,7 +249,8 @@ export function isRelevantBusinessHomepage(candidate, audit) {
 
 function segmentOffer(segment, findings, aeoFindings = []) {
   const keys = findings.map(f => f.key);
-  if (aeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
+  const actionableAeoFindings = aeoFindings.filter(f => Number(f.points) > 0);
+  if (actionableAeoFindings.length >= 3) return "AI Search (AEO) Readiness & SEO Foundations";
   if (keys.includes("clear_cta") || keys.includes("contact_form") || keys.includes("direct_contact")) {
     if (segment === "coaching") return "Admission Enquiry Conversion Setup";
     if (segment === "ecommerce") return "Product Page SEO & Conversion Improvements";
@@ -407,7 +408,7 @@ export async function createBusinessWhatsAppDraft(env, businessId) {
   if (!lead.phone_number) throw new Error("No publicly listed business phone or WhatsApp number was detected. Verify a number manually first.");
   const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
   if (existing) return { id:existing.id, businessId, phone:existing.recipient, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, whatsappOptIn:!!lead.whatsapp_opt_in, requiresOwnerReview:true };
-  const aeo = JSON.parse(lead.aeo_findings_json || "[]");
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
   const website = JSON.parse(lead.findings_json || "[]");
   const body = "Hello " + lead.business_name + ", I reviewed your public website " + lead.website_url + ". A limited check found potential improvements in website discovery and AI answer readiness: " +
     aeo.slice(0,2).map(f => f.label).join("; ") + (website.length ? ". I also noticed: " + website.slice(0,2).map(f => f.label).join("; ") : "") +
@@ -522,6 +523,7 @@ export async function createBusinessOutreachDraft(env, businessId) {
   }
   const findings = JSON.parse(lead.findings_json || "[]");
   const aeoFindings = JSON.parse(lead.aeo_findings_json || "[]");
+  const actionableAeoFindings = aeoFindings.filter(f => Number(f.points) > 0);
   const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='email' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
   if (existing) {
     if (existing.recipient && !isValidPublicEmail(existing.recipient, lead.website_url)) {
@@ -530,11 +532,11 @@ export async function createBusinessOutreachDraft(env, businessId) {
     }
     return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
   }
-  if (!findings.length && !aeoFindings.length) throw new Error("No website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
+  if (!findings.length && !actionableAeoFindings.length) throw new Error("No actionable website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
   const body = "Hello,\n\nI reviewed your public website (" + lead.website_url + ") and a limited automated check identified a few items worth reviewing:\n\nWebsite findings:\n" +
     findings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") +
-    "\n\nAI answer readiness (AEO) observations:\n" + (aeoFindings.length ? aeoFindings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") : "No obvious homepage gaps detected by this limited check.") +
+    "\n\nAI answer readiness (AEO) observations:\n" + (actionableAeoFindings.length ? actionableAeoFindings.slice(0, 3).map((f, i) => (i + 1) + ". " + f.label).join("\n") : "No material AI answer-readiness gap was detected by this limited check.") +
     "\n\nAEO complements SEO: it focuses on making accurate, useful business information easier for AI-powered answer experiences to understand and potentially reference. It does not replace SEO, and no provider can guarantee AI citations or rankings. I can prepare a fixed-scope plan covering content clarity, entity information, relevant structured data where appropriate, FAQs and technical foundations.\n\nWould you like a short, no-obligation improvement plan?\n\nRegards,\nSanjiv Sinha";
   const id = crypto.randomUUID();
   await env.DB.prepare("INSERT INTO business_outreach_drafts (id,business_id,recipient,subject,body,status) VALUES (?,?,?,?,?,'draft')")
