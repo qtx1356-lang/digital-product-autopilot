@@ -52,7 +52,7 @@ AEO (Answer Engine Optimization) is an additional service layer, not a replaceme
 
 Google's current guidance says its AI search experiences build on existing Search foundations. No special AI schema or `llms.txt` file is required to appear in AI features. FAQ content is useful when it answers real customer questions, not as a universal ranking requirement. The audit therefore gives no penalty merely for missing optional FAQ or business-entity schema.
 
-Reference: [Google Search Central — AI features and your website](https://developers.google.com/search/docs/appearance/ai-features).
+Reference: [Google Search Central — AI features and your website](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide).
 
 Scores are diagnostic heuristics, not Google rankings, proof of AI visibility, or evidence that a business is losing revenue. The automated homepage check is not a full technical, accessibility, security, content or conversion audit.
 
