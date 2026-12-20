@@ -298,3 +298,27 @@ test("WhatsApp sender rejects a changed draft snapshot before calling Meta", asy
   }finally{globalThis.fetch=originalFetch;}
   assert.equal(called,false);
 });
+
+
+test("approved WhatsApp send finalizes provider event, draft and approval atomically", async () => {
+  const leadWithConsent={...lead,whatsapp_opt_in_at:"2026-12-20 10:00:00",aeo_findings_json:JSON.stringify([{label:"Missing entity data",points:12}])};
+  const draft={id:"wa-draft-atomic",business_id:leadWithConsent.id,channel:"whatsapp",recipient:leadWithConsent.phone_number,status:"draft"};
+  const statements=[];
+  let eventType="send_started";
+  const DB={
+    prepare(sql){return{sql,values:[],bind(...values){this.values=values;return this;},async first(){if(sql.startsWith("SELECT * FROM business_leads"))return leadWithConsent;if(sql.startsWith("SELECT id,business_id,channel,recipient,status"))return draft;if(sql.startsWith("SELECT event_type"))return{event_type:eventType};return null;},async run(){statements.push({sql,values:this.values});return{meta:{changes:1}};}};},
+    async batch(items){statements.push(...items.map(item=>({sql:item.sql,values:item.values})));return items.map(()=>({meta:{changes:1}}));}
+  };
+  const env={DB,WHATSAPP_ACCESS_TOKEN:"token",WHATSAPP_PHONE_NUMBER_ID:"phone-id",WHATSAPP_TEMPLATE_NAME:"approved_template",WHATSAPP_TEMPLATE_LANGUAGE:"en",WHATSAPP_GRAPH_API_VERSION:"v27.0"};
+  const expected=buildBusinessWhatsAppApprovalPayload(env,leadWithConsent,draft);
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>({ok:true,status:200,json:async()=>({messages:[{id:"wamid.test"}]})});
+  try{
+    const result=await sendBusinessWhatsAppTemplate(env,leadWithConsent.id,expected,"approval-1");
+    assert.equal(result.status,"accepted_by_provider");
+    assert.equal(result.messageId,"wamid.test");
+  }finally{globalThis.fetch=originalFetch;}
+  assert.ok(statements.some(x=>x.sql.includes("UPDATE agent_approvals SET execution_status='executed'")));
+  assert.ok(statements.some(x=>x.sql.includes("UPDATE business_outreach_drafts SET status='sent'")));
+  assert.ok(statements.some(x=>x.sql.includes("INSERT INTO activity_log")));
+});
