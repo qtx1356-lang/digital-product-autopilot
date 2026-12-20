@@ -139,3 +139,91 @@ test("approval request is not created if the task transition loses a race", asyn
     /changed or already has a pending approval/
   );
 });
+
+
+test("business email approval requires a separate lawful-basis attestation", async () => {
+  const { requestBusinessEmailApproval } = await import("./agent-approvals.js");
+  await assert.rejects(
+    requestBusinessEmailApproval({ DB: {} }, { businessId: "lead-1", draftId: "draft-1", lawfulBasisConfirmed: false }),
+    /lawful basis or required consent/
+  );
+});
+
+test("business email approval snapshots the verified recipient and exact draft", async () => {
+  const { requestBusinessEmailApproval } = await import("./agent-approvals.js");
+  const lead = {
+    id: "lead-1", business_name: "Example Plumbing", website_url: "https://example.org/",
+    public_email: "hello@example.org", qualification_status: "homepage_verified"
+  };
+  const draft = {
+    id: "draft-1", business_id: "lead-1", channel: "email",
+    recipient: "hello@example.org", subject: "Website review",
+    body: "A short, evidence-based improvement proposal.", status: "draft"
+  };
+  const prepared = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (this.sql.includes("FROM business_leads")) return lead;
+          if (this.sql.includes("FROM business_outreach_drafts")) return draft;
+          if (this.sql.includes("FROM gmail_connection")) return { email: "sanjivsinha06@gmail.com" };
+          if (this.sql.includes("FROM agent_tasks")) return { id: this.values[0], status: "running" };
+          return null;
+        },
+        async run() { prepared.push({ sql: this.sql, values: this.values }); return { meta: { changes: 1 } }; }
+      };
+    },
+    async batch(statements) {
+      prepared.push(...statements.map(item => ({ sql: item.sql, values: item.values })));
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  let workflowCreated = false;
+  const env = { DB, AGENT_APPROVAL_WORKFLOW: { async create() { workflowCreated = true; } } };
+  const result = await requestBusinessEmailApproval(env, {
+    businessId: "lead-1", draftId: "draft-1", lawfulBasisConfirmed: true
+  });
+  assert.equal(result.actionType, "send_email");
+  assert.equal(result.status, "pending");
+  assert.equal(workflowCreated, true);
+  const insert = prepared.find(item => item.sql.includes("INSERT INTO agent_approvals"));
+  const payload = JSON.parse(insert.values[3]);
+  assert.equal(payload.recipient, "hello@example.org");
+  assert.equal(payload.subject, "Website review");
+  assert.equal(payload.body, draft.body);
+  assert.equal(payload.sender, "sanjivsinha06@gmail.com");
+  assert.equal(payload.lawfulBasisConfirmed, true);
+});
+
+test("business email approval rejects changed or unverified recipients before task creation", async () => {
+  const { requestBusinessEmailApproval } = await import("./agent-approvals.js");
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM business_leads")) return {
+            id: "lead-1", business_name: "Example", website_url: "https://example.org/",
+            public_email: "hello@example.org", qualification_status: "homepage_verified"
+          };
+          if (sql.includes("FROM business_outreach_drafts")) return {
+            id: "draft-1", status: "draft", channel: "email", recipient: "other@example.net",
+            subject: "Review", body: "A short message."
+          };
+          if (sql.includes("FROM gmail_connection")) return { email: "sanjivsinha06@gmail.com" };
+          return null;
+        },
+        async run() { statements.push(sql); return { meta: { changes: 1 } }; }
+      };
+    }
+  };
+  await assert.rejects(
+    requestBusinessEmailApproval({ DB }, { businessId: "lead-1", draftId: "draft-1", lawfulBasisConfirmed: true }),
+    /verified public business email/
+  );
+  assert.equal(statements.length, 0);
+});
