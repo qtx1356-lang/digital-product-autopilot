@@ -392,7 +392,7 @@ export async function runBusinessDiscovery(env, input = {}) {
   await env.DB.prepare("INSERT INTO business_discovery_runs (id,market,segments_json,businesses_found,websites_audited,leads_saved,summary_json) VALUES (?,?,?,?,?,?,?)")
     .bind(runId,market,JSON.stringify(segments),candidates.size,audited,saved,JSON.stringify({ diagnostics, samples, rejectedAfterAudit })).run();
   await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_run','business','Business discovery completed',?)")
-    .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved })).run();
+    .bind(JSON.stringify({ market, segments, businessesFound: candidates.size, audited, saved, rejectedAfterAudit })).run();
   return { runId, market, segments, businessesFound: candidates.size, websitesAudited: audited, leadsSaved: saved, rejectedAfterAudit, diagnostics, samples };
 }
 
