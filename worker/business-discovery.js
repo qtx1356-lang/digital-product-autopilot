@@ -415,7 +415,8 @@ export async function createBusinessWhatsAppDraft(env, businessId) {
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before preparing WhatsApp outreach.");
   if (!lead.phone_number) throw new Error("No publicly listed business phone or WhatsApp number was detected. Verify a number manually first.");
   const existing = await env.DB.prepare("SELECT id,recipient,subject,body,status,created_at FROM business_outreach_drafts WHERE business_id=? AND channel='whatsapp' ORDER BY created_at DESC LIMIT 1").bind(businessId).first();
-  if (existing) return { id:existing.id, businessId, phone:existing.recipient, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, whatsappOptIn:!!lead.whatsapp_opt_in, requiresOwnerReview:true };
+  if (existing && existing.status !== "blocked_unverified_prospect") return { id:existing.id, businessId, phone:existing.recipient, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, whatsappOptIn:!!lead.whatsapp_opt_in, requiresOwnerReview:true };
+  if (existing?.status === "blocked_unverified_prospect") await env.DB.prepare("UPDATE business_outreach_drafts SET status='superseded' WHERE id=?").bind(existing.id).run();
   const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
   const website = JSON.parse(lead.findings_json || "[]");
   const body = "Hello " + lead.business_name + ", I reviewed your public website " + lead.website_url + ". A limited check found potential improvements in website discovery and AI answer readiness: " +
@@ -540,7 +541,8 @@ export async function createBusinessOutreachDraft(env, businessId) {
       await env.DB.prepare("UPDATE business_outreach_drafts SET recipient=NULL,status='blocked_invalid_recipient' WHERE id=?").bind(existing.id).run();
       return { id:existing.id, businessId, recipient:null, subject:existing.subject, body:existing.body, status:"blocked_invalid_recipient", createdAt:existing.created_at, reused:true, requiresOwnerReview:true };
     }
-    return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
+    if (existing.status !== "blocked_unverified_prospect") return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
+    await env.DB.prepare("UPDATE business_outreach_drafts SET status='superseded' WHERE id=?").bind(existing.id).run();
   }
   if (!findings.length && !actionableAeoFindings.length) throw new Error("No actionable website or AI answer-readiness finding is recorded. Run an audit before preparing outreach.");
   const subject = "Website and AI search visibility opportunities for " + lead.business_name;
