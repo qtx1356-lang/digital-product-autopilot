@@ -2139,7 +2139,8 @@ export default {
         const tokenData = await tokenResponse.json().catch(() => ({}));
         if (!tokenResponse.ok || !tokenData.access_token) {
           await env.DB.prepare("UPDATE business_channel_events SET event_type='send_failed',status='failed',details_json=? WHERE id=?").bind(JSON.stringify({stage:"token_refresh",httpStatus:tokenResponse.status}),attemptId).run();
-          return withCors(json({ error: "Google could not refresh the Gmail connection. Reconnect Gmail and try again." }, 502), origin, allowedOrigins);
+          await env.DB.prepare("UPDATE agent_approvals SET execution_status='failed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({stage:"token_refresh",httpStatus:tokenResponse.status}),approvalId).run();
+          return withCors(json({ error: "Google could not refresh the Gmail connection. Reconnect Gmail and request a fresh approval before retrying." }, 502), origin, allowedOrigins);
         }
         const gmailResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
           method: "POST", headers: { authorization: "Bearer " + tokenData.access_token, "content-type": "application/json" },
