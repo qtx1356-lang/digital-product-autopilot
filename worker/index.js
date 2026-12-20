@@ -742,13 +742,6 @@ function classifyInboundReply(subject, snippet) {
 async function checkGmailReplies(env, origin = "", allowedOrigins = new Set()) {
       try {
         await ensureReplyDraftColumns(env);
-        const approval = await env.DB.prepare("SELECT * FROM agent_approvals WHERE id=? LIMIT 1").bind(approvalId).first();
-        if (!approval || approval.action_type !== "send_email" || approval.status !== "approved" || approval.execution_status !== "not_started") return withCors(json({ error: "This email action has not been approved or has already been executed/claimed." }, 409), origin, allowedOrigins);
-        if (!approval.expires_at || Date.parse(approval.expires_at) <= Date.now()) return withCors(json({ error: "The email approval has expired. Request a fresh review." }, 409), origin, allowedOrigins);
-        const approvedPayload = { channel: "email", businessId, businessName: lead.business_name, draftId, recipient: to, subject: String(draft.subject), body: String(draft.body), sender: "sanjivsinha06@gmail.com", lawfulBasisConfirmed: true };
-        const currentPayloadHash = await hashApprovalPayload(approvedPayload);
-        if (approval.payload_sha256 !== currentPayloadHash) return withCors(json({ error: "The draft or recipient changed after approval. Request approval for the updated message." }, 409), origin, allowedOrigins);
-
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail first." }, 409), origin, allowedOrigins);
         const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
@@ -2117,6 +2110,13 @@ export default {
         if (draft.status !== "draft") return withCors(json({ error: "This email draft is no longer sendable." }, 409), origin, allowedOrigins);
         const to = String(draft.recipient || lead.public_email || "").trim();
         if (!isValidPublicEmail(to, lead.website_url) || !lead.public_email || to.toLowerCase() !== String(lead.public_email).toLowerCase()) return withCors(json({ error: "No verified public business email is attached to this draft. Do not guess a recipient." }, 400), origin, allowedOrigins);
+        const approval = await env.DB.prepare("SELECT * FROM agent_approvals WHERE id=? LIMIT 1").bind(approvalId).first();
+        if (!approval || approval.action_type !== "send_email" || approval.status !== "approved" || approval.execution_status !== "not_started") return withCors(json({ error: "This email action has not been approved or has already been executed/claimed." }, 409), origin, allowedOrigins);
+        if (!approval.expires_at || Date.parse(approval.expires_at) <= Date.now()) return withCors(json({ error: "The email approval has expired. Request a fresh review." }, 409), origin, allowedOrigins);
+        const approvedPayload = { channel: "email", businessId, businessName: lead.business_name, draftId, recipient: to, subject: String(draft.subject), body: String(draft.body), sender: "sanjivsinha06@gmail.com", lawfulBasisConfirmed: true };
+        const currentPayloadHash = await hashApprovalPayload(approvedPayload);
+        if (approval.payload_sha256 !== currentPayloadHash) return withCors(json({ error: "The draft or recipient changed after approval. Request approval for the updated message." }, 409), origin, allowedOrigins);
+
         const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
         if (!connection) return withCors(json({ error: "Connect Gmail before sending a BusinessFix proposal." }, 409), origin, allowedOrigins);
         if (String(connection.email || "").toLowerCase() !== "sanjivsinha06@gmail.com") return withCors(json({ error: "BusinessFix AI is configured to send from sanjivsinha06@gmail.com. Reconnect that account before sending." }, 409), origin, allowedOrigins);
