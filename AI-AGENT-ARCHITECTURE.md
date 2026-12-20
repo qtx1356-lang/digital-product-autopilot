@@ -89,3 +89,18 @@ No Agents SDK Durable Object class, Workflow-based pipeline, approval decision A
 - D1 remains the business task ledger; the Durable Object stores only supervisor heartbeat/last-cycle metadata.
 - New DO migration tag `v1` is separate from D1 migration `0015` and has not been applied to production.
 - This does not enable arbitrary model actions, external sending, or autonomous approvals. Long-running client workflows remain on the existing Cloudflare Workflows integration.
+
+
+## Owner approval workflow (PR #76 follow-on)
+
+- Adds migration 0016 to store a SHA-256 digest of each approval payload, an expiry timestamp and workflow notification state.
+- `requestAgentApproval()` accepts only the explicit consequential-action allowlist, requires a currently running agent task, bounds payload size and creates a seven-day approval request.
+- A Cloudflare Workflow waits durably for the owner decision event; the dashboard can inspect the exact immutable payload and approve or reject it.
+- The authenticated decision endpoint uses a single-owner workspace session, checks the payload digest and expiry, and performs a conditional pending-only update to prevent duplicate or stale decisions.
+- Approval records authorization for the exact payload only. It does not send email/WhatsApp, create a payment link, publish a site, change client scope or confirm delivery. Separate guarded executors and action-specific consent checks must be implemented before any of those effects can run.
+- If Workflow notification fails after the decision is committed, the decision remains visible in D1 with `workflow_status=notify_failed`; it is not treated as a failed or reversed owner decision.
+- Approval cards appear only when an internal action handler calls `requestAgentApproval()`. The current execution release does not yet create external-action requests or execute those actions.
+
+### Deployment boundary
+
+The new approval migration 0016, the earlier agent ledger migration 0015, the SQLite Durable Object migration and the `AGENT_APPROVAL_WORKFLOW` binding are all branch changes only. They have not been applied to the production database or Worker.
