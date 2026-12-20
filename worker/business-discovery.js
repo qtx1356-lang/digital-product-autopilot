@@ -563,6 +563,7 @@ export function buildBusinessWhatsAppApprovalPayload(env, lead, draft) {
     recommendedOffer: String(lead.recommended_offer || "Website and AEO improvement plan"),
     templateName: String(env.WHATSAPP_TEMPLATE_NAME || ""),
     templateLanguage: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "en"),
+    phoneNumberId: String(env.WHATSAPP_PHONE_NUMBER_ID || ""),
     graphApiVersion: String(env.WHATSAPP_GRAPH_API_VERSION || "v27.0"),
     consentSource: String(lead.whatsapp_opt_in_source || ""),
     consentAt: String(lead.whatsapp_opt_in_at || "")
