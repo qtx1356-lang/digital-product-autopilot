@@ -31,7 +31,7 @@ export const TASK_STATUSES = Object.freeze([
 const TRANSITIONS = Object.freeze({
   queued: ["running", "cancelled"],
   running: ["queued", "waiting_approval", "completed", "failed", "cancelled"],
-  waiting_approval: ["queued", "cancelled"],
+  waiting_approval: ["queued", "completed", "cancelled"],
   failed: ["queued", "cancelled"],
   completed: [],
   cancelled: []
