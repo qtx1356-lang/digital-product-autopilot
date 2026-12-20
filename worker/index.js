@@ -2158,11 +2158,13 @@ export default {
           return withCors(json({ error: gmailResponse.status >= 400 && gmailResponse.status < 500 ? String(gmailData?.error?.message || "Gmail rejected the message.").slice(0,220) : "Gmail acceptance could not be confirmed. This send is locked against duplicates and needs reconciliation." }, 502), origin, allowedOrigins);
         }
         const sentAt = new Date().toISOString();
-        await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',status='accepted',provider_message_id=?,details_json=? WHERE id=?").bind(gmailData.id,JSON.stringify({draftId,approvalId}),attemptId).run();
-        await env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId:gmailData.id,to}),approvalId).run();
-        await env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=?,sent_at=? WHERE id=?").bind(sentAt,sentAt,draftId).run();
-        await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
-        await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_email_sent','business',?,?,?)").bind(businessId,"BusinessFix proposal email accepted by Gmail",JSON.stringify({to,from:connection.email,messageId:gmailData.id,sentAt})).run();
+        await env.DB.batch([
+          env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',status='accepted',provider_message_id=?,details_json=? WHERE id=?").bind(gmailData.id,JSON.stringify({draftId,approvalId}),attemptId),
+          env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId:gmailData.id,to}),approvalId),
+          env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=?,sent_at=? WHERE id=?").bind(sentAt,sentAt,draftId),
+          env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId),
+          env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_email_sent','business',?,?,?)").bind(businessId,"BusinessFix proposal email accepted by Gmail",JSON.stringify({to,from:connection.email,messageId:gmailData.id,sentAt}))
+        ]);
         return withCors(json({sent:true,to,from:connection.email,messageId:gmailData.id,sentAt,approvalId}), origin, allowedOrigins);
       } catch (error) {
         if (attemptId) {
