@@ -2111,6 +2111,7 @@ export default {
         const businessId = businessConvertMatch[1];
         const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
         if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
+        if (lead.qualification_status !== "homepage_verified") return withCors(json({ error: "This prospect has not passed homepage business-fit verification." }, 409), origin, allowedOrigins);
         if (body.termsConfirmed !== true) return withCors(json({ error: "Confirm that the client has accepted the scope, price and timeline before creating a project." }, 400), origin, allowedOrigins);
         const scope = String(body.scope || "").trim();
         const amount = Number(body.agreedAmount);
