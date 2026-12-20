@@ -134,6 +134,7 @@ async function refreshAgentOverview(){
    }).join("");
    const approvedHtml=approvedActions.map(item=>{
     let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
+    if(item.action_type==="send_whatsapp"&&payload.channel==="whatsapp")return '<article class="discovery-panel"><div class="eyebrow">APPROVED WHATSAPP · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · Template: '+esc(payload.templateName||"") +' · Language: '+esc(payload.templateLanguage||"") +'</p><p>Template values: '+esc(payload.summary||"") +' · '+esc(payload.recommendedOffer||"") +'</p><p class="helper">Consent evidence: '+esc(payload.consentSource||"") +' · Recorded: '+esc(payload.consentAt||"") +'</p><button class="primary-btn" type="button" data-agent-execute-whatsapp="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved WhatsApp template</button><p class="helper">The recipient opt-in and exact template parameters are rechecked immediately before sending.</p></article>';
     if(item.action_type!=="send_email"||payload.channel!=="email")return '<article class="discovery-panel"><div class="eyebrow">APPROVED ACTION · EXECUTOR NOT ENABLED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">This action is approved but has no enabled executor in this release.</p></article>';
     return '<article class="discovery-panel"><div class="eyebrow">APPROVED EMAIL · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · From: '+esc(payload.sender||"") +'</p><p>'+esc(payload.subject||"") +'</p><button class="primary-btn" type="button" data-agent-execute-email="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved email</button><p class="helper">This sends the exact approved draft once. A changed recipient or message will be rejected.</p></article>';
    }).join("");
@@ -158,7 +159,16 @@ async function refreshAgentOverview(){
     button.disabled=true;button.textContent="Sending…";
     try{const result=await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-send",{method:"POST",body:JSON.stringify({approvalId,draftId})});toast("Gmail accepted the approved email to "+result.to+".");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
     catch(error){toast("Email execution stopped: "+error.message);button.disabled=false;button.textContent="Execute approved email";await refreshAgentOverview();}
-   }));   approvalTarget.querySelectorAll("[data-agent-reconcile-email]").forEach(button=>button.addEventListener("click",async()=>{
+   }));   approvalTarget.querySelectorAll("[data-agent-execute-whatsapp]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentExecuteWhatsapp,businessId=button.dataset.businessId,draftId=button.dataset.draftId;
+    if(!businessId||!draftId){toast("Approved WhatsApp payload is incomplete. Do not execute.");return;}
+    if(!confirm("Send this exact approved WhatsApp template to the opted-in recipient now?"))return;
+    button.disabled=true;button.textContent="Sending…";
+    try{const result=await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-send",{method:"POST",body:JSON.stringify({approvalId,draftId})});toast("Meta accepted the approved WhatsApp template for "+result.phone+".");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("WhatsApp execution stopped: "+error.message);button.disabled=false;button.textContent="Execute approved WhatsApp template";await refreshAgentOverview();}
+   }));
+
+   approvalTarget.querySelectorAll("[data-agent-reconcile-email]").forEach(button=>button.addEventListener("click",async()=>{
     const businessId=button.dataset.agentReconcileEmail;
     if(!businessId)return;
     if(!confirm("Only continue after personally checking the connected Gmail Sent folder and confirming this email was not sent. Unlock this draft for a fresh approval?"))return;
