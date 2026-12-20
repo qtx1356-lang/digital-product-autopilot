@@ -40,3 +40,55 @@ test("approval requests require a currently running task", async () => {
     /Only a running task/
   );
 });
+
+test("owner approval decision is bound to the stored payload and never executes the side effect", async () => {
+  const { decideAgentApproval } = await import("./agent-approvals.js");
+  const payload = { recipient: "client@example.com", subject: "Website review" };
+  const payloadSha256 = await hashApprovalPayload(payload);
+  const row = {
+    id: "approval-00000000-0000-4000-8000-000000000001",
+    task_id: "task-1", action_type: "send_email", payload_json: JSON.stringify(payload),
+    payload_sha256: payloadSha256, status: "pending",
+    expires_at: new Date(Date.now() + 3600000).toISOString()
+  };
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          if (/SELECT \* FROM agent_approvals/.test(this.sql)) return { ...row };
+          if (/UPDATE agent_approvals/.test(this.sql) && /RETURNING/.test(this.sql)) {
+            row.status = this.values[0];
+            return { id: row.id, task_id: row.task_id, action_type: row.action_type, status: row.status, expires_at: row.expires_at };
+          }
+          return null;
+        },
+        async run() { statements.push({ sql: this.sql, values: this.values }); return { meta: { changes: 1 } }; }
+      };
+    }
+  };
+  let sentEvent = null;
+  const env = {
+    DB,
+    AGENT_APPROVAL_WORKFLOW: {
+      async get(id) {
+        assert.equal(id, row.id);
+        return { async sendEvent(event) { sentEvent = event; } };
+      }
+    }
+  };
+  const result = await decideAgentApproval(env, row.id, "approved", "Reviewed");
+  assert.equal(result.status, "approved");
+  assert.equal(result.workflowNotified, true);
+  assert.equal(result.sideEffectExecuted, false);
+  assert.equal(sentEvent.payload.payloadSha256, payloadSha256);
+  assert.ok(statements.some(item => /approval_approved/.test(item.sql)));
+});
+
+test("approval decision cannot be replayed after it is no longer pending", async () => {
+  const { decideAgentApproval } = await import("./agent-approvals.js");
+  const DB = { prepare(sql) { return { bind() { return this; }, async first() { return { id: "approval-1", status: "rejected" }; } }; } };
+  await assert.rejects(decideAgentApproval({ DB }, "approval-1", "approved"), /already been decided/);
+});
