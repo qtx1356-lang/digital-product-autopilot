@@ -251,14 +251,16 @@ export async function processAgentTasks(env, limit = 2) {
 }
 
 export async function getAgentOverview(env) {
-  const [counts, recent, approvals] = await Promise.all([
+  const [counts, recent, approvals, approvedActions] = await Promise.all([
     env.DB.prepare("SELECT status,COUNT(*) AS total FROM agent_tasks GROUP BY status").all(),
     env.DB.prepare("SELECT id,agent_role,task_type,entity_type,entity_id,status,attempt_count,max_attempts,error_message,result_json,created_at,updated_at,completed_at FROM agent_tasks ORDER BY created_at DESC LIMIT 30").all(),
-    env.DB.prepare("SELECT id,task_id,action_type,status,payload_json,payload_sha256,expires_at,workflow_status,requested_at FROM agent_approvals WHERE status='pending' ORDER BY requested_at ASC LIMIT 30").all()
+    env.DB.prepare("SELECT id,task_id,action_type,status,payload_json,payload_sha256,expires_at,workflow_status,requested_at,execution_status FROM agent_approvals WHERE status='pending' ORDER BY requested_at ASC LIMIT 30").all(),
+    env.DB.prepare("SELECT id,task_id,action_type,status,payload_json,payload_sha256,expires_at,requested_at,execution_status FROM agent_approvals WHERE status='approved' AND execution_status='not_started' AND datetime(expires_at)>CURRENT_TIMESTAMP ORDER BY decided_at ASC LIMIT 30").all()
   ]);
   return {
     counts: Object.fromEntries((counts.results || []).map(row => [row.status, Number(row.total || 0)])),
     recent: recent.results || [],
-    pendingApprovals: approvals.results || []
+    pendingApprovals: approvals.results || [],
+    approvedActions: approvedActions.results || []
   };
 }
