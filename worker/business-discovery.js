@@ -656,6 +656,7 @@ export async function createBusinessOutreachDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before preparing email outreach.");
+  if (Number(lead.email_suppressed || 0) === 1) throw new Error("Email outreach is suppressed for this contact (" + String(lead.email_suppression_reason || "recipient preference") + "). Do not prepare another email draft.");
   if (lead.public_email && !isValidPublicEmail(lead.public_email, lead.website_url)) {
     await env.DB.prepare("UPDATE business_leads SET public_email=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
     lead.public_email = null;
