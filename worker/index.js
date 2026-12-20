@@ -1036,7 +1036,7 @@ async function requalifyLegacyBusinessLeads(env, limit = 2) {
 async function processBusinessLeadOutreachDrafts(env, limit = 3) {
   if (!env.DB) return { created: 0, skipped: "Database unavailable." };
   const candidates = await env.DB.prepare(
-    "SELECT b.id FROM business_leads b WHERE b.status IN ('discovered','qualified') AND b.qualification_status='homepage_verified' AND b.public_email IS NOT NULL AND trim(b.public_email) != '' AND b.last_audited_at IS NOT NULL AND (b.findings_json != '[]' OR b.aeo_findings_json != '[]') AND NOT EXISTS (SELECT 1 FROM business_outreach_drafts d WHERE d.business_id=b.id AND d.channel='email') ORDER BY b.updated_at ASC LIMIT ?"
+    "SELECT b.id FROM business_leads b WHERE b.status IN ('discovered','qualified') AND b.qualification_status='homepage_verified' AND COALESCE(b.email_suppressed,0)=0 AND b.public_email IS NOT NULL AND trim(b.public_email) != '' AND b.last_audited_at IS NOT NULL AND (b.findings_json != '[]' OR b.aeo_findings_json != '[]') AND NOT EXISTS (SELECT 1 FROM business_outreach_drafts d WHERE d.business_id=b.id AND d.channel='email') ORDER BY b.updated_at ASC LIMIT ?"
   ).bind(Math.max(1, Math.min(10, Number(limit) || 3))).all();
   let created = 0;
   const skipped = [];
@@ -2130,9 +2130,10 @@ export default {
         approvalId = String(body.approvalId || "");
         if (!/^[a-f0-9-]{36}$/i.test(approvalId)) return withCors(json({ error: "An approved email action ID is required. Request and approve the exact draft first." }, 400), origin, allowedOrigins);
         if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return withCors(json({ error: "Gmail sending is not configured in this environment." }, 503), origin, allowedOrigins);
-        const lead = await env.DB.prepare("SELECT id,business_name,public_email,website_url,qualification_status FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
+        const lead = await env.DB.prepare("SELECT id,business_name,public_email,website_url,qualification_status,email_suppressed,email_suppression_reason FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
         if (!lead) return withCors(json({ error: "Business lead not found." }, 404), origin, allowedOrigins);
         if (lead.qualification_status !== "homepage_verified") return withCors(json({ error: "This prospect has not passed homepage business-fit verification. Re-audit it before sending outreach." }, 409), origin, allowedOrigins);
+        if (Number(lead.email_suppressed || 0) === 1) return withCors(json({ error: "Email outreach is suppressed for this contact (" + String(lead.email_suppression_reason || "recipient preference") + ")." }, 409), origin, allowedOrigins);
         const draftId = String(body.draftId || "");
         const draft = await env.DB.prepare("SELECT * FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='email' LIMIT 1").bind(draftId,businessId).first();
         if (!draft) return withCors(json({ error: "Business email draft not found." }, 404), origin, allowedOrigins);
