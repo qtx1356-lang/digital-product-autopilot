@@ -1,9 +1,9 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
-import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
+import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail, buildBusinessWhatsAppApprovalPayload } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
-import { decideAgentApproval, requestBusinessEmailApproval, hashApprovalPayload } from "./agent-approvals.js";
+import { decideAgentApproval, requestBusinessEmailApproval, requestBusinessWhatsAppApproval, hashApprovalPayload } from "./agent-approvals.js";
 export { AgentApprovalWorkflow } from "./agent-approval-workflow.js";
 export { SupervisorAgent } from "./supervisor-agent.js";
 const RESOURCE_CONFIG = {
@@ -2198,6 +2198,17 @@ export default {
     if (businessWhatsAppConsentMatch && request.method === "PATCH") {
       try { return withCors(json(await setBusinessWhatsAppConsent(env, businessWhatsAppConsentMatch[1], await request.json().catch(() => ({})))), origin, allowedOrigins); }
       catch (error) { return withCors(json({ error: String(error?.message || "Could not record WhatsApp consent.").slice(0,240) }, 400), origin, allowedOrigins); }
+    }
+
+    const businessWhatsAppApprovalMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-approval$/);
+    if (businessWhatsAppApprovalMatch && request.method === "POST") {
+      try {
+        const body = await request.json().catch(() => ({}));
+        const result = await requestBusinessWhatsAppApproval(env,{businessId:businessWhatsAppApprovalMatch[1],draftId:body.draftId});
+        return withCors(json(result),origin,allowedOrigins);
+      } catch(error) {
+        return withCors(json({error:String(error?.message||"Could not request WhatsApp approval.").slice(0,240)},400),origin,allowedOrigins);
+      }
     }
 
     const businessWhatsAppSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-send$/);
