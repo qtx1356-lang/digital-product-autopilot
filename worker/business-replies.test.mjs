@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyBusinessLeadReply, extractReplySender, isDeliveryFailure, shouldSuppressBusinessEmail } from "./business-replies.js";
+import { classifyBusinessLeadReply, extractReplySender, extractGmailMessageText, isDeliveryFailure, shouldSuppressBusinessEmail } from "./business-replies.js";
 
 test("classifies explicit unsubscribe and spam before other reply intent", () => {
   assert.equal(classifyBusinessLeadReply("Re: website", "Please unsubscribe me; can you share pricing?"), "unsubscribe");
@@ -29,4 +29,11 @@ test("extracts sender addresses safely and identifies delivery failures", () => 
 test("suppresses explicit stop, spam and rejection categories", () => {
   for (const category of ["unsubscribe", "spam", "not_interested"]) assert.equal(shouldSuppressBusinessEmail(category), true);
   for (const category of ["interested", "question", "objection", "out_of_office", "needs_review"]) assert.equal(shouldSuppressBusinessEmail(category), false);
+});
+
+test("decodes Gmail base64url MIME body text and strips HTML", () => {
+  const plain = Buffer.from("Please unsubscribe me from future emails.").toString("base64url");
+  assert.match(extractGmailMessageText({ mimeType: "text/plain", body: { data: plain } }), /unsubscribe/i);
+  const html = Buffer.from("<p>We want to proceed.</p><script>ignore()</script>").toString("base64url");
+  assert.equal(extractGmailMessageText({ mimeType: "text/html", body: { data: html } }), "We want to proceed.");
 });
