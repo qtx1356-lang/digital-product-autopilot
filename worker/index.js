@@ -2213,8 +2213,38 @@ export default {
 
     const businessWhatsAppSendMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/whatsapp-send$/);
     if (businessWhatsAppSendMatch && request.method === "POST") {
-      try { return withCors(json(await sendBusinessWhatsAppTemplate(env, businessWhatsAppSendMatch[1])), origin, allowedOrigins); }
-      catch (error) { return withCors(json({ error: String(error?.message || "WhatsApp send failed.").slice(0,240) }, 400), origin, allowedOrigins); }
+      let approvalId="";
+      let claimed=false;
+      try {
+        const businessId=businessWhatsAppSendMatch[1];
+        const body=await request.json().catch(()=>({}));
+        approvalId=String(body.approvalId||"");
+        if(!/^[a-f0-9-]{36}$/i.test(approvalId))return withCors(json({error:"An approved WhatsApp action ID is required. Request and approve the consent-verified draft first."},400),origin,allowedOrigins);
+        const [lead,draft,approval]=await Promise.all([
+          env.DB.prepare("SELECT id,business_name,website_url,phone_number,qualification_status,whatsapp_opt_in,whatsapp_opt_in_source,whatsapp_opt_in_at,aeo_findings_json,recommended_offer FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first(),
+          env.DB.prepare("SELECT id,business_id,channel,recipient,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='whatsapp' LIMIT 1").bind(String(body.draftId||""),businessId).first(),
+          env.DB.prepare("SELECT * FROM agent_approvals WHERE id=? LIMIT 1").bind(approvalId).first()
+        ]);
+        if(!lead||!draft)return withCors(json({error:"Business lead or WhatsApp draft not found."},404),origin,allowedOrigins);
+        if(!approval||approval.action_type!=="send_whatsapp"||approval.status!=="approved"||approval.execution_status!=="not_started")return withCors(json({error:"This WhatsApp action has not been approved or has already been executed/claimed."},409),origin,allowedOrigins);
+        if(!approval.expires_at||Date.parse(approval.expires_at)<=Date.now())return withCors(json({error:"The WhatsApp approval has expired. Request a fresh review."},409),origin,allowedOrigins);
+        const approvedPayload=buildBusinessWhatsAppApprovalPayload(env,lead,draft);
+        const currentPayloadHash=await hashApprovalPayload(approvedPayload);
+        if(approval.payload_sha256!==currentPayloadHash)return withCors(json({error:"The phone number, opt-in evidence or approved template details changed. Request a fresh approval."},409),origin,allowedOrigins);
+        const claim=await env.DB.prepare("UPDATE agent_approvals SET execution_status='started',execution_started_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND execution_status='not_started' AND payload_sha256=? AND datetime(expires_at)>CURRENT_TIMESTAMP RETURNING id").bind(approvalId,currentPayloadHash).first();
+        if(!claim)return withCors(json({error:"This WhatsApp approval was claimed by another request, expired or changed."},409),origin,allowedOrigins);
+        claimed=true;
+        const result=await sendBusinessWhatsAppTemplate(env,businessId,approvedPayload);
+        await env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId:result.messageId,recipient:result.phone}),approvalId).run();
+        return withCors(json({...result,approvalId}),origin,allowedOrigins);
+      } catch(error) {
+        if(claimed){
+          const message=String(error?.message||error);
+          const state=/uncertain|status is uncertain/i.test(message)?"uncertain":/already sending or was previously accepted/i.test(message)?"blocked":"failed";
+          try{await env.DB.prepare("UPDATE agent_approvals SET execution_status=?,execution_completed_at=CASE WHEN ? IN ('failed','blocked') THEN CURRENT_TIMESTAMP ELSE execution_completed_at END,execution_result_json=? WHERE id=? AND execution_status='started'").bind(state,state,JSON.stringify({error:message.slice(0,300)}),approvalId).run();}catch{}
+        }
+        return withCors(json({error:String(error?.message||"WhatsApp send failed.").slice(0,240)},400),origin,allowedOrigins);
+      }
     }
 
     const businessConvertMatch = url.pathname.match(/^\/api\/businesses\/([A-Za-z0-9_-]+)\/convert-to-project$/);
