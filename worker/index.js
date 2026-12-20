@@ -1,6 +1,7 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
 import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail, buildBusinessWhatsAppApprovalPayload } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { classifyBusinessLeadReply, extractReplySender, isDeliveryFailure, shouldSuppressBusinessEmail } from "./business-replies.js";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
 import { decideAgentApproval, requestBusinessEmailApproval, requestBusinessWhatsAppApproval, hashApprovalPayload } from "./agent-approvals.js";
@@ -916,75 +917,103 @@ async function ensureBusinessReplyIdempotency(env) {
 }
 
 async function processBusinessLeadReplies(env, limit = 20) {
-  if (!env.DB) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Database unavailable." };
+  if (!env.DB) return { checked: 0, repliesFound: 0, draftsCreated: 0, suppressed: 0, bounced: 0, failures: 0, error: "Database unavailable." };
   await ensureBusinessReplyIdempotency(env);
   const connection = await env.DB.prepare("SELECT email, encrypted_refresh_token FROM gmail_connection WHERE id='owner'").first();
-  if (!connection) return { checked: 0, repliesFound: 0, draftsCreated: 0, skipped: "Gmail is not connected." };
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Gmail API credentials are not configured." };
+  if (!connection) return { checked: 0, repliesFound: 0, draftsCreated: 0, suppressed: 0, bounced: 0, failures: 0, skipped: "Gmail is not connected." };
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.GOOGLE_TOKEN_ENCRYPTION_KEY) return { checked: 0, repliesFound: 0, draftsCreated: 0, suppressed: 0, bounced: 0, failures: 0, error: "Gmail API credentials are not configured." };
   const refreshToken = await decryptToken(connection.encrypted_refresh_token, env.GOOGLE_TOKEN_ENCRYPTION_KEY);
   const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: env.GOOGLE_CLIENT_ID, client_secret: env.GOOGLE_CLIENT_SECRET, refresh_token: refreshToken, grant_type: "refresh_token" })
   });
   const tokenData = await tokenResponse.json().catch(() => ({}));
-  if (!tokenResponse.ok || !tokenData.access_token) return { checked: 0, repliesFound: 0, draftsCreated: 0, error: "Gmail permission needs refreshing." };
+  if (!tokenResponse.ok || !tokenData.access_token) return { checked: 0, repliesFound: 0, draftsCreated: 0, suppressed: 0, bounced: 0, failures: 0, error: "Gmail permission needs refreshing." };
   const headers = { authorization: "Bearer " + tokenData.access_token };
   const sent = await env.DB.prepare("SELECT e.id,e.business_id,e.recipient,e.provider_message_id,b.business_name,b.public_email,d.subject AS sent_subject FROM business_channel_events e JOIN business_leads b ON b.id=e.business_id LEFT JOIN business_outreach_drafts d ON d.id=json_extract(e.details_json,'$.draftId') WHERE e.channel='email' AND e.event_type='message_accepted' AND e.provider_message_id IS NOT NULL ORDER BY e.created_at DESC LIMIT ?")
     .bind(Math.max(1, Math.min(50, Number(limit) || 20))).all();
-  let checked = 0, repliesFound = 0, draftsCreated = 0, failures = 0;
+  let checked = 0, repliesFound = 0, draftsCreated = 0, suppressed = 0, bounced = 0, failures = 0;
   for (const item of sent.results || []) {
     checked++;
     try {
       const sentResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/" + encodeURIComponent(item.provider_message_id) + "?format=metadata", { headers });
       if (!sentResponse.ok) { failures++; continue; }
       const sentMessage = await sentResponse.json();
-      if (!sentMessage.threadId) continue;
+      if (!sentMessage.threadId) { failures++; continue; }
       const threadResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/threads/" + encodeURIComponent(sentMessage.threadId) + "?format=metadata&metadataHeaders=From&metadataHeaders=Date&metadataHeaders=Subject", { headers });
       if (!threadResponse.ok) { failures++; continue; }
       const thread = await threadResponse.json();
       const messages = thread.messages || [];
       const sentIndex = messages.findIndex(message => message.id === item.provider_message_id);
-      if (sentIndex < 0) continue;
-      const inbound = messages.slice(sentIndex + 1).filter(message => {
-        const from = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
-        const match = from.match(/<([^>]+)>/) || from.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
-        const sender = (match?.[1] || match?.[0] || "").toLowerCase();
-        const expectedRecipient = String(item.recipient || "").trim().toLowerCase();
-        return sender && expectedRecipient && sender === expectedRecipient && sender !== String(connection.email || "").toLowerCase() && !/(mailer-daemon|postmaster|mail delivery subsystem)/i.test(from);
+      if (sentIndex < 0) { failures++; continue; }
+      const laterMessages = messages.slice(sentIndex + 1);
+      const bounceMessage = laterMessages.find(message => {
+        const hs = message.payload?.headers || [];
+        const from = hs.find(h => h.name?.toLowerCase() === "from")?.value || "";
+        const subject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || "";
+        return isDeliveryFailure(from, subject, message.snippet || "");
       });
-      if (!inbound.length) continue;
-      const latest = inbound[inbound.length - 1];
-      const prior = await env.DB.prepare("SELECT id FROM business_channel_events WHERE channel='email' AND event_type='reply_received' AND provider_message_id=? LIMIT 1").bind(latest.id).first();
-      const messageHeaders = latest.payload?.headers || [];
-      const from = messageHeaders.find(h => h.name?.toLowerCase() === "from")?.value || item.recipient || "Business contact";
-      const replySubject = messageHeaders.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
-      const replyDate = messageHeaders.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(latest.internalDate || Date.now())).toISOString();
-      const snippet = String(latest.snippet || "").slice(0, 500);
-      const classification = classifyInboundReply(replySubject, snippet);
-      const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
-      if (!prior) {
+      if (bounceMessage) {
+        const hs = bounceMessage.payload?.headers || [];
+        const from = hs.find(h => h.name?.toLowerCase() === "from")?.value || "Mail delivery subsystem";
+        const subject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || "Delivery failure";
+        const receivedAt = hs.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(bounceMessage.internalDate || Date.now())).toISOString();
+        const snippet = String(bounceMessage.snippet || "Recipient mail server reported a delivery failure.").slice(0, 500);
+        const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, classification: "bounced", subject, snippet, receivedAt };
         const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
-          .bind(crypto.randomUUID(), item.business_id, from, latest.id, classification, JSON.stringify(details)).run();
-        if (Number(inserted.meta?.changes || 0) > 0) repliesFound++;
+          .bind(crypto.randomUUID(), item.business_id, from, bounceMessage.id, "bounced", JSON.stringify(details)).run();
+        await env.DB.prepare("UPDATE business_leads SET email_suppressed=1,email_suppression_reason='bounced',email_suppressed_at=COALESCE(email_suppressed_at,CURRENT_TIMESTAMP),last_email_reply_at=?,last_email_reply_classification='bounced',updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind(receivedAt, item.business_id).run();
+        if (Number(inserted.meta?.changes || 0) > 0) bounced++;
+        continue;
       }
-      if (["positive", "question", "needs_review"].includes(classification)) {
-        const replyBody = classification === "positive"
-          ? "Hello,\n\nThank you for your positive reply. I would be glad to discuss the work. Before confirming anything, could you share the exact deliverables, preferred deadline, and any reference material? I will then prepare a clear scope, quote, and milestone plan for your approval.\n\nRegards,\nSanjiv Sinha"
-          : "Hello,\n\nThank you for getting back to me. I appreciate your message. Could you please share a little more detail about your requirements, expected outcome, and preferred timeline? I will review them and suggest a suitable next step.\n\nRegards,\nSanjiv Sinha";
-        const replyDraft = "Reply to: " + from + "\nOriginal message: " + latest.id + "\n\n" + replyBody;
-        const existingReplyDraft = await env.DB.prepare("SELECT id FROM business_outreach_drafts WHERE source_reply_message_id=? LIMIT 1").bind(latest.id).first();
-        if (!existingReplyDraft) {
+      const expectedRecipient = String(item.recipient || "").trim().toLowerCase();
+      const inbound = laterMessages.filter(message => {
+        const from = (message.payload?.headers || []).find(h => h.name?.toLowerCase() === "from")?.value || "";
+        const sender = extractReplySender(from);
+        return sender && expectedRecipient && sender === expectedRecipient && sender !== String(connection.email || "").toLowerCase();
+      });
+      for (const message of inbound) {
+        const hs = message.payload?.headers || [];
+        const from = hs.find(h => h.name?.toLowerCase() === "from")?.value || item.recipient || "Business contact";
+        const sender = extractReplySender(from);
+        const replySubject = hs.find(h => h.name?.toLowerCase() === "subject")?.value || item.sent_subject || "Business enquiry reply";
+        const replyDate = hs.find(h => h.name?.toLowerCase() === "date")?.value || new Date(Number(message.internalDate || Date.now())).toISOString();
+        const snippet = String(message.snippet || "").slice(0, 500);
+        const classification = classifyBusinessLeadReply(replySubject, snippet);
+        const details = { sourceEventId: item.id, sentMessageId: item.provider_message_id, threadId: sentMessage.threadId, replySubject, snippet, receivedAt: replyDate, classification };
+        const inserted = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,provider_message_id,status,details_json) VALUES (?,?, 'email','reply_received',?,?,?,?)")
+          .bind(crypto.randomUUID(), item.business_id, from, message.id, classification, JSON.stringify(details)).run();
+        const isNew = Number(inserted.meta?.changes || 0) > 0;
+        if (isNew) repliesFound++;
+        if (shouldSuppressBusinessEmail(classification)) {
+          const reason = classification === "unsubscribe" ? "unsubscribe" : classification === "spam" ? "spam_complaint" : "recipient_declined";
+          const update = await env.DB.prepare("UPDATE business_leads SET email_suppressed=1,email_suppression_reason=?,email_suppressed_at=COALESCE(email_suppressed_at,CURRENT_TIMESTAMP),last_email_reply_at=?,last_email_reply_classification=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (email_suppressed=0 OR email_suppression_reason IS NULL OR email_suppression_reason='')")
+            .bind(reason, replyDate, classification, item.business_id).run();
+          if (Number(update.meta?.changes || 0) > 0) suppressed++;
+        } else {
+          await env.DB.prepare("UPDATE business_leads SET last_email_reply_at=?,last_email_reply_classification=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+            .bind(replyDate, classification, item.business_id).run();
+        }
+        if (classification === "interested") {
+          await env.DB.prepare("UPDATE business_leads SET status='interested',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('won','not_a_fit')").bind(item.business_id).run();
+        }
+        if (["interested", "question", "objection"].includes(classification)) {
+          const replyBody = classification === "interested"
+            ? "Hello,\n\nThank you for your positive reply. I would be glad to discuss the work. Before confirming anything, could you share the exact deliverables, preferred deadline, and any reference material? I will then prepare a clear scope, quote, and milestone plan for your approval.\n\nRegards,\nSanjiv Sinha"
+            : classification === "objection"
+              ? "Hello,\n\nThank you for sharing your concern. I understand that budget and timing matter. If helpful, I can suggest a smaller first step with a clearly defined scope, so you can decide whether it is worthwhile. No commitment is needed at this stage.\n\nRegards,\nSanjiv Sinha"
+              : "Hello,\n\nThank you for getting back to me. I appreciate your message. Could you please share a little more detail about your requirements, expected outcome, and preferred timeline? I will review them and suggest a suitable next step.\n\nRegards,\nSanjiv Sinha";
+          const replyDraft = "Reply to: " + from + "\nOriginal message: " + message.id + "\n\n" + replyBody;
           const draftResult = await env.DB.prepare("INSERT OR IGNORE INTO business_outreach_drafts (id,business_id,channel,recipient,subject,body,status,source_reply_message_id) VALUES (?,?, 'email_reply',?,?,?,'draft',?)")
-            .bind(crypto.randomUUID(), item.business_id, item.recipient, "Re: " + String(replySubject).slice(0, 180), replyDraft, latest.id).run();
+            .bind(crypto.randomUUID(), item.business_id, item.recipient, "Re: " + String(replySubject).slice(0, 180), replyDraft, message.id).run();
           if (Number(draftResult.meta?.changes || 0) > 0) draftsCreated++;
         }
       }
-      if (classification === "positive") await env.DB.prepare("UPDATE business_leads SET status='interested',updated_at=CURRENT_TIMESTAMP WHERE id=? AND status NOT IN ('won','not_a_fit')").bind(item.business_id).run();
     } catch (error) { failures++; }
   }
-  return { checked, repliesFound, draftsCreated, failures };
+  return { checked, repliesFound, draftsCreated, suppressed, bounced, failures };
 }
-
 async function requalifyLegacyBusinessLeads(env, limit = 2) {
   const candidates = await env.DB.prepare(
     "SELECT id FROM business_leads WHERE qualification_status='legacy_unverified' AND status!='not_a_fit' ORDER BY CASE WHEN public_email IS NOT NULL AND trim(public_email)!='' THEN 0 ELSE 1 END, audit_score DESC, created_at ASC LIMIT ?"
