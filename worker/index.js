@@ -1,6 +1,8 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
 import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { enqueueAgentTask } from "./agent-orchestration.js";
+import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1763,7 +1765,19 @@ export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
 
 export default {
   async scheduled(controller, env, ctx) {
-    if (controller.cron === "*/15 * * * *") ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
+    if (controller.cron === "*/5 * * * *") ctx.waitUntil((async () => {
+      const minute = new Date().getUTCMinutes();
+      const halfHourBucket = Math.floor(minute / 30);
+      await enqueueAgentTask(env, {
+        agentRole: "supervisor", taskType: "coordinate", entityType: "system",
+        dedupeKey: "supervisor:coordinate:" + new Date().toISOString().slice(0, 13) + ":" + halfHourBucket,
+        payload: {}
+      });
+      await processAgentTasks(env, 2);
+    })().catch(async error => {
+      try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_runner_failed','system','Scheduled AI agent runner failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
+    }));
+    else if (controller.cron === "*/15 * * * *") ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
     else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
@@ -1940,6 +1954,24 @@ export default {
 
     const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    if (url.pathname.startsWith("/api/agents") && !ownerOk) {
+      return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+    if (url.pathname === "/api/agents/overview" && request.method === "GET") {
+      try { return withCors(json(await getAgentOverview(env)), origin, allowedOrigins); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Agent overview unavailable.").slice(0,220) }, 500), origin, allowedOrigins); }
+    }
+    if (url.pathname === "/api/agents/run" && request.method === "POST") {
+      try {
+        await enqueueAgentTask(env, {
+          agentRole: "supervisor", taskType: "coordinate", entityType: "system",
+          dedupeKey: "supervisor:manual:" + crypto.randomUUID(), payload: {}
+        });
+        const result = await processAgentTasks(env, 3);
+        return withCors(json(result), origin, allowedOrigins);
+      } catch (error) { return withCors(json({ error: String(error?.message || "Agent run failed.").slice(0,220) }, 500), origin, allowedOrigins); }
+    }
+
     if (url.pathname.startsWith("/api/business") && !ownerOk) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
