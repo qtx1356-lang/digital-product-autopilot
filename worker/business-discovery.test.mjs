@@ -14,7 +14,7 @@ import {
 const lead = {
   id: "lead-1",
   business_name: "Example Home Services",
-  website_url: "https://example.com/",
+  website_url: "https://example.org/",
   phone_number: "919999999999",
   whatsapp_opt_in: 1,
   qualification_status: "homepage_verified",
@@ -142,7 +142,7 @@ test("homepage qualification rejects an unrelated financial-services site tagged
 });
 test("homepage qualification rejects a US plumbing site from the India market", () => {
   assert.equal(isRelevantBusinessHomepage(
-    { website: "https://example.com/", segment: "home_services", market: "india" },
+    { website: "https://example.org/", segment: "home_services", market: "india" },
     homepage("Plumbing and Drain Services", "We provide plumbing repair, drain cleaning, water heater installation and emergency plumbing services in Houston, Texas. Contact our team for a quote.")
   ), false);
 });
@@ -206,7 +206,7 @@ test("PageSpeed test stores mobile Lighthouse scores and real-user metrics separ
       status: 200,
       json: async () => ({
         lighthouseResult: {
-          finalDisplayedUrl: "https://example.com/",
+          finalDisplayedUrl: "https://example.org/",
           categories: {
             performance: { score: 0.82 },
             accessibility: { score: 0.96 },
@@ -247,16 +247,16 @@ test("PageSpeed test stores mobile Lighthouse scores and real-user metrics separ
 
 test("homepage audit does not flag absent homepage forms or booking language as defects", async () => {
   const originalFetch = globalThis.fetch;
-  const html = '<!doctype html><html><head><title>Example Plumbing Services</title><meta name="description" content="Plumbing repairs in a local service area"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Plumbing repairs</h1><p>We provide residential plumbing repairs, drain cleaning and water heater installation. Call our team for help with your home plumbing needs.</p><a href="tel:+911234567890">Call us</a><a href="mailto:hello@example.com">Email us</a></body></html>';
+  const html = '<!doctype html><html><head><title>Example Plumbing Services</title><meta name="description" content="Plumbing repairs in a local service area"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Plumbing repairs</h1><p>We provide residential plumbing repairs, drain cleaning and water heater installation. Call our team for help with your home plumbing needs.</p><a href="tel:+911234567890">Call us</a><a href="mailto:hello@example.org">Email us</a></body></html>';
   globalThis.fetch = async () => new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
   try {
-    const result = await inspectPage("https://example.com/");
+    const result = await inspectPage("https://example.org/");
     const keys = result.findings.map(item => item.key);
     assert.equal(keys.includes("contact_form"), false);
     assert.equal(keys.includes("booking_path"), false);
     assert.equal(keys.includes("direct_contact"), false);
     assert.equal(result.phone !== "", true);
-    assert.equal(result.email, "hello@example.com");
+    assert.equal(result.email, "hello@example.org");
   } finally {
     globalThis.fetch = originalFetch;
   }
