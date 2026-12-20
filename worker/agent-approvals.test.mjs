@@ -92,3 +92,50 @@ test("approval decision cannot be replayed after it is no longer pending", async
   const DB = { prepare(sql) { return { bind() { return this; }, async first() { return { id: "approval-1", status: "rejected" }; } }; } };
   await assert.rejects(decideAgentApproval({ DB }, "approval-1", "approved"), /already been decided/);
 });
+
+test("approval request atomically moves a running task into the waiting state and starts its workflow", async () => {
+  const prepared = [];
+  const DB = {
+    prepare(sql) {
+      return {
+        sql, values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() { return { id: "task-1", status: "running" }; },
+        async run() { prepared.push({ sql: this.sql, values: this.values }); return { meta: { changes: 1 } }; }
+      };
+    },
+    async batch(statements) {
+      assert.match(statements[0].sql, /status='waiting_approval'/);
+      assert.match(statements[0].sql, /NOT EXISTS/);
+      assert.match(statements[1].sql, /INSERT INTO agent_approvals/);
+      assert.match(statements[1].sql, /payload_sha256/);
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    }
+  };
+  let created = null;
+  const env = { DB, AGENT_APPROVAL_WORKFLOW: { async create(input) { created = input; } } };
+  const result = await requestAgentApproval(env, {
+    taskId: "task-1", actionType: "send_email",
+    payload: { recipient: "client@example.com", subject: "Website review" }
+  });
+  assert.equal(result.status, "pending");
+  assert.equal(result.workflowStatus, "started");
+  assert.equal(created.id, result.id);
+  assert.equal(created.params.approvalId, result.id);
+  assert.equal(prepared.length, 2);
+});
+
+test("approval request is not created if the task transition loses a race", async () => {
+  const DB = {
+    prepare(sql) {
+      return { sql, bind() { return this; }, async first() { return { id: "task-1", status: "running" }; } };
+    },
+    async batch() { return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }]; }
+  };
+  await assert.rejects(
+    requestAgentApproval({ DB, AGENT_APPROVAL_WORKFLOW: { async create() { throw new Error("must not start"); } } }, {
+      taskId: "task-1", actionType: "send_email", payload: { recipient: "client@example.com" }
+    }),
+    /changed or already has a pending approval/
+  );
+});
