@@ -3,6 +3,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
+export { SupervisorAgent } from "./supervisor-agent.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1958,8 +1959,15 @@ export default {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
     }
     if (url.pathname === "/api/agents/overview" && request.method === "GET") {
-      try { return withCors(json(await getAgentOverview(env)), origin, allowedOrigins); }
-      catch (error) { return withCors(json({ error: String(error?.message || "Agent overview unavailable.").slice(0,220) }, 500), origin, allowedOrigins); }
+      try {
+        const overview = await getAgentOverview(env);
+        try {
+          const supervisor = env.SUPERVISOR.getByName("global");
+          const response = await supervisor.fetch("https://supervisor.internal/status");
+          overview.supervisor = response.ok ? await response.json() : { available: false };
+        } catch { overview.supervisor = { available: false }; }
+        return withCors(json(overview), origin, allowedOrigins);
+      } catch (error) { return withCors(json({ error: String(error?.message || "Agent overview unavailable.").slice(0,220) }, 500), origin, allowedOrigins); }
     }
     if (url.pathname === "/api/agents/run" && request.method === "POST") {
       try {
@@ -1968,7 +1976,16 @@ export default {
           dedupeKey: "supervisor:manual:" + crypto.randomUUID(), payload: {}
         });
         const result = await processAgentTasks(env, 3);
-        return withCors(json(result), origin, allowedOrigins);
+        let supervisorRecorded = false;
+        try {
+          const supervisor = env.SUPERVISOR.getByName("global");
+          const response = await supervisor.fetch("https://supervisor.internal/cycle", {
+            method: "POST", headers: { "content-type": "application/json" },
+            body: JSON.stringify({ source: "manual", summary: result })
+          });
+          supervisorRecorded = response.ok;
+        } catch (error) { console.warn("Supervisor heartbeat could not be recorded:", String(error?.message || error)); }
+        return withCors(json({ ...result, supervisorRecorded }), origin, allowedOrigins);
       } catch (error) { return withCors(json({ error: String(error?.message || "Agent run failed.").slice(0,220) }, 500), origin, allowedOrigins); }
     }
 
