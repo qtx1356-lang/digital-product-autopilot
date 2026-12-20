@@ -116,7 +116,7 @@ async function inspectContactPage(contactUrl, homepageUrl) {
   return { email: extractEmail(html, homepage.toString()), phone: extractPhone(html) };
 }
 
-async function inspectPage(url) {
+export async function inspectPage(url) {
   let current = url;
   let response = null;
   for (let hop = 0; hop < 4; hop++) {
