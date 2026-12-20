@@ -7,6 +7,7 @@ import {
   createBusinessWhatsAppDraft,
   isRelevantBusinessHomepage,
   auditAeo,
+  inspectPage,
   runPageSpeedAudit
 } from "./business-discovery.js";
 
@@ -242,4 +243,21 @@ test("PageSpeed test stores mobile Lighthouse scores and real-user metrics separ
   assert.equal(db.statements.length, 1);
   assert.match(db.statements[0].sql, /INSERT INTO business_audits/);
   assert.match(db.statements[0].params[6], /"type":"pagespeed"/);
+});
+
+test("homepage audit does not flag absent homepage forms or booking language as defects", async () => {
+  const originalFetch = globalThis.fetch;
+  const html = '<!doctype html><html><head><title>Example Plumbing Services</title><meta name="description" content="Plumbing repairs in a local service area"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><h1>Plumbing repairs</h1><p>We provide residential plumbing repairs, drain cleaning and water heater installation. Call our team for help with your home plumbing needs.</p><a href="tel:+911234567890">Call us</a><a href="mailto:hello@example.com">Email us</a></body></html>';
+  globalThis.fetch = async () => new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+  try {
+    const result = await inspectPage("https://example.com/");
+    const keys = result.findings.map(item => item.key);
+    assert.equal(keys.includes("contact_form"), false);
+    assert.equal(keys.includes("booking_path"), false);
+    assert.equal(keys.includes("direct_contact"), false);
+    assert.equal(result.phone !== "", true);
+    assert.equal(result.email, "hello@example.com");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
