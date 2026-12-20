@@ -22,6 +22,8 @@ jobs:
       - name: Parse Worker and dashboard JavaScript
         run: |
           node --check worker/index.js
+          node --check worker/agent-orchestration.js
+          node --check worker/agent-task-runner.js
           node --check worker/business-discovery.js
           node --check public/freelancing.js
       - name: Run agent orchestration policy tests
