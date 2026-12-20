@@ -3,6 +3,8 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { enqueueAgentTask } from "./agent-orchestration.js";
 import { processAgentTasks, getAgentOverview } from "./agent-task-runner.js";
+import { decideAgentApproval } from "./agent-approvals.js";
+export { AgentApprovalWorkflow } from "./agent-approval-workflow.js";
 export { SupervisorAgent } from "./supervisor-agent.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -1966,6 +1968,22 @@ export default {
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
     if (url.pathname.startsWith("/api/agents") && !ownerOk) {
       return withCors(json({ error: "Unauthorized" }, 401), origin, allowedOrigins);
+    }
+    if (url.pathname.startsWith("/api/agents/approvals/") && url.pathname.endsWith("/decision") && request.method === "POST") {
+      const match = url.pathname.match(/^\/api\/agents\/approvals\/([a-f0-9-]{36})\/decision$/i);
+      if (!match) return withCors(json({ error: "Invalid approval ID." }, 400), origin, allowedOrigins);
+      try {
+        const raw = await request.text();
+        if (raw.length > 5000) return withCors(json({ error: "Decision payload is too large." }, 413), origin, allowedOrigins);
+        let body;
+        try { body = JSON.parse(raw || "{}"); } catch { return withCors(json({ error: "Invalid JSON." }, 400), origin, allowedOrigins); }
+        const result = await decideAgentApproval(env, match[1], body.decision, body.note);
+        return withCors(json(result), origin, allowedOrigins);
+      } catch (error) {
+        const message = String(error?.message || "Approval decision failed.").slice(0, 220);
+        const status = /not found/i.test(message) ? 404 : /already been decided|changed concurrently|expired|integrity/i.test(message) ? 409 : 400;
+        return withCors(json({ error: message }, status), origin, allowedOrigins);
+      }
     }
     if (url.pathname === "/api/agents/overview" && request.method === "GET") {
       try {
