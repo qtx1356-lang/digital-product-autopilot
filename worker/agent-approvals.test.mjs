@@ -255,3 +255,39 @@ test("identical active email approval requests reuse the existing immutable requ
   assert.equal(result.reused,true);
   assert.equal(writes,0);
 });
+
+
+test("WhatsApp approval requires recorded recipient opt-in, evidence and timestamp", async () => {
+  const { requestBusinessWhatsAppApproval } = await import("./agent-approvals.js");
+  const lead={id:"lead-2",business_name:"Example Plumbing",website_url:"https://example.org/",phone_number:"911234567890",qualification_status:"homepage_verified",whatsapp_opt_in:0,whatsapp_opt_in_source:null,whatsapp_opt_in_at:null,aeo_findings_json:"[]",recommended_offer:"AEO readiness sprint"};
+  const draft={id:"wa-draft-1",business_id:"lead-2",channel:"whatsapp",recipient:"911234567890",body:"Preview only",status:"draft"};
+  let writes=0;
+  const DB={prepare(sql){return{sql,bind(){return this;},async first(){if(sql.includes("FROM business_leads"))return lead;if(sql.includes("FROM business_outreach_drafts"))return draft;return null;},async run(){writes++;return{meta:{changes:1}};}};}};
+  await assert.rejects(requestBusinessWhatsAppApproval({DB,WHATSAPP_ACCESS_TOKEN:"token",WHATSAPP_PHONE_NUMBER_ID:"phone-id",WHATSAPP_TEMPLATE_NAME:"approved_template"},{businessId:"lead-2",draftId:"wa-draft-1"}),/recorded, timestamped opt-in/);
+  assert.equal(writes,0);
+});
+
+test("WhatsApp approval snapshots the consented phone and exact Meta template parameters", async () => {
+  const { requestBusinessWhatsAppApproval } = await import("./agent-approvals.js");
+  const lead={id:"lead-2",business_name:"Example Plumbing",website_url:"https://example.org/",phone_number:"911234567890",qualification_status:"homepage_verified",whatsapp_opt_in:1,whatsapp_opt_in_source:"Website checkbox consent, 2026-12-20",whatsapp_opt_in_at:"2026-12-20 10:00:00",aeo_findings_json:JSON.stringify([{label:"Missing structured entity data",points:10}]),recommended_offer:"AEO readiness sprint"};
+  const draft={id:"wa-draft-1",business_id:"lead-2",channel:"whatsapp",recipient:"911234567890",body:"Preview only",status:"draft"};
+  const prepared=[];
+  const DB={
+    prepare(sql){return{sql,values:[],bind(...values){this.values=values;return this;},async first(){if(sql.includes("FROM business_leads"))return lead;if(sql.includes("FROM business_outreach_drafts"))return draft;if(sql.includes("FROM agent_approvals"))return null;if(sql.includes("FROM agent_tasks"))return{id:this.values[0],status:"running"};return null;},async run(){prepared.push({sql,values:this.values});return{meta:{changes:1}};}};},
+    async batch(statements){prepared.push(...statements.map(x=>({sql:x.sql,values:x.values})));return[{meta:{changes:1}},{meta:{changes:1}}];}
+  };
+  let workflowCreated=false;
+  const env={DB,WHATSAPP_ACCESS_TOKEN:"token",WHATSAPP_PHONE_NUMBER_ID:"phone-id",WHATSAPP_TEMPLATE_NAME:"approved_template",WHATSAPP_TEMPLATE_LANGUAGE:"en",WHATSAPP_GRAPH_API_VERSION:"v27.0",AGENT_APPROVAL_WORKFLOW:{async create(){workflowCreated=true;}}};
+  const result=await requestBusinessWhatsAppApproval(env,{businessId:"lead-2",draftId:"wa-draft-1"});
+  assert.equal(result.actionType,"send_whatsapp");
+  assert.equal(result.status,"pending");
+  assert.equal(workflowCreated,true);
+  const insert=prepared.find(x=>x.sql.includes("INSERT INTO agent_approvals"));
+  const payload=JSON.parse(insert.values[3]);
+  assert.equal(payload.recipient,"911234567890");
+  assert.equal(payload.consentSource,lead.whatsapp_opt_in_source);
+  assert.equal(payload.consentAt,lead.whatsapp_opt_in_at);
+  assert.equal(payload.templateName,"approved_template");
+  assert.equal(payload.phoneNumberId,"phone-id");
+  assert.equal(payload.summary,"Missing structured entity data");
+});
