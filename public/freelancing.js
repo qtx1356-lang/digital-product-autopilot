@@ -4,6 +4,7 @@ const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:"https
 let sessionToken=null, cloudMode=false, projectStatusFilter="";
 const $=id=>document.getElementById(id);
 function setText(id,value){const element=$(id);if(element)element.textContent=value;}
+function setHTML(id,value){const element=$(id);if(element)element.innerHTML=value;}
 const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
 const authGate=$("auth-gate");
 let db=load(),toastTimer;
