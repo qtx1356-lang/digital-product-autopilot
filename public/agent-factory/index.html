@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="AI Agent Factory — research, build, test, publish and market useful AI agents.">
+  <meta name="theme-color" content="#0b1020">
+  <title>AI Agent Factory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="./"><span class="brand-mark">✳</span><span>agent<span class="brand-light">factory</span><small>AUTONOMOUS PRODUCT STUDIO</small></span></a>
+    <div class="workspace-label">WORKSPACE</div>
+    <nav>
+      <button class="nav-link active" data-view="overview">▦ <span>Overview</span></button>
+      <button class="nav-link" data-view="research">⌕ <span>Opportunity research</span></button>
+      <button class="nav-link" data-view="factory">✳ <span>Agent factory</span></button>
+      <button class="nav-link" data-view="catalog">▤ <span>Agent marketplace</span></button>
+      <button class="nav-link" data-view="marketing">↗ <span>Marketing studio</span></button>
+      <button class="nav-link" data-view="settings">⚙ <span>Automation settings</span></button>
+    </nav>
+    <div class="sidebar-bottom"><span class="status-dot"></span><div><strong>Foundation release</strong><small>Local workspace · integrations pending</small></div></div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div class="crumb">AI Agent Factory <span>/</span> <strong id="crumb">Overview</strong></div><div class="top-right"><span class="mode-pill">SEMI-AUTONOMOUS</span><span class="avatar">AF</span></div></header>
+    <section class="view active" id="view-overview">
+      <div class="hero"><div><div class="eyebrow">YOUR AI PRODUCT BUSINESS</div><h1>Build useful agents.<br><em>Grow a product business.</em></h1><p>Discover real problems, design AI agents, validate quality and prepare products for sale.</p></div><button class="primary" data-go="factory">＋ Create an agent brief</button></div>
+      <div class="notice"><b>Foundation release:</b> This workspace currently saves records in this browser. Live web research, model-powered code generation, cloud publishing, payments and social posting are not connected yet. No background agents are running.</div>
+      <div class="stats">
+        <article class="stat"><span>Opportunity ideas</span><strong id="stat-opps">0</strong><small>Saved research records</small></article>
+        <article class="stat"><span>Agent briefs</span><strong id="stat-agents">0</strong><small>Designed in the factory</small></article>
+        <article class="stat"><span>Published agents</span><strong id="stat-published">0</strong><small>Marketplace listings</small></article>
+        <article class="stat"><span>Promotion drafts</span><strong id="stat-promos">0</strong><small>Not yet posted</small></article>
+      </div>
+      <div class="section-head"><div><h2>Factory pipeline</h2><p>Each product moves through quality gates before it can be sold.</p></div><span class="tag">Human approval on sensitive actions</span></div>
+      <div class="pipeline">
+        <div><i>01</i><b>Discover</b><small>Customer problems</small></div><span>→</span><div><i>02</i><b>Design</b><small>Agent specification</small></div><span>→</span><div><i>03</i><b>Build & test</b><small>Working product</small></div><span>→</span><div><i>04</i><b>Publish</b><small>Listing & pricing</small></div><span>→</span><div><i>05</i><b>Promote</b><small>Useful content</small></div>
+      </div>
+      <div class="two-col"><div class="panel"><div class="panel-head"><div><h2>Recent agent briefs</h2><p>Your product ideas and build status.</p></div><button class="link-btn" data-go="catalog">View catalog →</button></div><div id="recent-agents" class="empty">No agent briefs yet. Start with a customer problem.</div></div><div class="panel"><div class="panel-head"><div><h2>Next actions</h2><p>Recommended setup sequence.</p></div></div><ul class="todo"><li><span class="todo-dot"></span><div><b>Connect a model provider</b><small>Required for agent generation and evaluation.</small></div></li><li><span class="todo-dot"></span><div><b>Connect durable storage</b><small>Move records from browser storage to D1 and R2.</small></div></li><li><span class="todo-dot"></span><div><b>Configure payment products</b><small>Enable one-time and recurring checkout.</small></div></li><li><span class="todo-dot"></span><div><b>Authorize promotion channels</b><small>Use approved APIs and platform-compliant workflows.</small></div></li></ul></div></div>
+    </section>
+    <section class="view" id="view-research">
+      <div class="page-head"><div class="eyebrow">AGENT 01 · MARKET INTELLIGENCE</div><h1>Opportunity research</h1><p>Capture customer problems and score them before investing in a build.</p></div>
+      <div class="two-col research-layout"><form class="panel form" id="opp-form"><h2>Save an opportunity</h2><label>Problem or customer request<input name="problem" required maxlength="180" placeholder="e.g. Small clinics struggle to answer appointment FAQs"></label><label>Target customer<input name="audience" required maxlength="120" placeholder="e.g. Independent clinics"></label><label>Evidence / source URL<input name="source" type="url" placeholder="https://..."></label><label>Why might customers pay?<textarea name="value" rows="3" placeholder="Describe time saved, revenue gained or risk reduced"></textarea></label><label>Demand confidence<select name="confidence"><option value="1">Low</option><option value="2" selected>Medium</option><option value="3">High</option></select></label><button class="primary" type="submit">Save opportunity</button></form><div class="panel"><div class="panel-head"><div><h2>Research queue</h2><p>Saved ideas awaiting validation.</p></div><span class="tag">Manual evidence capture</span></div><div id="opportunity-list" class="empty">No opportunities saved yet.</div></div></div>
+    </section>
+    <section class="view" id="view-factory">
+      <div class="page-head"><div class="eyebrow">AGENTS 02–04 · PRODUCT ENGINEERING</div><h1>Agent factory</h1><p>Define the job, tools, boundaries and success criteria for a sellable agent.</p></div>
+      <form class="panel form wide-form" id="agent-form">
+        <div class="form-grid"><label>Agent name<input name="name" required maxlength="80" placeholder="e.g. Local Review Response Assistant"></label><label>Category<select name="category"><option>Business automation</option><option>SEO & AEO</option><option>Website & app development</option><option>Marketing & content</option><option>Research & analytics</option><option>Customer support</option><option>Industry-specific</option></select></label><label class="full">Customer problem<textarea name="problem" required rows="2" placeholder="What recurring, valuable task will this agent solve?"></textarea></label><label>Target customer<input name="audience" required placeholder="Who will buy it?"></label><label>Proposed pricing (INR)<div class="inline-input"><input name="price" type="number" min="0" value="999"><select name="billing"><option value="one-time">One-time</option><option value="monthly">Monthly</option><option value="both">Both</option></select></div></label><label class="full">Agent workflow<textarea name="workflow" rows="3" placeholder="Inputs → steps → tools → outputs. Be specific."></textarea></label><label class="full">Safety boundaries<textarea name="safety" rows="2" placeholder="Data access limits, actions requiring approval, prohibited actions…"></textarea></label></div>
+        <div class="form-foot"><span class="muted">Creates a specification only. Code generation and automated tests require model and execution integrations.</span><button class="primary" type="submit">Create agent specification ↗</button></div>
+      </form>
+      <div class="panel"><div class="panel-head"><div><h2>Build queue</h2><p>Specifications awaiting implementation and testing.</p></div></div><div id="factory-list" class="empty">No agent specifications yet.</div></div>
+    </section>
+    <section class="view" id="view-catalog">
+      <div class="page-head"><div class="eyebrow">PRODUCTS · COMMERCE</div><h1>Agent marketplace</h1><p>Review product readiness and prepare listings for one-time or recurring sales.</p></div>
+      <div class="notice">Publishing is disabled until product hosting, authentication, payment webhooks, licensing and customer delivery are configured. Draft listings are not purchasable products.</div>
+      <div class="panel"><div class="panel-head"><div><h2>Agent catalog</h2><p>All specifications and their release state.</p></div></div><div id="catalog-list" class="empty">Your agent catalog is empty.</div></div>
+    </section>
+    <section class="view" id="view-marketing">
+      <div class="page-head"><div class="eyebrow">GROWTH · DISTRIBUTION</div><h1>Marketing studio</h1><p>Prepare useful, platform-specific promotion that answers real questions instead of spamming communities.</p></div>
+      <div class="notice">This release creates drafts only. It does not log into Quora, Reddit, LinkedIn or email accounts, and it never auto-posts. Channel APIs, account permissions and compliance checks must be configured first.</div>
+      <div class="two-col"><form class="panel form" id="promo-form"><h2>Create a promotion draft</h2><label>Agent product<select name="agent" id="promo-agent" required><option value="">Select an agent</option></select></label><label>Channel<select name="channel"><option>Quora answer outline</option><option>Reddit discussion contribution</option><option>LinkedIn post</option><option>SEO article brief</option><option>YouTube demo script</option><option>Email launch sequence</option></select></label><label>Audience question / angle<textarea name="angle" rows="3" placeholder="What genuine question or use case will this help with?"></textarea></label><button class="primary" type="submit">Create promotion draft</button></form><div class="panel"><div class="panel-head"><div><h2>Promotion drafts</h2><p>Review before publishing.</p></div></div><div id="promo-list" class="empty">No promotion drafts yet.</div></div></div>
+    </section>
+    <section class="view" id="view-settings">
+      <div class="page-head"><div class="eyebrow">CONTROL PLANE</div><h1>Automation settings</h1><p>Choose how the future scheduled workflow should behave.</p></div>
+      <div class="panel settings"><div class="setting"><div><b>Routine operations</b><small>Research refresh, queue processing, test runs and reporting.</small></div><span class="status pending">Not connected</span></div><div class="setting"><div><b>Product publishing</b><small>Requires passing tests, listing review and payment/delivery configuration.</small></div><span class="status approval">Approval required</span></div><div class="setting"><div><b>Community promotion</b><small>Must be platform-compliant, useful and account-authorized.</small></div><span class="status approval">Approval required</span></div><div class="setting"><div><b>Customer billing</b><small>One-time and recurring payments; verified webhooks and refunds.</small></div><span class="status pending">Not connected</span></div><div class="setting"><div><b>Execution budget</b><small>Set per-run and monthly model/API limits before enabling scheduled agents.</small></div><span class="status pending">Not configured</span></div></div>
+      <div class="panel"><h2>Planned infrastructure</h2><div class="infra"><span>Cloudflare Worker + Workflows</span><span>D1 product and job records</span><span>R2 generated artifacts</span><span>Workers AI / approved model API</span><span>AI Gateway cost and request controls</span><span>Scheduled Cron + durable queue</span></div><p class="muted">No new production resources or schedules are created by this browser-only foundation release.</p></div>
+    </section>
+    <footer>AI Agent Factory · Standalone product workspace · <a href="../">Return to existing ProductPilot</a></footer>
+  </main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="app.js"></script>
+</body></html>
