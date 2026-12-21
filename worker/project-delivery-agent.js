@@ -10,7 +10,7 @@ export function assessProjectArtifactQuality(contentValue, acceptanceValue = "")
     { id: "acceptance_criteria", label: "Acceptance criteria are recorded", passed: acceptance.length > 0 && content.toLowerCase().includes(acceptance.toLowerCase().slice(0, Math.min(48, acceptance.length))) }
   ];
   const score = Math.round(100 * checks.filter(item => item.passed).length / checks.length);
-  const status = score >= 75 && checks.every(item => item.id !== "no_unresolved_placeholders" || item.passed) ? "passed" : "needs_review";
+  const status = score >= 75 && checks.every(item => item.passed) ? "passed" : "needs_review";
   return {
     version: 2, score, status, checks,
     note: "Automated structural QA only. Owner must still verify factual accuracy, scope fit, calculations, links, originality and client-specific details."
