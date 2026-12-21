@@ -57,7 +57,7 @@
     $("#stat-sales").textContent=Number(o.paid_orders||0);
     $("#stat-revenue").textContent="₹"+(Number(o.revenue_minor||0)/100).toLocaleString("en-IN",{maximumFractionDigits:0});
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
-    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
+    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-preview="'+a.id+'">Run prototype</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+"/100")).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
@@ -67,6 +67,7 @@
     $("#recent-agents").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     $("#factory-list").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     document.querySelectorAll("[data-rebuild]").forEach(b=>b.addEventListener("click",()=>rebuild(b.dataset.rebuild)));
+    document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
   }
   function priceText(l){const values=[];if(l.one_time_price_minor)values.push("₹"+(l.one_time_price_minor/100).toFixed(0)+" one-time");if(l.monthly_price_minor)values.push("₹"+(l.monthly_price_minor/100).toFixed(0)+"/month");return values.join(" · ")||"Pricing to be set";}
@@ -98,6 +99,7 @@
     catch(error){toast(error.message);}
   });
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
+  async function previewAgent(id){const input=window.prompt("Describe a task to test this agent prototype:");if(!input)return;try{const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/preview",{method:"POST",body:JSON.stringify({input})});alert(result.output+"\\n\\n"+result.note);await refresh();}catch(error){toast(error.message);}}
   function showAgent(id){const a=db.agents.find(x=>x.id===id);if(!a)return;let spec={};try{spec=JSON.parse(a.workflow_json||"{}");}catch{};alert("AGENT SPECIFICATION\n\n"+a.name+"\nCategory: "+a.category+"\nStatus: "+a.status+"\nTarget: "+a.target_customer+"\n\n"+(spec.product_summary||a.description)+"\n\nWorkflow steps: "+(spec.workflow_steps||[]).map(x=>x.step).join(" → ")+"\n\nAcceptance tests: "+((spec.acceptance_tests||[]).length)+"\n\nThis is a generated product specification, not runnable software. Executable build and runtime tests are still pending.");}
   async function copyPromotion(id){const p=db.promotions.find(x=>x.id===id);if(!p)return;try{await navigator.clipboard.writeText(p.content);toast("Promotion draft copied.");}catch{toast("Clipboard unavailable. Open the draft details from the list.");}}
   verifySession();
