@@ -5,8 +5,8 @@ export function assessProjectArtifactQuality(contentValue, acceptanceValue = "")
   const acceptance = String(acceptanceValue || "").trim();
   const checks = [
     { id: "substantive_content", label: "Substantive content (at least 250 characters)", passed: content.length >= 250 },
-    { id: "readable_structure", label: "Readable headings or lists", passed: /^#{1,6}\\s/m.test(content) || /^\\s*[-*]\\s/m.test(content) },
-    { id: "no_unresolved_placeholders", label: "No obvious unresolved placeholders", passed: !/\\[(?:client input required|insert [^\\]]+|todo|tbd)[^\\]]*\\]|\\bTODO\\b|\\bTBD\\b/i.test(content) },
+    { id: "readable_structure", label: "Readable headings or lists", passed: /^#{1,6}\s/m.test(content) || /^\s*[-*]\s/m.test(content) },
+    { id: "no_unresolved_placeholders", label: "No obvious unresolved placeholders", passed: !/\[(?:client input required|insert [^\]]+|todo|tbd)[^\]]*\]|\bTODO\b|\bTBD\b/i.test(content) },
     { id: "acceptance_criteria", label: "Acceptance criteria are recorded", passed: acceptance.length > 0 && content.toLowerCase().includes(acceptance.toLowerCase().slice(0, Math.min(48, acceptance.length))) }
   ];
   const score = Math.round(100 * checks.filter(item => item.passed).length / checks.length);
