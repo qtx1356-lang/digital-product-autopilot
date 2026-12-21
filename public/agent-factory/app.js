@@ -81,6 +81,12 @@
       const note=document.createElement("p");note.className="muted";note.textContent=result.evidenceNote;target.appendChild(note);
     }catch(error){target.textContent=error.message;toast("Research search failed.");}
   });
+  $("#process-build-queue").addEventListener("click",async()=>{
+    const button=$("#process-build-queue");button.disabled=true;button.textContent="Processing one build…";
+    try{const result=await api("/api/agent-factory/queue/process",{method:"POST",body:"{}"});await refresh();toast(result.message||"Build queue checked.");}
+    catch(error){toast(error.message);}
+    finally{button.disabled=false;button.textContent="Process next build now ↻";}
+  });
   $("#run-auto-research").addEventListener("click",async()=>{
     const button=$("#run-auto-research");button.disabled=true;button.textContent="Researching public sources…";
     try{
