@@ -1776,7 +1776,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
   const bucket = Math.floor(Date.now() / (6 * 60 * 60 * 1000));
   const selected = Array.from({ length: Math.min(queryLimit, queries.length) }, (_, index) => queries[(bucket * queryLimit + index) % queries.length]);
   const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, autoCreated: 0, errors: [] };
-  const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE created_at >= datetime('now','start of day')").first();
+  const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
   let autoCreatedToday = Number(todayCount?.count || 0);
   const candidates = [];
   for (const query of selected) {
