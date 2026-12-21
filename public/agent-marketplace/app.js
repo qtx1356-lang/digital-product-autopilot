@@ -35,7 +35,7 @@
       const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(run.dataset.slug)+"/demo",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({input:task})});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"Demo request failed.");
-      output.textContent=data.output+"\\n\\n"+(data.note||"");
+      output.textContent=data.output+"\n\n"+(data.note||"");
     }catch(error){output.textContent=error.message||"The demo could not be completed. Please try again.";}
     finally{run.disabled=false;run.textContent="Run demo";}
   });
