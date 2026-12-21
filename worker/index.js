@@ -1,6 +1,7 @@
 // BusinessFix contact review uses the built-in free DuckDuckGo/Bing public search fallback.
 import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1818,16 +1819,7 @@ async function runAgentFactoryTool(name, args = {}) {
 
 async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) {
   if (!env.DB) return { queries: 0, saved: 0, skipped: true };
-  const queries = [
-    'site:reddit.com/r/smallbusiness ("looking for" OR "need") AI automation tool business workflow',
-    'site:reddit.com ("need an AI agent" OR "looking for AI automation") business owner',
-    'site:quora.com small business AI automation repetitive task problem',
-    '"looking for" "AI automation" small business workflow tool',
-    '"need to automate" customer support small business software',
-    '"looking for" SEO automation AEO AI search visibility business'
-  ];
-  const bucket = Math.floor(Date.now() / (6 * 60 * 60 * 1000));
-  const selected = Array.from({ length: Math.min(queryLimit, queries.length) }, (_, index) => queries[(bucket * queryLimit + index) % queries.length]);
+  const selected = selectAgentFactoryResearchQueries(Date.now(), queryLimit);
   const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, autoCreated: 0, errors: [] };
   const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
   let autoCreatedToday = Number(todayCount?.count || 0);
