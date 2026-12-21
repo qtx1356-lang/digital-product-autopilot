@@ -6,6 +6,8 @@ on:
     paths:
       - "worker/index.js"
       - "worker/agent-factory-research.js"
+      - "worker/agent-factory-relevance.js"
+      - "worker/agent-factory-relevance.test.mjs"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -36,6 +38,8 @@ jobs:
         run: |
           node --check worker/index.js
           node --check worker/agent-factory-research.js
+          node --check worker/agent-factory-relevance.js
+          node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
           node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
