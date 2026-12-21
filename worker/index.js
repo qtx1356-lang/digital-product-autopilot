@@ -1837,12 +1837,12 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       const willingness = Math.max(0,Math.min(100,Math.round(Number(score.willingness_to_pay_score)||0)));
       const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
       const status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
-      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,(String(row.evidence_summary || "") + "\\nAI re-score: " + rationale).slice(0,2000),row.id).run();
+      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,(String(row.evidence_summary || "") + "\nAI re-score: " + rationale).slice(0,2000),row.id).run();
       summary.scored++;
       if (autoCreatedToday < 2 && status === "research_candidate" && demand >= 60 && competition >= 45 && willingness >= 50) {
         const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
-        const name = String(row.problem || "Research-derived AI assistant").replace(/\\s+/g," ").trim().slice(0,88);
-        const slug = name.toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
+        const name = String(row.problem || "Research-derived AI assistant").replace(/\s+/g," ").trim().slice(0,88);
+        const slug = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
         const input = { workflowDraft: "Reassess this evidence-led problem and design a narrow, testable assistant. Validate the original source and identify all assumptions. Evidence URL: " + String(row.evidence_url || ""), safetyDraft: "Research-derived draft only. No external account access, code execution, outbound messaging, payments or publishing. Require owner review and real customer validation before release.", billing: "both", oneTimePriceMinor: 0, monthlyPriceMinor: 0 };
         await env.DB.batch([
           env.DB.prepare("INSERT INTO af_agents (id,opportunity_id,name,slug,category,description,target_customer,status) VALUES (?,?,?,?,?,?,?,'queued')").bind(agentId,row.id,name,"Research-derived prototype",String(row.evidence_summary || "").slice(0,1800),String(row.audience || "To validate with original audience").slice(0,300),"To validate with original audience"),
