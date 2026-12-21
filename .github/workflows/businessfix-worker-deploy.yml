@@ -45,6 +45,15 @@ jobs:
       - name: Run business qualification and consent regression tests
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
 
+      - name: Apply isolated AI Agent Factory schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ce0325551940c98f730af82d417f4a80
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.171.1 d1 execute businessfix-ai-db --remote --config wrangler.businessfix.toml --file worker/migrations/0015_ai_agent_factory.sql
+          echo "AI Agent Factory tables are ready."
+
       - name: Deploy BusinessFix API Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
