@@ -39,6 +39,8 @@ jobs:
           node --check public/freelancing.js
       - name: Run agent orchestration policy tests
         run: node --experimental-default-type=module --test worker/agent-orchestration.test.mjs worker/agent-task-runner.test.mjs worker/agent-approvals.test.mjs worker/project-delivery-agent.test.mjs
+      - name: Run dashboard DOM regression tests
+        run: node --experimental-default-type=module --test public/freelancing.test.mjs
       - name: Run WhatsApp consent and send-guard regression tests
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/business-replies.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
