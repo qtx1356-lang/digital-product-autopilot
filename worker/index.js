@@ -2012,7 +2012,20 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       }
       let workflow = {};
       try { workflow = JSON.parse(agent.workflow_json || "{}"); } catch {}
-      const content = channel + "\n\nAudience: " + agent.target_customer + "\n\nQuestion / angle: " + (angle || "Explain the customer problem and practical approach.") + "\n\nProduct: " + agent.name + "\nWhat it is designed to address: " + agent.description + "\n\nProposed workflow: " + String(workflow.product_summary || "Specification is still being prepared.") + "\n\nTransparency: This is a draft concept, not a released product. Do not claim capabilities, results, tests or customer outcomes that have not been independently verified. Share only in a genuinely relevant discussion and follow the platform's rules. No automated mass posting.";
+      const fallbackContent = channel + "\n\nAudience: " + agent.target_customer + "\n\nQuestion / angle: " + (angle || "Explain the customer problem and practical approach.") + "\n\nProduct: " + agent.name + "\nWhat it is designed to address: " + agent.description + "\n\nProposed workflow: " + String(workflow.product_summary || "Specification is still being prepared.") + "\n\nTransparency: This is a draft concept, not a released product. Do not claim capabilities, results, tests or customer outcomes that have not been independently verified. Share only in a genuinely relevant discussion and follow the platform's rules. No automated mass posting.";
+      let content = fallbackContent;
+      if (env.AI) {
+        try {
+          const prompt = "Write one useful, platform-appropriate marketing draft for this AI product. The target channel is: " + channel + ". The angle/question is: " + (angle || "Explain the customer problem and practical approach.") + ". Audience: " + agent.target_customer + ". Product name: " + agent.name + ". Intended problem: " + agent.description + ". Specification summary: " + String(workflow.product_summary || "Not yet generated") + ".
+
+Rules: Lead with a genuinely useful answer or explanation, not a sales pitch. Be transparent that this is a product concept/specification and not yet a released, tested or purchasable tool. Do not invent customer testimonials, results, capabilities, integrations, benchmarks or personal experience. Do not use fake questions, fake accounts, keyword stuffing, repeated links or spam. No external link is provided. Do not ask users to DM. Keep it concise and appropriate for the channel. Return only the draft text.";
+          const generated = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { prompt, max_tokens: 700, temperature: 0.45 });
+          const candidate = String(generated?.response || "").trim();
+          if (candidate.length >= 80) content = candidate.slice(0,6000);
+        } catch (error) {
+          console.error("agent_factory_promotion_generation_failed", String(error?.message || error).slice(0,200));
+        }
+      }
       const id = crypto.randomUUID();
       await env.DB.prepare("INSERT INTO af_promotion_drafts (id,listing_id,channel,content,compliance_status,approval_status) VALUES (?,?,?,?,'pending_review','pending')").bind(id,listing.id,channel,content).run();
       const draft = await env.DB.prepare("SELECT * FROM af_promotion_drafts WHERE id=?").bind(id).first();
