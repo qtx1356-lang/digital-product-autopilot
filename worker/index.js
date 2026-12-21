@@ -1775,7 +1775,9 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
   ];
   const bucket = Math.floor(Date.now() / (6 * 60 * 60 * 1000));
   const selected = Array.from({ length: Math.min(queryLimit, queries.length) }, (_, index) => queries[(bucket * queryLimit + index) % queries.length]);
-  const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, errors: [] };
+  const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, autoCreated: 0, errors: [] };
+  const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE created_at >= datetime('now','start of day')").first();
+  let autoCreatedToday = Number(todayCount?.count || 0);
   const candidates = [];
   for (const query of selected) {
     try {
@@ -1823,6 +1825,19 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
     const evidence = ("Search query: " + candidate.query + "\nSearch snippet: " + candidate.snippet + "\nAI assessment: " + rationale + "\n\nNote: automated preliminary research only; original source and market demand require human verification.").slice(0,2000);
     await env.DB.prepare("INSERT INTO af_opportunities (id,problem,audience,evidence_url,evidence_summary,demand_score,competition_score,willingness_to_pay_score,status) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,candidate.title,"To validate from original source",candidate.url,evidence,demand,competition,willingness,status).run();
     summary.saved++;
+    // Auto-create at most two research-derived specifications per UTC day. These remain internal drafts and cannot be published or sold without owner review.
+    if (autoCreatedToday < 2 && demand >= 60 && competition >= 45 && willingness >= 50) {
+      const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
+      const name = candidate.title.replace(/\s+/g," ").trim().slice(0,88) || "Research-derived AI assistant";
+      const slug = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
+      const input = { workflowDraft: "Create a narrow, testable assistant for this problem. Use the original source only as an initial signal; identify assumptions and required customer validation. Evidence URL: " + candidate.url, safetyDraft: "Research-derived draft only. No external account access, code execution, outbound messaging, payments or publishing. Require owner review and real customer validation before release.", billing: "both", oneTimePriceMinor: 0, monthlyPriceMinor: 0 };
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO af_agents (id,opportunity_id,name,slug,category,description,target_customer,status) VALUES (?,?,?,?,?,?,?,'queued')").bind(agentId,id,name,"Research-derived prototype",evidence,"To validate with original audience",),
+        env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'product_spec','queued',?)").bind(runId,agentId,JSON.stringify(input))
+      ]);
+      summary.autoCreated++;
+      autoCreatedToday++;
+    }
   }
   try {
     await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_research','agent_factory',?,?)").bind("Scheduled AI Agent Factory research completed.",JSON.stringify(summary)).run();
