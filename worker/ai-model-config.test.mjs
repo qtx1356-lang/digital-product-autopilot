@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const worker = await readFile(new URL("./index.js", import.meta.url), "utf8");
 const wrangler = await readFile(new URL("../wrangler.businessfix.toml", import.meta.url), "utf8");
-const activeModel = "@cf/google/gemma-4-26b-a4b-it";
+const activeModel = "@cf/zai-org/glm-4.7-flash";
 
 test("BusinessFix Worker does not call the retired Llama 3.1 base model", () => {
   assert.doesNotMatch(worker, /@cf\/meta\/llama-3\.1-8b-instruct(?:["'])/);
