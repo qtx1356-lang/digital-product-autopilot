@@ -19,12 +19,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Parse Worker and dashboard JavaScript
+      - name: Parse Worker, dashboard and Agent Factory JavaScript
         run: |
           node --check worker/index.js
           node --check worker/business-discovery.js
+          node --check worker/agent-factory-research.js
+          node --check worker/agent-factory-relevance.js
           node --check public/freelancing.js
-      - name: Run WhatsApp consent and send-guard regression tests
-        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
+      - name: Run business discovery and Agent Factory regression tests
+        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/agent-factory-relevance.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
