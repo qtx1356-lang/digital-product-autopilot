@@ -1926,6 +1926,11 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const runs = await env.DB.prepare("SELECT id,agent_id,stage,status,error_text,created_at,finished_at FROM af_build_runs ORDER BY created_at DESC LIMIT 8").all();
       return withCors(json({ ...counts, runs: runs.results || [], capabilities: { ai: !!env.AI, persistentStorage: !!env.DB, scheduledQueue: true, executableCodeGeneration: false, marketplaceCheckout: false, socialPublishing: false } }), origin, allowedOrigins);
     }
+    if (path === "/research/run" && request.method === "POST") {
+      const research = await runAgentFactoryResearch(env, 2, 4);
+      const queue = await processAgentFactoryQueue(env, 1);
+      return withCors(json({ research, queue, message: "Bounded research run completed. Review evidence and draft agents before any public release." }),origin,allowedOrigins);
+    }
     if (path === "/research/search" && request.method === "POST") {
       const body = await jsonBody();
       const query = String(body?.query || "").trim().slice(0,240);
