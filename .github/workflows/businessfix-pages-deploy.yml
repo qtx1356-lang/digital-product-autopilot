@@ -88,3 +88,13 @@ jobs:
             .result.latest_deployment.latest_stage.status == "success"
           ' >/dev/null
           echo "Cloudflare confirms successful deployment: $DEPLOY_URL"
+
+      - name: Smoke test Agent Factory and public marketplace
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" | grep -q "Sign in to Agent Factory"
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" | grep -q "Meet your next"
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" | grep -q "api/agent-marketplace/listings"
+          echo "Agent Factory and public marketplace smoke tests passed."
