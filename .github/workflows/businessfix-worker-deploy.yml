@@ -68,7 +68,7 @@ jobs:
           grep -q 'Unauthorized' /tmp/agent-factory-auth-check.json
           catalogue_status="$(curl --silent --show-error --output /tmp/agent-marketplace-catalogue.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/listings)"
           test "$catalogue_status" = "200"
-          demo_status="$(curl --silent --show-error --output /tmp/agent-marketplace-demo-check.json --write-out '%{http_code}' -X POST -H 'content-type: application/json' --data '{"input":"smoke test"}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/__smoke_test_missing__/demo)"
+          demo_status="$(curl --silent --show-error --output /tmp/agent-marketplace-demo-check.json --write-out '%{http_code}' -X POST -H 'content-type: application/json' --data '{"input":"smoke test"}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/smoke-test-missing/demo)"
           test "$demo_status" = "404"
           grep -q 'not currently available' /tmp/agent-marketplace-demo-check.json
           echo "BusinessFix health, Agent Factory authentication, public catalogue and public demo route checks passed."
