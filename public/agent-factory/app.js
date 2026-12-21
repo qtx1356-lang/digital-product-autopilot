@@ -97,8 +97,8 @@
     catch(error){toast(error.message);}
   });
   $("#agent-form").addEventListener("submit",async e=>{
-    e.preventDefault();const f=new FormData(e.currentTarget);const price=Math.max(0,Number(f.get("price")||0))*100;const billing=f.get("billing");
-    const payload={name:f.get("name"),category:f.get("category"),problem:f.get("problem"),audience:f.get("audience"),workflow:f.get("workflow"),safety:f.get("safety"),billing,oneTimePriceMinor:billing==="monthly"?0:price,monthlyPriceMinor:billing==="one-time"?0:price};
+    e.preventDefault();const f=new FormData(e.currentTarget);const oneTimePriceMinor=Math.max(0,Number(f.get("oneTimePrice")||0))*100;const monthlyPriceMinor=Math.max(0,Number(f.get("monthlyPrice")||0))*100;const billing=oneTimePriceMinor>0&&monthlyPriceMinor>0?"both":oneTimePriceMinor>0?"one-time":monthlyPriceMinor>0?"monthly":"unpriced";
+    const payload={name:f.get("name"),category:f.get("category"),problem:f.get("problem"),audience:f.get("audience"),workflow:f.get("workflow"),safety:f.get("safety"),billing,oneTimePriceMinor,monthlyPriceMinor};
     const button=e.currentTarget.querySelector("button[type=submit]");button.disabled=true;button.textContent="Queueing specification…";
     try{const result=await api("/api/agent-factory/agents",{method:"POST",body:JSON.stringify(payload)});e.currentTarget.reset();await refresh();toast(result.message||"Agent specification queued.");navigate("factory");}
     catch(error){toast(error.message);}
