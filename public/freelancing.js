@@ -652,11 +652,11 @@ function renderAttentionCenter(){
   if(/blocked|on hold|needs input/i.test(String(p.status||"")))add("project","Project blocked: "+(p.name||p.title||"Client project"),"Review the project status and remove the blocker.","projects","Open projects");
  });
  db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/demo|test/i.test(String(p.client||"")+" "+String(p.name||""))).forEach(p=>add("payment",(p.status==="Overdue"?"Overdue payment: ":"Payment awaiting collection: ")+(p.name||p.client||"Client payment"),"Amount "+money(Number(p.amount)||0)+". Verify the invoice and payment status.","payments","Open payments"));
- $("attention-total").textContent=items.length;
- $("attention-replies").textContent=replies.length;
- $("attention-email").textContent=items.filter(x=>x.type==="email").length;
- $("attention-payments").textContent=items.filter(x=>x.type==="payment").length;
- $("count-attention").textContent=items.length;
+ setText("attention-total",items.length);
+ setText("attention-replies",replies.length);
+ setText("attention-email",items.filter(x=>x.type==="email").length);
+ setText("attention-payments",items.filter(x=>x.type==="payment").length);
+ setText("count-attention",items.length);
  const list=$("attention-list");
  if(!list)return;
  list.innerHTML=items.length?items.map(item=>'<article class="attention-item"><div><h3>'+esc(item.title)+'</h3><p>'+esc(item.detail)+'</p></div><button class="small-btn" type="button" data-attention-go="'+esc(item.view)+'">'+esc(item.label)+'</button></article>').join(""):'<div class="attention-empty">✓ You’re all caught up. No owner action is currently required based on the records loaded.</div>';
