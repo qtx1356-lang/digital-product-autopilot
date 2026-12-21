@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS af_agents (
   category TEXT NOT NULL,
   description TEXT NOT NULL,
   target_customer TEXT NOT NULL,
+  one_time_price_minor INTEGER NOT NULL DEFAULT 0,
+  monthly_price_minor INTEGER NOT NULL DEFAULT 0,
   workflow_json TEXT NOT NULL DEFAULT '{}',
   tools_json TEXT NOT NULL DEFAULT '[]',
   safety_json TEXT NOT NULL DEFAULT '{}',
