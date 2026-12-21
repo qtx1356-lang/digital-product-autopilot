@@ -2281,6 +2281,15 @@ export default {
 
     const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    if (url.pathname === "/api/agent-marketplace/listings" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,a.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id WHERE l.status='published' AND a.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
+        return withCors(json(rows.results || []), origin, allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: "Marketplace catalogue is not ready yet." }, 503), origin, allowedOrigins);
+      }
+    }
+
     if (url.pathname.startsWith("/api/agent-factory/") && !ownerOk) {
       return withCors(json({ error: "Unauthorized. Sign in to the workspace first." }, 401), origin, allowedOrigins);
     }
