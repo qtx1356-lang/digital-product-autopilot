@@ -65,4 +65,6 @@ jobs:
           status="$(curl --silent --show-error --output /tmp/agent-factory-auth-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/overview)"
           test "$status" = "401"
           grep -q 'Unauthorized' /tmp/agent-factory-auth-check.json
-          echo "BusinessFix health and Agent Factory authentication checks passed."
+          catalogue_status="$(curl --silent --show-error --output /tmp/agent-marketplace-catalogue.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/listings)"
+          test "$catalogue_status" = "200"
+          echo "BusinessFix health, Agent Factory authentication and public catalogue checks passed."
