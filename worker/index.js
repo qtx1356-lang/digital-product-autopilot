@@ -1762,6 +1762,74 @@ export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
 }
 
 
+
+async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) {
+  if (!env.DB) return { queries: 0, saved: 0, skipped: true };
+  const queries = [
+    'site:reddit.com/r/smallbusiness ("looking for" OR "need") AI automation tool business workflow',
+    'site:reddit.com ("need an AI agent" OR "looking for AI automation") business owner',
+    'site:quora.com small business AI automation repetitive task problem',
+    '"looking for" "AI automation" small business workflow tool',
+    '"need to automate" customer support small business software',
+    '"looking for" SEO automation AEO AI search visibility business'
+  ];
+  const bucket = Math.floor(Date.now() / (6 * 60 * 60 * 1000));
+  const selected = Array.from({ length: Math.min(queryLimit, queries.length) }, (_, index) => queries[(bucket * queryLimit + index) % queries.length]);
+  const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, errors: [] };
+  const candidates = [];
+  for (const query of selected) {
+    try {
+      const results = await searchPublicWebFallback(query, 6);
+      summary.queries++;
+      summary.found += results.length;
+      for (const item of results) {
+        if (candidates.length >= candidateLimit) break;
+        let parsed;
+        try { parsed = new URL(String(item.url || "")); } catch { continue; }
+        if (!["http:","https:"].includes(parsed.protocol) || !String(item.title || "").trim()) continue;
+        if (candidates.some(existing => existing.url === parsed.href)) continue;
+        candidates.push({ title: String(item.title).slice(0,240), url: parsed.href, snippet: String(item.content || "").slice(0,900), query });
+      }
+    } catch (error) {
+      summary.errors.push(String(error?.message || error).slice(0,160));
+    }
+    if (candidates.length >= candidateLimit) break;
+  }
+  for (const candidate of candidates) {
+    const duplicate = await env.DB.prepare("SELECT id FROM af_opportunities WHERE evidence_url=? LIMIT 1").bind(candidate.url).first();
+    if (duplicate) { summary.duplicates++; continue; }
+    let demand = 0, competition = 0, willingness = 0, status = "research_candidate";
+    let rationale = "Unscored public search lead. Verify the original page and buyer intent.";
+    if (env.AI) {
+      try {
+        const prompt = "Assess this public web search result as a possible paid AI-agent product opportunity. The search snippet is weak evidence and may be incomplete. Do not invent facts. Return only JSON: {\"demand_score\":0,\"competition_score\":0,\"willingness_to_pay_score\":0,\"commercial_fit\":\"low|medium|high\",\"rationale\":\"short evidence-based explanation\"}. Scores 0-100; competition_score means opportunity attractiveness after considering competition (higher = more room to differentiate). Use low scores when buyer intent or willingness to pay is not explicit. Search query: " + candidate.query + "\nTitle: " + candidate.title + "\nURL: " + candidate.url + "\nSnippet: " + candidate.snippet;
+        const answer = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { prompt, max_tokens: 350, temperature: 0.1 });
+        const raw = String(answer?.response || "");
+        const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
+        if (start >= 0 && end > start) {
+          const score = JSON.parse(raw.slice(start,end+1));
+          demand = Math.max(0,Math.min(100,Math.round(Number(score.demand_score)||0)));
+          competition = Math.max(0,Math.min(100,Math.round(Number(score.competition_score)||0)));
+          willingness = Math.max(0,Math.min(100,Math.round(Number(score.willingness_to_pay_score)||0)));
+          rationale = String(score.rationale || rationale).slice(0,700);
+          status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
+          summary.scored++;
+        }
+      } catch (error) {
+        summary.errors.push("AI scoring: " + String(error?.message || error).slice(0,120));
+      }
+    }
+    const id = crypto.randomUUID();
+    const evidence = ("Search query: " + candidate.query + "\nSearch snippet: " + candidate.snippet + "\nAI assessment: " + rationale + "\n\nNote: automated preliminary research only; original source and market demand require human verification.").slice(0,2000);
+    await env.DB.prepare("INSERT INTO af_opportunities (id,problem,audience,evidence_url,evidence_summary,demand_score,competition_score,willingness_to_pay_score,status) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,candidate.title,"To validate from original source",candidate.url,evidence,demand,competition,willingness,status).run();
+    summary.saved++;
+  }
+  try {
+    await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_research','agent_factory',?,?)").bind("Scheduled AI Agent Factory research completed.",JSON.stringify(summary)).run();
+  } catch {}
+  return summary;
+}
+
 async function processAgentFactoryQueue(env, limit = 2) {
   if (!env.DB || !env.AI) return { processed: 0, skipped: true, reason: "D1 or Workers AI binding unavailable." };
   const rows = await env.DB.prepare("SELECT r.id AS run_id,r.agent_id,r.input_json,a.name,a.category,a.description,a.target_customer,a.safety_json FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.status='queued' AND r.stage='product_spec' ORDER BY r.created_at ASC LIMIT ?").bind(Math.max(1, Math.min(5, limit))).all();
@@ -1966,6 +2034,7 @@ export default {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
     else if (controller.cron === "*/30 * * * *") ctx.waitUntil(processAgentFactoryQueue(env, 2).catch(error => console.error("agent_factory_queue_failed", String(error?.message || error).slice(0,300))));
+    else if (controller.cron === "0 */6 * * *") ctx.waitUntil(runAgentFactoryResearch(env, 2, 4).catch(error => console.error("agent_factory_research_failed", String(error?.message || error).slice(0,300))));
     else ctx.waitUntil(runScheduledAutopilot(env));
   },
   async fetch(request, env, ctx) {
