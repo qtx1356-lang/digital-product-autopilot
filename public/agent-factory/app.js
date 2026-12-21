@@ -81,6 +81,16 @@
       const note=document.createElement("p");note.className="muted";note.textContent=result.evidenceNote;target.appendChild(note);
     }catch(error){target.textContent=error.message;toast("Research search failed.");}
   });
+  $("#run-auto-research").addEventListener("click",async()=>{
+    const button=$("#run-auto-research");button.disabled=true;button.textContent="Researching public sources…";
+    try{
+      const result=await api("/api/agent-factory/research/run",{method:"POST",body:"{}"});
+      await refresh();
+      const r=result.research||{},q=result.queue||{};
+      toast("Research saved "+(r.saved||0)+" leads; queued "+(r.autoCreated||0)+" agent drafts; processed "+(q.processed||0)+" build jobs.");
+    }catch(error){toast(error.message);}
+    finally{button.disabled=false;button.textContent="Run automated discovery now ↻";}
+  });
   $("#opp-form").addEventListener("submit",async e=>{
     e.preventDefault();const f=new FormData(e.currentTarget);
     try{await api("/api/agent-factory/opportunities",{method:"POST",body:JSON.stringify({problem:f.get("problem"),audience:f.get("audience"),source:f.get("source"),evidenceSummary:f.get("value")})});e.currentTarget.reset();await refresh();toast("Opportunity saved to cloud database.");}
