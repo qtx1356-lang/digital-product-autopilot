@@ -7,13 +7,13 @@ test("dashboard render only writes to elements present in the shipped HTML", asy
     readFile(new URL("./freelancing.html", import.meta.url), "utf8"),
     readFile(new URL("./freelancing.js", import.meta.url), "utf8")
   ]);
-  const htmlIds = new Set([...html.matchAll(/\\bid=["']([^"']+)["']/g)].map(match => match[1]));
+  const htmlIds = new Set([...html.matchAll(/\bid=["']([^"']+)["']/g)].map(match => match[1]));
   const start = script.indexOf("function render(){");
-  const end = script.indexOf("\\nasync function openProjectPlan", start);
+  const end = script.indexOf("\nasync function openProjectPlan", start);
   assert.notEqual(start, -1, "render() function must exist");
   assert.notEqual(end, -1, "render() function boundary must exist");
   const renderSource = script.slice(start, end);
-  const referencedIds = [...new Set([...renderSource.matchAll(/\\$\\(["']([^"']+)["']\\)/g)].map(match => match[1]))];
+  const referencedIds = [...new Set([...renderSource.matchAll(/\$\(["']([^"']+)["']\)/g)].map(match => match[1]))];
   const missing = referencedIds.filter(id => !htmlIds.has(id));
   assert.deepEqual(missing, [], "render() references missing HTML elements");
 });
