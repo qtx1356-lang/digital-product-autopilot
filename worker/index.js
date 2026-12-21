@@ -2387,7 +2387,7 @@ export default {
       }
     }
 
-    const publicDemoMatch = url.pathname.match(/^\\/api\\/agent-marketplace\\/([a-z0-9-]+)\\/demo$/i);
+    const publicDemoMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/demo$/i);
     if (publicDemoMatch && request.method === "POST") {
       if (!env.AI || !env.DB || !env.SESSION_SIGNING_KEY) return withCors(json({ error: "The demo service is temporarily unavailable." },503),origin,allowedOrigins);
       let body = {};
@@ -2415,7 +2415,7 @@ export default {
         "Limitations: " + JSON.stringify(workflow.limitations || []).slice(0,1600),
         "This demo is informational only. Do not execute code, access accounts, retrieve private data, send messages, publish content, make purchases, change records, or claim real-world actions. Do not invent integrations, test results, or customer outcomes. If required information is missing, ask a concise follow-up. Be useful and specific.",
         "Customer task: " + task
-      ].join("\\n\\n");
+      ].join("\n\n");
       try {
         const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{prompt,max_tokens:800,temperature:0.25});
         const output = String(result?.response || "").trim().slice(0,7000);
