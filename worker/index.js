@@ -1832,7 +1832,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
       const slug = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
       const input = { workflowDraft: "Create a narrow, testable assistant for this problem. Use the original source only as an initial signal; identify assumptions and required customer validation. Evidence URL: " + candidate.url, safetyDraft: "Research-derived draft only. No external account access, code execution, outbound messaging, payments or publishing. Require owner review and real customer validation before release.", billing: "both", oneTimePriceMinor: 0, monthlyPriceMinor: 0 };
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO af_agents (id,opportunity_id,name,slug,category,description,target_customer,status) VALUES (?,?,?,?,?,?,?,'queued')").bind(agentId,id,name,"Research-derived prototype",evidence,"To validate with original audience",),
+        env.DB.prepare("INSERT INTO af_agents (id,opportunity_id,name,slug,category,description,target_customer,status) VALUES (?,?,?,?,?,?,?,'queued')").bind(agentId,id,name,slug,"Research-derived prototype",evidence,"To validate with original audience"),
         env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'product_spec','queued',?)").bind(runId,agentId,JSON.stringify(input))
       ]);
       summary.autoCreated++;
