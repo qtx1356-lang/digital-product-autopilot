@@ -7,6 +7,8 @@ on:
       - "worker/index.js"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-research.test.mjs"
+      - "worker/ai-model-config.test.mjs"
+      - "wrangler.businessfix.toml"
       - "public/agent-marketplace/app.js"
       - "public/agent-marketplace/styles.css"
       - "worker/migrations/0016_agent_public_demo_usage.sql"
@@ -34,6 +36,7 @@ jobs:
         run: |
           node --check worker/index.js
           node --check worker/agent-factory-research.js
+          node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
       - name: Test Agent Factory research rotation
