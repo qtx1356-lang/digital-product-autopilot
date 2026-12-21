@@ -118,3 +118,22 @@ The agent ledger migration 0015, approval integrity migration 0016, approved-act
 - `quality_check` performs deterministic structural checks on a specific artifact: substantive length, readable structure, unresolved placeholders, and explicit acceptance-criteria coverage. It stores a versioned QA report and activity-log event.
 - This is not a factual correctness guarantee. Owner review remains mandatory. No agent publishes to a live site, sends client replies, creates payment links, commits scope/price, or confirms final delivery.
 - Validation workflow now syntax-checks the new module and runs its deterministic unit tests. A successful CI run is still required before merge.
+
+
+## Dashboard login regression guard (2026-12-21)
+
+- The cloud-login failure was traced to the dashboard `render()` routine writing to the removed `count-opportunities` element.
+- The write is now conditional because the legacy counter is not part of the current Digital Growth Autopilot HTML.
+- A Node test parses the shipped dashboard HTML IDs and checks every static element reference inside `render()`, so a future HTML/JavaScript mismatch fails validation before deployment.
+- This test validates the static render contract; it does not replace browser-level authentication, Cloudflare API, or mobile-device testing.
+- The fix and regression test are branch-only. Production has not been changed.
+
+## Evidence-based SEO and AI-search service positioning (2026-12-21)
+
+- The service is positioned as **SEO + AI-search readiness + conversion improvements**, not as AEO replacing SEO or as a guaranteed route into AI answers.
+- Google's current Search Central guidance says AI Overviews and AI Mode are rooted in core Search ranking and quality systems; foundational SEO remains relevant. It prioritizes unique, expert-led, accurate, useful content, crawlability, clear technical structure, page experience, and accurate business details.
+- FAQ sections, entity schema and other structured data may be useful where appropriate for users and eligible rich results, but Google says no special AEO schema, `llms.txt`, content chunking, or AI-only rewrite is required for Google AI Search visibility. The existing audit therefore treats absent entity schema and FAQ content as informational, zero-point observations rather than mandatory failures.
+- Audit scores are heuristic triage signals based on a limited public homepage fetch. They are not Google rankings, indexability verification, AI citation/mention measurements, or a guarantee of visibility. The report must keep observed facts separate from recommendations and invite manual review of evidence.
+- Measurement should use the site's verified Search Console property and available generative-AI reporting/Insights, plus conversions and analytics. Search Console data is not assumed to be available until the owner connects or verifies the property.
+- AI-assisted content must be reviewed for originality, factual accuracy and customer usefulness; bulk near-duplicate pages and fabricated expertise/reviews are not acceptable delivery tactics.
+- Research source: Google Search Central, “Optimizing your website for generative AI features on Google Search,” last updated 2026-12-02: https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
