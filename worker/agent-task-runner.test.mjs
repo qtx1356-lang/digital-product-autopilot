@@ -57,7 +57,7 @@ test("supervisor health task executes and is persisted as completed", async () =
 });
 
 test("registered but not enabled task types fail closed", async () => {
-  const { DB, statements } = makeDb("prepare_deliverable");
+  const { DB, statements } = makeDb("not_enabled_task");
   const result = await processAgentTasks({ DB }, 1);
   assert.equal(result.processed, 1);
   assert.equal(result.tasks[0].status, "failed");
