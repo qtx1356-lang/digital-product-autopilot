@@ -13,8 +13,12 @@ test("dashboard render only writes to elements present in the shipped HTML", asy
   assert.notEqual(start, -1, "render() function must exist");
   assert.notEqual(end, -1, "render() function boundary must exist");
   const renderSource = script.slice(start, end);
+  const optionalIds = new Set(
+    [...renderSource.matchAll(/const\s+(\w+)\s*=\s*\$\(["']([^"']+)["']\);\s*if\s*\(\1\)\s*\1\.textContent/g)]
+      .map(match => match[2])
+  );
   const referencedIds = [...new Set([...renderSource.matchAll(/\$\(["']([^"']+)["']\)/g)].map(match => match[1]))];
-  const missing = referencedIds.filter(id => !htmlIds.has(id));
+  const missing = referencedIds.filter(id => !htmlIds.has(id) && !optionalIds.has(id));
   assert.deepEqual(missing, [], "render() references missing HTML elements");
 });
 
