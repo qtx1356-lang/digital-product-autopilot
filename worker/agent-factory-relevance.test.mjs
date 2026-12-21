@@ -11,6 +11,24 @@ test("accepts relevant Reddit small-business automation requests", () => {
   ), true);
 });
 
+test("accepts an AEO buyer-intent request", () => {
+  assert.equal(isRelevantAgentFactorySearchResult(
+    "site:reddit.com/r/SEO looking for AEO help",
+    "Looking for an AEO consultant to improve AI search visibility",
+    "Need practical SEO and AEO help for a B2B website.",
+    "https://www.reddit.com/r/SEO/comments/example"
+  ), true);
+});
+
+test("rejects topical discussion without a customer problem or buying signal", () => {
+  assert.equal(isRelevantAgentFactorySearchResult(
+    "site:reddit.com/r/artificial AI automation",
+    "AI automation is changing business workflows",
+    "A general discussion of new artificial intelligence tools.",
+    "https://www.reddit.com/r/artificial/comments/example"
+  ), false);
+});
+
 test("rejects unrelated sports pages returned by broad search", () => {
   assert.equal(isRelevantAgentFactorySearchResult(
     'site:reddit.com/r/smallbusiness looking for AI automation',
@@ -23,8 +41,8 @@ test("rejects unrelated sports pages returned by broad search", () => {
 test("enforces the requested site domain for site-qualified queries", () => {
   assert.equal(isRelevantAgentFactorySearchResult(
     "site:quora.com small business AI automation",
-    "AI automation for customer support",
-    "A small business owner asks for a chatbot.",
+    "Looking for AI automation for customer support",
+    "A small business owner needs a chatbot.",
     "https://www.reddit.com/r/smallbusiness/example"
   ), false);
 });
@@ -32,8 +50,8 @@ test("enforces the requested site domain for site-qualified queries", () => {
 test("does not accept lookalike domains for site-qualified queries", () => {
   assert.equal(isRelevantAgentFactorySearchResult(
     "site:reddit.com AI automation",
-    "AI automation tools",
-    "Looking for an AI workflow tool.",
+    "Looking for AI automation tools",
+    "Need a workflow tool for a small business.",
     "https://reddit.com.attacker.example/post"
   ), false);
 });
@@ -48,6 +66,6 @@ test("accepts relevant generic website and app development leads", () => {
 });
 
 test("rejects malformed and non-HTTP source URLs", () => {
-  assert.equal(isRelevantAgentFactorySearchResult("AI automation", "AI workflow", "automation", "javascript:alert(1)"), false);
-  assert.equal(isRelevantAgentFactorySearchResult("AI automation", "AI workflow", "automation", "not-a-url"), false);
+  assert.equal(isRelevantAgentFactorySearchResult("AI automation", "Looking for AI workflow tools", "Need automation", "javascript:alert(1)"), false);
+  assert.equal(isRelevantAgentFactorySearchResult("AI automation", "Looking for AI workflow tools", "Need automation", "not-a-url"), false);
 });
