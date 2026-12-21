@@ -2025,7 +2025,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
             "Intended problem: " + agent.description,
             "Specification summary: " + String(workflow.product_summary || "Not yet generated"),
             "Rules: Lead with a genuinely useful answer or explanation, not a sales pitch. Be transparent that this is a product concept/specification and not yet a released, tested or purchasable tool. Do not invent customer testimonials, results, capabilities, integrations, benchmarks or personal experience. Do not use fake questions, fake accounts, keyword stuffing, repeated links or spam. No external link is provided. Do not ask users to DM. Keep it concise and appropriate for the channel. Return only the draft text."
-          ].join("\\n\\n");
+          ].join("\n\n");
           const generated = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", { prompt, max_tokens: 700, temperature: 0.45 });
           const candidate = String(generated?.response || "").trim();
           if (candidate.length >= 80) content = candidate.slice(0,6000);
