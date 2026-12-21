@@ -7,6 +7,9 @@ on:
       - "worker/index.js"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-research.test.mjs"
+      - "public/agent-marketplace/app.js"
+      - "public/agent-marketplace/styles.css"
+      - "worker/migrations/0016_agent_public_demo_usage.sql"
       - ".github/workflows/agent-factory-ci.yml"
   pull_request:
     branches: [main]
@@ -31,6 +34,8 @@ jobs:
         run: |
           node --check worker/index.js
           node --check worker/agent-factory-research.js
+          node --check public/agent-marketplace/app.js
+          test -s worker/migrations/0016_agent_public_demo_usage.sql
       - name: Test Agent Factory research rotation
         run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
       - name: Run existing business discovery regression tests
