@@ -10,11 +10,12 @@ import {
   createBusinessOutreachDraft,
   isValidPublicEmail
 } from "./business-discovery.js";
+import { runProjectDeliveryAgentTask } from "./project-delivery-agent.js";
 
 const SUPPORTED_TASKS = new Set([
   "coordinate", "health_check", "discover_businesses", "audit_website",
   "run_pagespeed", "verify_business", "verify_contact", "score_opportunity",
-  "draft_proposal", "prepare_outreach"
+  "draft_proposal", "prepare_outreach", "plan_project", "prepare_deliverable", "quality_check"
 ]);
 
 async function coordinatePipeline(env) {
@@ -202,6 +203,10 @@ async function executeTask(env, task) {
     case "prepare_outreach":
       if (!businessId) throw new Error("businessId is required.");
       return createBusinessOutreachDraft(env, businessId);
+    case "plan_project":
+    case "prepare_deliverable":
+    case "quality_check":
+      return runProjectDeliveryAgentTask(env, task.task_type, payload, task.entity_id);
     default:
       throw new Error("This agent task is not enabled in the current execution release: " + task.task_type);
   }
