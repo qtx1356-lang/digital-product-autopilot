@@ -2,6 +2,7 @@
 import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBusinessOutreachDraft, createBusinessWhatsAppDraft, setBusinessWhatsAppConsent, sendBusinessWhatsAppTemplate, isValidPublicEmail } from "./business-discovery.js";
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
+import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -1892,6 +1893,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
         let parsed;
         try { parsed = new URL(String(item.url || "")); } catch { continue; }
         if (!["http:","https:"].includes(parsed.protocol) || !String(item.title || "").trim()) continue;
+        if (!isRelevantAgentFactorySearchResult(query,item.title,item.content,parsed.href)) continue;
         if (candidates.some(existing => existing.url === parsed.href)) continue;
         candidates.push({ title: String(item.title).slice(0,240), url: parsed.href, snippet: String(item.content || "").slice(0,900), query });
       }
