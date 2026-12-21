@@ -1817,10 +1817,52 @@ async function runAgentFactoryTool(name, args = {}) {
   throw new Error("This tool is not in the Agent Factory safe-tool allowlist.");
 }
 
+async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
+  const summary = { checked: 0, scored: 0, autoCreated: 0, errors: [] };
+  if (!env.DB || !env.AI) return { ...summary, skipped: true, reason: "D1 or Workers AI binding unavailable." };
+  const rows = await env.DB.prepare("SELECT id,problem,audience,evidence_url,evidence_summary FROM af_opportunities WHERE status='research_candidate' AND demand_score=0 AND competition_score=0 AND willingness_to_pay_score=0 ORDER BY created_at ASC LIMIT ?").bind(Math.max(1,Math.min(10,limit))).all();
+  const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
+  let autoCreatedToday = Number(todayCount?.count || 0);
+  for (const row of rows.results || []) {
+    summary.checked++;
+    try {
+      const prompt = "Re-score this previously saved public demand lead using only its supplied evidence. Search snippets are weak evidence and may be incomplete. Do not invent facts. Return only JSON: {\\"demand_score\\":0,\\"competition_score\\":0,\\"willingness_to_pay_score\\":0,\\"commercial_fit\\":\\"low|medium|high\\",\\"rationale\\":\\"short evidence-based explanation\\"}. Scores 0-100; competition_score means opportunity attractiveness after considering competition (higher = more room to differentiate). Use low scores when buyer intent or willingness to pay is not explicit.\nProblem: " + String(row.problem || "").slice(0,240) + "\nAudience: " + String(row.audience || "").slice(0,240) + "\nEvidence URL: " + String(row.evidence_url || "").slice(0,1000) + "\nEvidence summary: " + String(row.evidence_summary || "").slice(0,1800);
+      const answer = await env.AI.run(env.AI_MODEL || "@cf/google/gemma-4-26b-a4b-it",{prompt,max_tokens:350,temperature:0.1});
+      const raw = String(answer?.response || answer?.output || "");
+      const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
+      if (start < 0 || end <= start) throw new Error("Model returned no JSON scoring result.");
+      const score = JSON.parse(raw.slice(start,end+1));
+      const demand = Math.max(0,Math.min(100,Math.round(Number(score.demand_score)||0)));
+      const competition = Math.max(0,Math.min(100,Math.round(Number(score.competition_score)||0)));
+      const willingness = Math.max(0,Math.min(100,Math.round(Number(score.willingness_to_pay_score)||0)));
+      const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
+      const status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
+      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,(String(row.evidence_summary || "") + "\\nAI re-score: " + rationale).slice(0,2000),row.id).run();
+      summary.scored++;
+      if (autoCreatedToday < 2 && status === "research_candidate" && demand >= 60 && competition >= 45 && willingness >= 50) {
+        const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
+        const name = String(row.problem || "Research-derived AI assistant").replace(/\\s+/g," ").trim().slice(0,88);
+        const slug = name.toLowerCase().normalize("NFKD").replace(/[\\u0300-\\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
+        const input = { workflowDraft: "Reassess this evidence-led problem and design a narrow, testable assistant. Validate the original source and identify all assumptions. Evidence URL: " + String(row.evidence_url || ""), safetyDraft: "Research-derived draft only. No external account access, code execution, outbound messaging, payments or publishing. Require owner review and real customer validation before release.", billing: "both", oneTimePriceMinor: 0, monthlyPriceMinor: 0 };
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO af_agents (id,opportunity_id,name,slug,category,description,target_customer,status) VALUES (?,?,?,?,?,?,?,'queued')").bind(agentId,row.id,name,"Research-derived prototype",String(row.evidence_summary || "").slice(0,1800),String(row.audience || "To validate with original audience").slice(0,300),"To validate with original audience"),
+          env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'product_spec','queued',?)").bind(runId,agentId,JSON.stringify(input))
+        ]);
+        summary.autoCreated++;
+        autoCreatedToday++;
+      }
+    } catch (error) {
+      summary.errors.push(String(error?.message || error).slice(0,160));
+    }
+  }
+  return summary;
+}
+
 async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) {
   if (!env.DB) return { queries: 0, saved: 0, skipped: true };
+  const rescoring = await rescoreUnscoredAgentFactoryOpportunities(env, 4);
   const selected = selectAgentFactoryResearchQueries(Date.now(), queryLimit);
-  const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, autoCreated: 0, errors: [] };
+  const summary = { queries: 0, found: 0, saved: 0, duplicates: 0, scored: 0, autoCreated: Number(rescoring.autoCreated || 0), rescoring, errors: [] };
   const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
   let autoCreatedToday = Number(todayCount?.count || 0);
   const candidates = [];
