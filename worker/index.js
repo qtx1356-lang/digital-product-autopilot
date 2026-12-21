@@ -1923,8 +1923,9 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
   try {
     if (path === "/overview" && request.method === "GET") {
       const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM af_opportunities) AS opportunities,(SELECT COUNT(*) FROM af_agents) AS agents,(SELECT COUNT(*) FROM af_agents WHERE status='ready_for_review') AS ready_for_review,(SELECT COUNT(*) FROM af_listings WHERE status='published') AS published,(SELECT COUNT(*) FROM af_promotion_drafts) AS promotions,(SELECT COUNT(*) FROM af_orders WHERE status='paid') AS paid_orders,(SELECT COALESCE(SUM(amount_minor),0) FROM af_orders WHERE status='paid') AS revenue_minor").first();
+      const lastResearch = await env.DB.prepare("SELECT created_at,details FROM activity_log WHERE event_type='agent_factory_research' ORDER BY created_at DESC LIMIT 1").first();
       const runs = await env.DB.prepare("SELECT id,agent_id,stage,status,error_text,created_at,finished_at FROM af_build_runs ORDER BY created_at DESC LIMIT 8").all();
-      return withCors(json({ ...counts, runs: runs.results || [], capabilities: { ai: !!env.AI, persistentStorage: !!env.DB, scheduledQueue: true, executableCodeGeneration: false, marketplaceCheckout: false, socialPublishing: false } }), origin, allowedOrigins);
+      return withCors(json({ ...counts, last_research_at: lastResearch?.created_at || null, last_research_details: lastResearch?.details || null, runs: runs.results || [], capabilities: { ai: !!env.AI, persistentStorage: !!env.DB, scheduledQueue: true, executableCodeGeneration: false, marketplaceCheckout: false, socialPublishing: false } }), origin, allowedOrigins);
     }
     if (path === "/research/run" && request.method === "POST") {
       const lastRun = await env.DB.prepare("SELECT created_at FROM activity_log WHERE event_type='agent_factory_research' ORDER BY created_at DESC LIMIT 1").first();
