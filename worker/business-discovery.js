@@ -636,6 +636,15 @@ export async function createBusinessOutreachDraft(env, businessId) {
       await env.DB.prepare("UPDATE business_outreach_drafts SET recipient=NULL,status='blocked_invalid_recipient' WHERE id=?").bind(existing.id).run();
       return { id:existing.id, businessId, recipient:null, subject:existing.subject, body:existing.body, status:"blocked_invalid_recipient", createdAt:existing.created_at, reused:true, requiresOwnerReview:true };
     }
+    // A contact page may reveal a valid public email after the first draft was created.
+    // Refresh only an unsent draft with no recipient; never alter a sent/queued message.
+    if ((existing.status === "draft" && !existing.recipient && lead.public_email) ||
+        (existing.status === "blocked_invalid_recipient" && lead.public_email)) {
+      await env.DB.prepare("UPDATE business_outreach_drafts SET recipient=?,status='draft' WHERE id=?")
+        .bind(lead.public_email, existing.id).run();
+      existing.recipient = lead.public_email;
+      existing.status = "draft";
+    }
     if (existing.status !== "blocked_unverified_prospect") return { id:existing.id, businessId, recipient:existing.recipient, subject:existing.subject, body:existing.body, status:existing.status, createdAt:existing.created_at, reused:true, requiresOwnerReview:existing.status==="draft" };
     await env.DB.prepare("UPDATE business_outreach_drafts SET status='superseded' WHERE id=?").bind(existing.id).run();
   }
