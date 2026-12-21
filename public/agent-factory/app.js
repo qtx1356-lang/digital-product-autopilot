@@ -54,6 +54,8 @@
     $("#stat-agents").textContent=Number(o.agents||0);
     $("#stat-published").textContent=Number(o.published||0);
     $("#stat-promos").textContent=Number(o.promotions||0);
+    $("#stat-sales").textContent=Number(o.paid_orders||0);
+    $("#stat-revenue").textContent="₹"+(Number(o.revenue_minor||0)/100).toLocaleString("en-IN",{maximumFractionDigits:0});
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
     $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
