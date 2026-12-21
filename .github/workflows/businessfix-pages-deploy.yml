@@ -28,7 +28,12 @@ jobs:
           test -s public/freelancing.html
           test -s public/freelancing.css
           test -s public/freelancing.js
+          test -s public/agent-factory/index.html
+          test -s public/agent-factory/styles.css
+          test -s public/agent-factory/app.js
           node --check public/freelancing.js
+          node --check public/agent-factory/app.js
+          grep -qi 'Agent Factory' public/agent-factory/index.html
           grep -qi "BusinessFix AI" public/freelancing.html
           echo "BusinessFix dashboard entry point and required assets are present."
 
