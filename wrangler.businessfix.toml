@@ -1,6 +1,7 @@
 name = "businessfix-ai-api"
 main = "worker/index.js"
 compatibility_date = "2026-11-30"
+compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 preview_urls = true
 
@@ -20,7 +21,7 @@ binding = "ASSETS"
 run_worker_first = true
 
 [triggers]
-crons = ["30 4-22/2 * * *", "*/15 * * * *", "0 2,14 * * *"]
+crons = ["30 4-22/2 * * *", "*/15 * * * *", "*/5 * * * *", "0 2,14 * * *"]
 
 [ai]
 binding = "AI"
@@ -42,3 +43,16 @@ class_name = "ProjectExecutionWorkflow"
 
 [workflows.concurrency]
 limit = 3
+
+[[durable_objects.bindings]]
+name = "SUPERVISOR"
+class_name = "SupervisorAgent"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SupervisorAgent"]
+
+[[workflows]]
+name = "businessfix-agent-approval"
+binding = "AGENT_APPROVAL_WORKFLOW"
+class_name = "AgentApprovalWorkflow"

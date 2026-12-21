@@ -549,12 +549,39 @@ export async function setBusinessWhatsAppConsent(env, businessId, input = {}) {
   return { businessId, whatsappOptIn: true, phone: lead.phone_number };
 }
 
-export async function sendBusinessWhatsAppTemplate(env, businessId) {
+export function buildBusinessWhatsAppApprovalPayload(env, lead, draft) {
+  const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
+  const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
+  return {
+    channel: "whatsapp",
+    businessId: String(lead.id),
+    businessName: String(lead.business_name),
+    draftId: String(draft.id),
+    recipient: String(lead.phone_number),
+    websiteUrl: String(lead.website_url),
+    summary,
+    recommendedOffer: String(lead.recommended_offer || "Website and AEO improvement plan"),
+    templateName: String(env.WHATSAPP_TEMPLATE_NAME || ""),
+    templateLanguage: String(env.WHATSAPP_TEMPLATE_LANGUAGE || "en"),
+    phoneNumberId: String(env.WHATSAPP_PHONE_NUMBER_ID || ""),
+    graphApiVersion: String(env.WHATSAPP_GRAPH_API_VERSION || "v27.0"),
+    consentSource: String(lead.whatsapp_opt_in_source || ""),
+    consentAt: String(lead.whatsapp_opt_in_at || "")
+  };
+}
+
+export async function sendBusinessWhatsAppTemplate(env, businessId, expectedPayload = null, approvalId = null) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before sending WhatsApp outreach.");
   if (!lead.phone_number || Number(lead.whatsapp_opt_in) !== 1 || !lead.whatsapp_opt_in_source) throw new Error("WhatsApp sending is blocked until explicit opt-in is recorded and verified.");
   if (!env.WHATSAPP_ACCESS_TOKEN || !env.WHATSAPP_PHONE_NUMBER_ID || !env.WHATSAPP_TEMPLATE_NAME) throw new Error("Configure WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID and an approved WHATSAPP_TEMPLATE_NAME in Cloudflare secrets first.");
+  if (expectedPayload) {
+    const draft = await env.DB.prepare("SELECT id,business_id,channel,recipient,status FROM business_outreach_drafts WHERE id=? AND business_id=? AND channel='whatsapp' LIMIT 1").bind(expectedPayload.draftId,businessId).first();
+    if (!draft || draft.status !== "draft" || draft.recipient !== lead.phone_number) throw new Error("The WhatsApp draft changed or is no longer sendable. Request a fresh approval.");
+    const currentSnapshot = buildBusinessWhatsAppApprovalPayload(env,lead,draft);
+    if (JSON.stringify(currentSnapshot) !== JSON.stringify(expectedPayload)) throw new Error("The WhatsApp recipient, consent record or approved template details changed. Request a fresh approval.");
+  }
 
   const aeo = JSON.parse(lead.aeo_findings_json || "[]").filter(f => Number(f.points) > 0);
   const summary = aeo.slice(0,2).map(f => f.label).join("; ") || "AI answer readiness improvements";
@@ -564,8 +591,8 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
   // Keep ambiguous attempts locked: Meta may have accepted a message even if the
   // network response was lost. Manual reconciliation is safer than duplicate contact.
   const attemptId = crypto.randomUUID();
-  const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending','{}')")
-    .bind(attemptId,businessId,lead.phone_number).run();
+  const lock = await env.DB.prepare("INSERT OR IGNORE INTO business_channel_events (id,business_id,channel,event_type,recipient,status,details_json) VALUES (?,?, 'whatsapp','send_started',?,'pending',?)")
+    .bind(attemptId,businessId,lead.phone_number,JSON.stringify({approvalId,draftId:expectedPayload?.draftId||null})).run();
   if (Number(lock.meta?.changes || 0) !== 1) throw new Error("A WhatsApp message is already sending or was previously accepted for this business.");
 
   const failAttempt = async (details) => {
@@ -604,15 +631,21 @@ export async function sendBusinessWhatsAppTemplate(env, businessId) {
         : "WhatsApp API send failed: " + String(details.error || "Check template approval, token, phone number ID and recipient format").slice(0,180));
     }
     const messageId = payload.messages?.[0]?.id || null;
-    await env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
-      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API"}),attemptId).run();
-    await env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
+    const eventUpdate=env.DB.prepare("UPDATE business_channel_events SET event_type='message_accepted',provider_message_id=?,status='accepted',details_json=? WHERE id=?")
+      .bind(messageId,JSON.stringify({provider:"Meta WhatsApp Cloud API",approvalId,draftId:expectedPayload?.draftId||null}),attemptId);
+    const leadUpdate=env.DB.prepare("UPDATE business_leads SET status='contacted',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId);
+    if(approvalId){
+      await env.DB.batch([eventUpdate,leadUpdate,env.DB.prepare("UPDATE business_outreach_drafts SET status='sent',approved_at=CURRENT_TIMESTAMP,sent_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'").bind(expectedPayload.draftId),env.DB.prepare("UPDATE agent_approvals SET execution_status='executed',execution_completed_at=CURRENT_TIMESTAMP,execution_result_json=? WHERE id=? AND execution_status='started'").bind(JSON.stringify({messageId,recipient:lead.phone_number}),approvalId),env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('business_whatsapp_sent','business',?,?,?)").bind(businessId,"BusinessFix WhatsApp template accepted by Meta",JSON.stringify({recipient:lead.phone_number,messageId,approvalId}))]);
+    }else{
+      await eventUpdate.run();
+      await leadUpdate.run();
+    }
     return { businessId, phone: lead.phone_number, messageId, status: "accepted_by_provider" };
   } catch (error) {
     const current = await env.DB.prepare("SELECT event_type FROM business_channel_events WHERE id=?").bind(attemptId).first();
     if (current?.event_type === "send_started") {
       await env.DB.prepare("UPDATE business_channel_events SET status='uncertain',details_json=? WHERE id=?")
-        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
+        .bind(JSON.stringify({error:String(error?.message || error).slice(0,500),approvalId,draftId:expectedPayload?.draftId||null,nextStep:"Reconcile delivery with Meta before retrying; this lock intentionally blocks a duplicate."}),attemptId).run();
       throw new Error("WhatsApp delivery status is uncertain. Do not retry until the Meta message history is checked.");
     }
     throw error;
@@ -623,6 +656,7 @@ export async function createBusinessOutreachDraft(env, businessId) {
   const lead = await env.DB.prepare("SELECT * FROM business_leads WHERE id=? LIMIT 1").bind(businessId).first();
   if (!lead) throw new Error("Business lead not found.");
   if (lead.qualification_status !== "homepage_verified") throw new Error("This prospect has not passed homepage business-fit verification. Re-audit it before preparing email outreach.");
+  if (Number(lead.email_suppressed || 0) === 1) throw new Error("Email outreach is suppressed for this contact (" + String(lead.email_suppression_reason || "recipient preference") + "). Do not prepare another email draft.");
   if (lead.public_email && !isValidPublicEmail(lead.public_email, lead.website_url)) {
     await env.DB.prepare("UPDATE business_leads SET public_email=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(businessId).run();
     lead.public_email = null;

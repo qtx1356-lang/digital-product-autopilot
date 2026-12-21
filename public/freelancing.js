@@ -3,6 +3,8 @@ const TOKEN_KEY="freelancepilot.session";
 const API_BASE=location.hostname.endsWith(".workers.dev")?location.origin:"https://businessfix-ai-api.sanjivsinha06.workers.dev";
 let sessionToken=null, cloudMode=false, projectStatusFilter="";
 const $=id=>document.getElementById(id);
+function setText(id,value){const element=$(id);if(element)element.textContent=value;}
+function setHTML(id,value){const element=$(id);if(element)element.innerHTML=value;}
 const blank=()=>({opportunities:[],proposals:[],clients:[],projects:[],payments:[]});
 const authGate=$("auth-gate");
 let db=load(),toastTimer;
@@ -19,7 +21,7 @@ function money(v){return "₹"+Number(v||0).toLocaleString("en-IN")}
 function date(v){return v?new Date(v).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"Not set"}
 function dateTime(v){return v?new Date(v).toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"}):"Time not set"}
 function id(){return crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random())}
-function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),2300)}
+function toast(msg){const target=$("toast");if(!target){console.warn("Toast region is missing:",msg);return;}target.textContent=msg;target.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>target.classList.remove("show"),2300)}
 async function api(path,options={}){const response=await fetch(API_BASE+path,{...options,headers:{"content-type":"application/json",...(sessionToken?{authorization:"Bearer "+sessionToken}:{}),...(options.headers||{})}});const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||"Cloud request failed ("+response.status+")");return data}
 function fromCloud(kind,r){if(kind==="opportunities")return{id:r.id,title:r.title,client:r.client_name||"",url:r.source_url||"",budget:r.budget??"",status:r.status||"New",description:r.description||"",notes:r.notes||"",createdAt:r.created_at};
  if(kind==="proposals")return{id:r.id,opportunityId:r.opportunity_id||"",clientEmail:r.client_email||"",applicationUrl:r.application_url||"",contactMethod:r.contact_method||"",title:r.subject||"Proposal",body:String(r.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha"),status:r.status||"Draft",sentAt:r.sent_at||"",scheduledAt:r.scheduled_at||"",replyReceivedAt:r.reply_received_at||"",replyFrom:r.reply_from||"",replySubject:r.reply_subject||"",replySnippet:r.reply_snippet||"",replyClassification:r.reply_classification||"needs_review",replyDraftSubject:r.reply_draft_subject||"",replyDraftBody:r.reply_draft_body||"",replyDraftMessageId:r.reply_draft_message_id||"",deliveryStatus:r.delivery_status||"unknown",deliveryError:r.delivery_error||"",createdAt:r.created_at};
@@ -102,12 +104,144 @@ $("gmail-disconnect")?.addEventListener("click",async()=>{
  try{await api("/api/gmail/disconnect",{method:"POST",body:"{}"});await refreshGmailStatus();toast("Gmail disconnected.");}catch(error){toast(error.message);}
 });
 async function syncEmailDeliveryOnLoad(){if(!cloudMode)return;try{await api("/api/gmail/check-replies",{method:"POST",body:"{}"});const latest=await api("/api/proposals");db.proposals=latest.map(row=>fromCloud("proposals",row));render();}catch(error){console.warn("Automatic Gmail delivery sync skipped:",error?.message||error);}}
+async function refreshAgentOverview(){
+ if(!cloudMode)return;
+ try{
+  const data=await api("/api/agents/overview");
+  const counts=data.counts||{};
+  const map={queued:"queued",running:"running",waiting_approval:"waiting",completed:"completed",failed:"failed"};
+  for(const [status,id] of Object.entries(map)){const target=$("agent-count-"+id);if(target)target.textContent=Number(counts[status]||0).toLocaleString();}
+  const rows=Array.isArray(data.recent)?data.recent:[];
+  const target=$("agent-task-rows");
+  if(target)target.innerHTML=rows.length?rows.map(task=>{
+   let summary="";
+   try{
+    const result=JSON.parse(task.result_json||"null");
+    if(result&&Number.isFinite(Number(result.score)))summary='<div class="helper">Score '+Number(result.score)+'/100 · '+esc(result.fit||"")+' · '+esc(result.recommendedOffer||"")+' · '+esc(result.reasoningMode||"")+'</div>';
+    else if(result?.businessesFound!==undefined)summary='<div class="helper">'+Number(result.businessesFound)+' businesses found · '+Number(result.leadsSaved||0)+' saved</div>';
+    else if(result?.qualified!==undefined)summary='<div class="helper">'+(result.qualified?"Homepage verified":"Not qualified")+'</div>';
+    else if(result?.recipient!==undefined)summary='<div class="helper">'+(result.recipient?"Draft recipient: "+esc(result.recipient):"Draft created without a verified recipient")+'</div>';
+   }catch{}
+   return '<tr><td>'+esc(task.agent_role)+'</td><td>'+esc(task.task_type)+summary+'</td><td><span class="status-pill">'+esc(task.status)+'</span></td><td>'+Number(task.attempt_count||0)+' / '+Number(task.max_attempts||3)+'</td><td>'+esc(task.updated_at?date(task.updated_at):"—")+(task.error_message?'<div class="helper">'+esc(task.error_message)+'</div>':"")+'</td></tr>';
+  }).join(""):'<tr><td colspan="5" class="empty">No agent tasks yet. Run an agent cycle to start the pipeline.</td></tr>';
+  const pending=Array.isArray(data.pendingApprovals)?data.pendingApprovals:[];
+  const approvedActions=Array.isArray(data.approvedActions)?data.approvedActions:[];
+  const executionAttention=Array.isArray(data.executionAttention)?data.executionAttention:[];
+  const approvalTarget=$("agent-pending-approvals");
+  if(approvalTarget){
+   const pendingHtml=pending.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={invalidPayload:true};}
+    const detail=JSON.stringify(payload,null,2).slice(0,6000);
+    const approveLabel=item.action_type==="send_email"?"Approve & send email":item.action_type==="send_whatsapp"?"Approve & send WhatsApp":"Approve request";
+    const approvalNote=(item.action_type==="send_email"||item.action_type==="send_whatsapp")?"Approving this request immediately runs the guarded send for this exact payload. Other action types are recorded only.":"Approval records authorization only; no external executor is enabled for this action.";
+    return '<article class="discovery-panel"><div class="eyebrow">OWNER APPROVAL REQUIRED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Task '+esc(item.task_id)+' · Expires '+esc(item.expires_at?dateTime(item.expires_at):"unknown")+' · Workflow '+esc(item.workflow_status||"not started")+'</p><pre class="approval-payload">'+esc(detail)+'</pre><div class="form-actions"><button class="primary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="approved">'+esc(approveLabel)+'</button><button class="secondary-btn" type="button" data-agent-approval="'+esc(item.id)+'" data-agent-decision="rejected">Reject request</button></div><p class="helper">'+esc(approvalNote)+'</p></article>';
+   }).join("");
+   const approvedHtml=approvedActions.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
+    if(item.action_type==="send_whatsapp"&&payload.channel==="whatsapp")return '<article class="discovery-panel"><div class="eyebrow">APPROVED WHATSAPP · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · Template: '+esc(payload.templateName||"") +' · Language: '+esc(payload.templateLanguage||"") +'</p><p>Template values: '+esc(payload.summary||"") +' · '+esc(payload.recommendedOffer||"") +'</p><p class="helper">Consent evidence: '+esc(payload.consentSource||"") +' · Recorded: '+esc(payload.consentAt||"") +'</p><button class="primary-btn" type="button" data-agent-execute-whatsapp="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved WhatsApp template</button><p class="helper">The recipient opt-in and exact template parameters are rechecked immediately before sending.</p></article>';
+    if(item.action_type!=="send_email"||payload.channel!=="email")return '<article class="discovery-panel"><div class="eyebrow">APPROVED ACTION · EXECUTOR NOT ENABLED</div><h3>'+esc(item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">This action is approved but has no enabled executor in this release.</p></article>';
+    return '<article class="discovery-panel"><div class="eyebrow">APPROVED EMAIL · READY TO EXECUTE</div><h3>'+esc(payload.businessName||"Business outreach")+'</h3><p class="helper">To: '+esc(payload.recipient||"") +' · From: '+esc(payload.sender||"") +'</p><p>'+esc(payload.subject||"") +'</p><button class="primary-btn" type="button" data-agent-execute-email="'+esc(item.id)+'" data-business-id="'+esc(payload.businessId||"") +'" data-draft-id="'+esc(payload.draftId||"") +'">Execute approved email</button><p class="helper">This sends the exact approved draft once. A changed recipient or message will be rejected.</p></article>';
+   }).join("");
+   const attentionHtml=executionAttention.map(item=>{
+    let payload={};try{payload=JSON.parse(item.payload_json||"{}");}catch{payload={};}
+    const detail=item.execution_status==="uncertain"||item.execution_status==="started"?"Check Gmail Sent and provider history before any retry. Duplicate sending is intentionally locked.":item.execution_status==="failed"?"The provider definitively rejected this attempt. Correct the issue and request a fresh approval.":"A previous send lock exists; verify the existing message before taking action."; 
+    const reconcileButton=item.execution_status==="uncertain"?(payload.channel==="whatsapp"?'<div class="form-actions"><button class="primary-btn" type="button" data-agent-reconcile-whatsapp-sent="'+esc(payload.businessId||"") +'">Meta confirms accepted</button><button class="secondary-btn" type="button" data-agent-reconcile-whatsapp="'+esc(payload.businessId||"") +'">Meta confirms not accepted</button></div>':'<div class="form-actions"><button class="primary-btn" type="button" data-agent-reconcile-email-sent="'+esc(payload.businessId||"") +'">Gmail Sent confirms sent</button><button class="secondary-btn" type="button" data-agent-reconcile-email="'+esc(payload.businessId||"") +'">Gmail Sent confirms not sent</button></div>'):"";
+    return '<article class="discovery-panel"><div class="eyebrow">EXECUTION NEEDS REVIEW · '+esc(item.execution_status)+'</div><h3>'+esc(payload.businessName||item.action_type.replaceAll("_"," ")) + '</h3><p class="helper">Recipient: '+esc(payload.recipient||"not recorded")+'</p><p>'+esc(detail)+'</p>'+reconcileButton+'</article>';
+   }).join("");
+   approvalTarget.innerHTML=(pendingHtml+approvedHtml+attentionHtml)||'<div class="empty">No pending owner approvals or approved actions awaiting execution.</div>';
+   approvalTarget.querySelectorAll("[data-agent-approval]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentApproval,decision=button.dataset.agentDecision;
+    const pendingItem=pending.find(item=>item.id===approvalId);
+    let payload={};try{payload=JSON.parse(pendingItem?.payload_json||"{}");}catch{}
+    const actionLabel=pendingItem?.action_type==="send_email"?"Approve and send this exact email to "+(payload.recipient||"the reviewed recipient")+" now?":pendingItem?.action_type==="send_whatsapp"?"Approve and send this exact Meta template to the opted-in number "+(payload.recipient||"")+" now?":(decision==="approved"?"Approve":"Reject")+" this exact action request?";
+    if(!confirm(decision==="approved"?actionLabel:"Reject this exact action request?"))return;
+    button.disabled=true;
+    try{
+     await api("/api/agents/approvals/"+encodeURIComponent(approvalId)+"/decision",{method:"POST",body:JSON.stringify({decision})});
+     if(decision==="approved"&&pendingItem?.action_type==="send_email"&&payload.businessId&&payload.draftId){
+      const sent=await api("/api/businesses/"+encodeURIComponent(payload.businessId)+"/email-send",{method:"POST",body:JSON.stringify({approvalId,draftId:payload.draftId})});
+      toast("Gmail accepted the approved email to "+sent.to+".");
+     }else if(decision==="approved"&&pendingItem?.action_type==="send_whatsapp"&&payload.businessId&&payload.draftId){
+      const sent=await api("/api/businesses/"+encodeURIComponent(payload.businessId)+"/whatsapp-send",{method:"POST",body:JSON.stringify({approvalId,draftId:payload.draftId})});
+      toast("Meta accepted the approved WhatsApp template for "+sent.phone+".");
+     }else{toast(decision==="approved"?"Approval recorded. No executor is enabled for this action yet.":"Request rejected.");}
+     await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();
+    }catch(error){toast("Approval recorded or action stopped: "+error.message);button.disabled=false;await refreshAgentOverview();}
+   }));
+   approvalTarget.querySelectorAll("[data-agent-execute-email]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentExecuteEmail,businessId=button.dataset.businessId,draftId=button.dataset.draftId;
+    if(!businessId||!draftId){toast("Approved email payload is incomplete. Do not execute.");return;}
+    if(!confirm("Send this exact approved email to the reviewed recipient now?"))return;
+    button.disabled=true;button.textContent="Sending…";
+    try{const result=await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-send",{method:"POST",body:JSON.stringify({approvalId,draftId})});toast("Gmail accepted the approved email to "+result.to+".");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Email execution stopped: "+error.message);button.disabled=false;button.textContent="Execute approved email";await refreshAgentOverview();}
+   }));   approvalTarget.querySelectorAll("[data-agent-execute-whatsapp]").forEach(button=>button.addEventListener("click",async()=>{
+    const approvalId=button.dataset.agentExecuteWhatsapp,businessId=button.dataset.businessId,draftId=button.dataset.draftId;
+    if(!businessId||!draftId){toast("Approved WhatsApp payload is incomplete. Do not execute.");return;}
+    if(!confirm("Send this exact approved WhatsApp template to the opted-in recipient now?"))return;
+    button.disabled=true;button.textContent="Sending…";
+    try{const result=await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-send",{method:"POST",body:JSON.stringify({approvalId,draftId})});toast("Meta accepted the approved WhatsApp template for "+result.phone+".");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("WhatsApp execution stopped: "+error.message);button.disabled=false;button.textContent="Execute approved WhatsApp template";await refreshAgentOverview();}
+   }));
+
+   approvalTarget.querySelectorAll("[data-agent-reconcile-whatsapp]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileWhatsapp;
+    if(!businessId)return;
+    if(!confirm("Only continue after checking Meta WhatsApp message history and confirming this message was not accepted. Release the duplicate-send lock?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});toast("WhatsApp attempt reconciled. A fresh owner approval can now be requested.");await refreshAgentOverview();}
+    catch(error){toast("WhatsApp reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+
+   approvalTarget.querySelectorAll("[data-agent-reconcile-email-sent]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileEmailSent;if(!businessId)return;
+    if(!confirm("Only continue after personally checking Gmail Sent and confirming this exact email was sent. Mark the approval executed?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedSent:true})});toast("Gmail send reconciled as sent.");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Gmail reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+   approvalTarget.querySelectorAll("[data-agent-reconcile-whatsapp-sent]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileWhatsappSent;if(!businessId)return;
+    if(!confirm("Only continue after checking Meta WhatsApp message history and confirming this template was accepted. Mark the approval executed?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/whatsapp-reconcile",{method:"POST",body:JSON.stringify({confirmedSent:true})});toast("Meta WhatsApp send reconciled as accepted.");await refreshAgentOverview();await refreshBusinessLeads();await refreshActivity();}
+    catch(error){toast("Meta reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+
+   approvalTarget.querySelectorAll("[data-agent-reconcile-email]").forEach(button=>button.addEventListener("click",async()=>{
+    const businessId=button.dataset.agentReconcileEmail;
+    if(!businessId)return;
+    if(!confirm("Only continue after personally checking the connected Gmail Sent folder and confirming this email was not sent. Unlock this draft for a fresh approval?"))return;
+    button.disabled=true;
+    try{await api("/api/businesses/"+encodeURIComponent(businessId)+"/email-reconcile",{method:"POST",body:JSON.stringify({confirmedNotSent:true})});toast("Unsent email reconciled. You may request a fresh approval.");await refreshAgentOverview();}
+    catch(error){toast("Reconciliation failed: "+error.message);button.disabled=false;}
+   }));
+
+
+  }
+  const supervisor=data.supervisor||{};
+  const supervisorLabel=supervisor.lastCycleAt?" · Durable supervisor heartbeat: "+new Date(supervisor.lastCycleAt).toLocaleString():" · Durable supervisor has not recorded a cycle yet";
+  const status=$("agent-monitor-status");
+  if(status)status.textContent="Last refreshed "+new Date().toLocaleString()+" · "+rows.length+" recent task(s) shown."+supervisorLabel;
+ }catch(error){
+  const status=$("agent-monitor-status");if(status)status.textContent="Agent monitor unavailable: "+error.message+" (confirm the agent database migration has been applied).";
+ }
+}
+$("refresh-agent-monitor")?.addEventListener("click",refreshAgentOverview);
+$("run-agent-cycle")?.addEventListener("click",async()=>{
+ const button=$("run-agent-cycle");if(!cloudMode){toast("Sign in to run AI agents.");return;}
+ button.disabled=true;button.textContent="Running…";
+ try{const result=await api("/api/agents/run",{method:"POST",body:"{}"});toast("Agent cycle finished · "+(result.processed||0)+" task(s) processed.");await refreshAgentOverview();await refreshActivity();}
+ catch(error){toast("Agent cycle failed: "+error.message);}
+ finally{button.disabled=false;button.textContent="Run agent cycle";}
+});
 async function refreshActivity(){
  if(!cloudMode)return;
  try{
   const rows=await api("/api/activity");
   const target=$("overview-activity");if(!target)return;
   target.innerHTML=rows.length?rows.map(item=>card(item.summary,item.entity_type+" · "+(item.details||""),date(item.created_at),"",item.event_type)).join(""):'<div class="empty">No activity has been recorded yet.</div>';
+  await refreshAgentOverview();
  }catch(error){console.warn("Activity refresh failed:",error.message);}
 }
 
@@ -183,10 +317,10 @@ async function refreshExecutionQueue(){
  try{
   const prepared=await api("/api/execution/prepare",{method:"POST",body:"{}"});
   const data=await api("/api/execution/queue");
-  summary.textContent=data.activeProjects+" approved/active projects · "+(data.overdueProjects||0)+" overdue · "+(data.dueSoonProjects||0)+" due within 2 days · "+data.totalTasks+" tasks · "+data.blockedTasks+" blocked. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared.":"Task plans are up to date.");
+  if(summary)summary.textContent=data.activeProjects+" approved/active projects · "+(data.overdueProjects||0)+" overdue · "+(data.dueSoonProjects||0)+" due within 2 days · "+data.totalTasks+" tasks · "+data.blockedTasks+" blocked. "+(prepared.tasksCreated?prepared.tasksCreated+" new tasks prepared.":"Task plans are up to date.");
   list.innerHTML=data.projects.length?data.projects.map(p=>'<article class="discovery-card"><div class="tag">'+esc(p.status)+' · '+(p.blocked_tasks?'BLOCKED: '+p.blocked_tasks:'NO BLOCKERS RECORDED')+'</div><h3>'+esc(p.name)+'</h3><p>'+esc(p.client_name||"Client not recorded")+' · Due '+esc(p.due_date||"Not set")+'</p><p class="helper">'+p.completed_tasks+'/'+p.total_tasks+' tasks completed · '+p.active_tasks+' in progress</p><button class="secondary-btn" data-open-project-plan="'+esc(p.id)+'" type="button">Open project workspace</button></article>').join(""):'<div class="empty">No approved or active projects yet. A workspace is prepared automatically after a project is approved.</div>';
   list.querySelectorAll("[data-open-project-plan]").forEach(b=>b.addEventListener("click",()=>{const p=db.projects.find(x=>x.id===b.dataset.openProjectPlan);if(p)openProjectPlan(p);}));
- }catch(error){summary.textContent="Could not load execution queue: "+error.message;}
+ }catch(error){if(summary)summary.textContent="Could not load execution queue: "+error.message;}
 }
 $("refresh-execution-queue")?.addEventListener("click",()=>refreshExecutionQueue());
 async function loadCloudWorkspace(){
@@ -212,8 +346,10 @@ async function loadCloudWorkspace(){
  $("mode-pill").innerHTML="<i></i> Cloud database";
   $("workspace-logout").hidden=false;
  $("auth-gate").classList.add("hidden");
- document.querySelector(".sidebar-bottom strong").textContent="Cloud workspace";
- document.querySelector(".sidebar-bottom small").textContent="Synced with secure database";
+ const sidebarTitle=document.querySelector(".sidebar-bottom strong");
+ const sidebarSubtitle=document.querySelector(".sidebar-bottom small");
+ if(sidebarTitle)sidebarTitle.textContent="Cloud workspace";
+ if(sidebarSubtitle)sidebarSubtitle.textContent="Synced with secure database";
  const notice=document.querySelector(".notice");
  if(notice)notice.innerHTML="<strong>Cloud sync active:</strong> Your records are being stored in the secured FreelancePilot database. Local demo data in this browser has been preserved separately and has not been imported.";
  toast("Cloud workspace loaded.");
@@ -516,11 +652,11 @@ function renderAttentionCenter(){
   if(/blocked|on hold|needs input/i.test(String(p.status||"")))add("project","Project blocked: "+(p.name||p.title||"Client project"),"Review the project status and remove the blocker.","projects","Open projects");
  });
  db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/demo|test/i.test(String(p.client||"")+" "+String(p.name||""))).forEach(p=>add("payment",(p.status==="Overdue"?"Overdue payment: ":"Payment awaiting collection: ")+(p.name||p.client||"Client payment"),"Amount "+money(Number(p.amount)||0)+". Verify the invoice and payment status.","payments","Open payments"));
- $("attention-total").textContent=items.length;
- $("attention-replies").textContent=replies.length;
- $("attention-email").textContent=items.filter(x=>x.type==="email").length;
- $("attention-payments").textContent=items.filter(x=>x.type==="payment").length;
- $("count-attention").textContent=items.length;
+ setText("attention-total",items.length);
+ setText("attention-replies",replies.length);
+ setText("attention-email",items.filter(x=>x.type==="email").length);
+ setText("attention-payments",items.filter(x=>x.type==="payment").length);
+ setText("count-attention",items.length);
  const list=$("attention-list");
  if(!list)return;
  list.innerHTML=items.length?items.map(item=>'<article class="attention-item"><div><h3>'+esc(item.title)+'</h3><p>'+esc(item.detail)+'</p></div><button class="small-btn" type="button" data-attention-go="'+esc(item.view)+'">'+esc(item.label)+'</button></article>').join(""):'<div class="attention-empty">✓ You’re all caught up. No owner action is currently required based on the records loaded.</div>';
@@ -528,9 +664,9 @@ function renderAttentionCenter(){
 }
 function render(){
  db.proposals.forEach(p=>{p.body=String(p.body||"").replace(/\[(?:Your name|your name)\]/g,"Sanjiv Sinha")});
- const visibleProposalCount=db.proposals.filter(p=>String(p.status||"")!=="Not Interested").length;$("count-opportunities").textContent=db.opportunities.length;$("count-proposals").textContent=visibleProposalCount;
- $("stat-opportunities").textContent=db.opportunities.length;$("stat-proposals").textContent=visibleProposalCount;$("stat-sent-proposals").textContent=db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt).length;$("stat-scheduled-emails").textContent=db.proposals.filter(p=>p.status==="Scheduled").length;$("stat-projects").textContent=db.projects.filter(p=>String(p.status||"").trim()==="In progress"&&!isDemoRecord(p)).length;$("stat-projects-won").textContent=db.projects.filter(p=>["Client approved","Won"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length;$("stat-projects-delivered").textContent=db.projects.filter(p=>String(p.status||"").trim()==="Completed"&&!isDemoRecord(p)).length;$("stat-client-replies").textContent=db.proposals.filter(p=>!!p.replyReceivedAt).length;
- $("stat-due").textContent=money(db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/\b(?:demo|test)\b/i.test(String(p.client||"")+" "+String(p.name||""))).reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0));
+ const visibleProposalCount=db.proposals.filter(p=>String(p.status||"")!=="Not Interested").length;const opportunityCount=$("count-opportunities");if(opportunityCount)opportunityCount.textContent=db.opportunities.length;const proposalCount=$("count-proposals");if(proposalCount)proposalCount.textContent=visibleProposalCount;
+ setText("stat-opportunities",db.opportunities.length);setText("stat-proposals",visibleProposalCount);setText("stat-sent-proposals",db.proposals.filter(p=>p.status==="Sent"||!!p.sentAt).length);setText("stat-scheduled-emails",db.proposals.filter(p=>p.status==="Scheduled").length);setText("stat-projects",db.projects.filter(p=>String(p.status||"").trim()==="In progress"&&!isDemoRecord(p)).length);setText("stat-projects-won",db.projects.filter(p=>["Client approved","Won"].includes(String(p.status||"").trim())&&!isDemoRecord(p)).length);setText("stat-projects-delivered",db.projects.filter(p=>String(p.status||"").trim()==="Completed"&&!isDemoRecord(p)).length);setText("stat-client-replies",db.proposals.filter(p=>!!p.replyReceivedAt).length);
+ setText("stat-due",money(db.payments.filter(p=>["Pending","Overdue"].includes(String(p.status||"").trim())&&!/\b(?:demo|test)\b/i.test(String(p.client||"")+" "+String(p.name||""))).reduce((sum,p)=>sum+Math.max(0,Number(p.amount)||0),0)));
  renderAttentionCenter();
   renderRevenueGoal();
  const recent=db.opportunities.slice(0,4);$("overview-list").innerHTML=recent.length?recent.map(o=>card(o.title,o.client||o.description,date(o.createdAt),action("Draft proposal","draft",o.id)+action("View source","source",o.id),o.status)).join(""):'<div class="empty">Your pipeline is empty. Add your first opportunity.</div>';
@@ -554,7 +690,7 @@ function render(){
  $("proposals-scheduled-list").innerHTML=scheduledProposals.map(p=>card(p.title,(p.clientEmail||"")+" · Send time: "+dateTime(p.scheduledAt),date(p.createdAt),action("View proposal","view-proposal",p.id),"SCHEDULED")).join("");$("proposals-scheduled-empty").style.display=scheduledProposals.length?"none":"block";
  $("proposals-sent-list").innerHTML=sentProposals.map(p=>card(p.title,p.clientEmail||"",date(p.sentAt||p.createdAt),action("View proposal","view-proposal",p.id),p.deliveryStatus==="bounced"?"BOUNCED":p.deliveryStatus==="delivered"?"DELIVERED":"SENT")).join("");$("proposals-sent-empty").style.display=sentProposals.length?"none":"block";
  $("clients-list").innerHTML=db.clients.map(c=>card(c.name,c.email||c.website,date(c.createdAt),action("Delete","delete-client",c.id),"Client")).join("");$("clients-empty").style.display=db.clients.length?"none":"block";
- const allVisibleProjects=db.projects.filter(p=>!isDemoRecord(p));const visibleProjects=allVisibleProjects.filter(p=>!projectStatusFilter||(projectStatusFilter==="approved"?["Client approved","Won"].includes(String(p.status||"").trim()):projectStatusFilter==="progress"?String(p.status||"").trim()==="In progress":String(p.status||"").trim()==="Completed"));$("projects-list").innerHTML=visibleProjects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Create / view work plan","project-plan",p.id)+action("Create invoice / milestone","project-payment",p.id)+action("Update status","project-status",p.id),p.status)).join("");$("projects-empty").textContent=projectStatusFilter?"No projects in this status.":"No projects added yet.";$("projects-empty").style.display=visibleProjects.length?"none":"block";
+ const allVisibleProjects=db.projects.filter(p=>!isDemoRecord(p));const visibleProjects=allVisibleProjects.filter(p=>!projectStatusFilter||(projectStatusFilter==="approved"?["Client approved","Won"].includes(String(p.status||"").trim()):projectStatusFilter==="progress"?String(p.status||"").trim()==="In progress":String(p.status||"").trim()==="Completed"));$("projects-list").innerHTML=visibleProjects.map(p=>card(p.name,p.scope||p.client,date(p.due),action("Create / view work plan","project-plan",p.id)+action("Create invoice / milestone","project-payment",p.id)+action("Update status","project-status",p.id),p.status)).join("");setText("projects-empty",projectStatusFilter?"No projects in this status.":"No projects added yet.");$("projects-empty").style.display=visibleProjects.length?"none":"block";
  const visiblePayments=db.payments.filter(p=>!isDemoRecord(p));$("payments-list").innerHTML=visiblePayments.map(p=>card(p.name,(p.client||"")+" · "+money(p.amount),(p.invoiceUrl?"Invoice attached · ":"")+date(p.due),action("Print / save PDF","print-invoice",p.id)+(p.paymentLinkUrl?'<a class="small-btn" href="'+esc(p.paymentLinkUrl)+'" target="_blank" rel="noopener noreferrer">Open payment link</a>':action("Create Razorpay link","razorpay-link",p.id)),p.status)).join("");$("payments-empty").style.display=visiblePayments.length?"none":"block";
 }
 
@@ -906,7 +1042,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("[data-acti
     if(!payload.amount||payload.amount<=0)throw new Error("Enter an amount greater than zero.");
     const saved=await api("/api/payments",{method:"POST",body:JSON.stringify(payload)});
     db.payments.unshift(fromCloud("payments",saved));save();closeModal();toast("Payment milestone saved. No invoice or payment request was sent.");await refreshActivity();
-   }catch(error){$("project-payment-status").textContent=error.message;toast(error.message);submit.disabled=false;}
+   }catch(error){setText("project-payment-status",error.message);toast(error.message);submit.disabled=false;}
   };
  }
  if(a==="project-plan"){const p=db.projects.find(x=>x.id===key);if(p)await openProjectPlan(p)}
@@ -952,13 +1088,13 @@ async function refreshBusinessLeads(){
    let aeoFindings=[];try{aeoFindings=JSON.parse(row.aeo_findings_json||"[]")}catch{} const facts=[findings.slice(0,3).map(f=>f.label).join(" · "),aeoFindings.slice(0,3).map(f=>"AEO: "+f.label).join(" · ")].filter(Boolean).join(" · ")||"No confirmed homepage issue; manual review needed.";
    let replyDetails={};try{replyDetails=JSON.parse(row.email_reply_details||"{}")}catch{}
    const score=Number(row.audit_score||0);
-   const replySummary=row.email_reply_classification?" · Client reply ("+row.email_reply_classification+"): "+String(replyDetails.snippet||"").slice(0,180):"";
+   const replySummary=row.email_reply_classification?(row.email_reply_classification==="bounced"?" · Email bounced: ":" · Client reply ("+row.email_reply_classification+"): ")+String(replyDetails.snippet||"").slice(0,180):"";
    const qualified=row.qualification_status==="homepage_verified";
    const qualificationLabel=qualified?"Homepage verified":row.qualification_status==="rejected"?"Rejected — not a fit":row.qualification_status==="audit_failed"?"Audit failed — retry manually":"Legacy lead — verification required";
-   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(qualified&&row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(qualified&&!["interested","won","not_a_fit"].includes(String(row.status||"").toLowerCase())?action("Mark client interested","business-interested",row.id):"")+(qualified&&["interested","won"].includes(String(row.status||"").toLowerCase())?action("Create approved project","business-convert",row.id,"primary"):"")+(qualified&&row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+(qualified&&row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+(qualified&&row.email_reply_draft_body?action("View reply draft","business-reply-view",row.id):"")+action("Re-audit","business-audit",row.id)+(qualified?action("Mobile PageSpeed test","business-pagespeed",row.id):"")+(qualified?action("Prepare outreach draft","business-draft",row.id,"primary"):"");
-   return card(row.business_name,row.problem_summary||facts,qualificationLabel+" · "+(row.priority||"Nurture")+" lead · Priority "+Number(row.priority_score||0)+"/100 · "+String((row.priority_reasons||[]).slice(0,3).join(", "))+" · "+row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":"")+replySummary,actions,row.status||"Discovered");
+   const actions=`<a class="small-btn" href="${esc(row.website_url)}" target="_blank" rel="noopener noreferrer">Open website</a>`+(qualified&&row.phone_number?action("WhatsApp draft","business-whatsapp-draft",row.id):"")+(qualified&&!["interested","won","not_a_fit"].includes(String(row.status||"").toLowerCase())?action("Mark client interested","business-interested",row.id):"")+(qualified&&["interested","won"].includes(String(row.status||"").toLowerCase())?action("Create approved project","business-convert",row.id,"primary"):"")+(qualified&&row.contact_url?`<a class="small-btn" href="${esc(row.contact_url)}" target="_blank" rel="noopener noreferrer">Contact page</a>`:"")+(qualified&&row.email_send_state==="uncertain"?action("Reconcile email","business-email-reconcile",row.id):"")+(qualified&&row.email_reply_draft_body?action("View reply draft","business-reply-view",row.id):"")+action("Re-audit","business-audit",row.id)+(qualified?action("Mobile PageSpeed test","business-pagespeed",row.id):"")+(qualified&&!Number(row.email_suppressed)?action("Prepare outreach draft","business-draft",row.id,"primary"):"");
+   return card(row.business_name,row.problem_summary||facts,qualificationLabel+" · "+(row.priority||"Nurture")+" lead · Priority "+Number(row.priority_score||0)+"/100 · "+String((row.priority_reasons||[]).slice(0,3).join(", "))+" · "+row.market+" · "+row.segment.replace("_"," ")+" · Website issue score "+score+ " · SEO readiness "+Number(row.seo_score||0)+"/100 · AEO readiness "+Number(row.aeo_score||0)+"/100"+(row.public_email?" · "+row.public_email:"")+(row.phone_number?" · WhatsApp/phone "+row.phone_number:"")+(Number(row.email_suppressed)===1?" · EMAIL SUPPRESSED: "+String(row.email_suppression_reason||"recipient preference"):"")+(Number(row.whatsapp_opt_in)===1?" · WhatsApp opt-in verified":"")+(row.email_send_state==="uncertain"?" · Email send needs reconciliation":row.email_send_state==="pending"?" · Email send in progress":row.email_send_state==="accepted"?" · Email sent":"")+replySummary,actions,row.status||"Discovered");
   }).join(""):'<div class="empty">No businesses found yet. Run discovery to build the first qualified list.</div>';
-  if(status)status.textContent=rows.length+" business records loaded. Review each audit finding before outreach.";
+  if(status){const sync=data.replySync;status.textContent=rows.length+" business records loaded. "+(sync?.lastCheckedAt?"Reply monitor last checked "+dateTime(sync.lastCheckedAt)+(sync.lastError?" · Attention: "+sync.lastError:" · Last run succeeded."):"Reply monitor has not completed a scheduled check yet.")+" Review each audit finding before outreach."; }
  }catch(error){if(status)status.textContent="Could not load business leads: "+error.message;}
 }
 async function runBusinessDiscovery(){
@@ -1004,12 +1140,12 @@ $("business-leads-list")?.addEventListener("click",async event=>{
    const draft=await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-draft",{method:"POST",body:"{}"});
    const digits=String(draft.phone||"").replace(/\D/g,"");
    const waUrl="https://wa.me/"+digits+"?text="+encodeURIComponent(draft.body);
-   $("modal-body").innerHTML='<div class="eyebrow">WHATSAPP PROPOSAL · NOT SENT</div><h2>AI search and website improvement</h2><p class="helper">Recipient: '+esc(draft.phone||"No verified number")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Permission required.</strong> A publicly listed phone number is not WhatsApp marketing consent. Do not send unsolicited proposals. Use the chat link only where contact is lawful and appropriate.</div><div class="form-actions"><button class="primary-btn" id="open-business-wa" type="button" '+(draft.whatsappOptIn?'':'disabled')+'>Open WhatsApp</button><button class="secondary-btn" id="close-business-wa">Close</button></div><div class="form-grid"><label>Consent evidence (where/how permission was given)<input id="business-wa-consent-source" placeholder="e.g. Website opt-in form, date and wording"></label><label class="checkbox-row"><input id="business-wa-consent-confirm" type="checkbox"> I verified explicit WhatsApp opt-in for this number.</label></div><div class="form-actions"><button class="secondary-btn" id="save-business-wa-consent">Record verified opt-in</button>' + '<button class="secondary-btn" id="revoke-business-wa-consent" '+(draft.whatsappOptIn?'':'hidden')+'>Revoke WhatsApp opt-in</button>' + '<button class="primary-btn" id="send-business-wa-api" '+(draft.whatsappOptIn?'':'disabled')+'>Send approved WhatsApp template</button>' +'</div><p class="helper" id="business-wa-status">'+(draft.whatsappOptIn?"Opt-in already recorded. Sending still requires an approved Meta template and configured API credentials.":"API sending disabled until explicit opt-in is recorded.")+'</p>';
+   $("modal-body").innerHTML='<div class="eyebrow">WHATSAPP PROPOSAL · NOT SENT</div><h2>AI search and website improvement</h2><p class="helper">Recipient: '+esc(draft.phone||"No verified number")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Template delivery note.</strong> The API sends the configured Meta-approved template with the exact parameters shown in the approval queue. The draft above is a suggested preview, not the actual Meta template text.</div><div class="notice"><strong>Permission required.</strong> A publicly listed phone number is not WhatsApp marketing consent. Do not send unsolicited proposals. Use the chat link only where contact is lawful and appropriate.</div><div class="form-actions"><button class="primary-btn" id="open-business-wa" type="button" '+(draft.whatsappOptIn?'':'disabled')+'>Open WhatsApp</button><button class="secondary-btn" id="close-business-wa">Close</button></div><div class="form-grid"><label>Consent evidence (where/how permission was given)<input id="business-wa-consent-source" placeholder="e.g. Website opt-in form, date and wording"></label><label class="checkbox-row"><input id="business-wa-consent-confirm" type="checkbox"> I verified explicit WhatsApp opt-in for this number.</label></div><div class="form-actions"><button class="secondary-btn" id="save-business-wa-consent">Record verified opt-in</button>' + '<button class="secondary-btn" id="revoke-business-wa-consent" '+(draft.whatsappOptIn?'':'hidden')+'>Revoke WhatsApp opt-in</button>' + '<button class="primary-btn" id="send-business-wa-api" '+(draft.whatsappOptIn?'':'disabled')+'>Request owner approval for WhatsApp</button>' +'</div><p class="helper" id="business-wa-status">'+(draft.whatsappOptIn?"Opt-in already recorded. Sending still requires an approved Meta template and configured API credentials.":"API sending disabled until explicit opt-in is recorded.")+'</p>';
    $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
    $("close-business-wa").onclick=closeModal;$("open-business-wa").onclick=()=>{if(!$("open-business-wa").disabled)window.open(waUrl,"_blank","noopener,noreferrer");};
-   $("save-business-wa-consent").onclick=async()=>{try{if(!$("business-wa-consent-confirm").checked)throw new Error("Confirm that explicit opt-in was verified.");await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:true,confirmed:true,consentSource:$("business-wa-consent-source").value})});$("business-wa-status").textContent="WhatsApp opt-in recorded. You may now use the approved-template API send option.";$("send-business-wa-api").disabled=false;$("open-business-wa").disabled=false;toast("WhatsApp opt-in recorded.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}};
-   $("revoke-business-wa-consent").onclick=async()=>{if(!confirm("Record that this business has withdrawn WhatsApp permission?"))return;try{await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:false,confirmed:true,consentSource:"Owner revoked consent in dashboard"})});$("business-wa-status").textContent="WhatsApp permission withdrawn. API sending and chat launch are disabled.";$("send-business-wa-api").disabled=true;$("open-business-wa").disabled=true;$("revoke-business-wa-consent").hidden=true;toast("WhatsApp opt-in revoked.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}};
-   $("send-business-wa-api").onclick=async()=>{if(!confirm("Send the approved WhatsApp marketing template to this opted-in business now?"))return;try{$("send-business-wa-api").disabled=true;const sent=await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-send",{method:"POST",body:"{}"});$("business-wa-status").textContent="Meta accepted the message request. Message ID: "+(sent.messageId||"not returned");toast("WhatsApp message accepted by Meta.");await refreshBusinessLeads();}catch(e){$("business-wa-status").textContent=e.message;toast(e.message);}finally{$("send-business-wa-api").disabled=false;}};
+   $("save-business-wa-consent").onclick=async()=>{try{if(!$("business-wa-consent-confirm").checked)throw new Error("Confirm that explicit opt-in was verified.");await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:true,confirmed:true,consentSource:$("business-wa-consent-source").value})});setText("business-wa-status","WhatsApp opt-in recorded. You may now use the approved-template API send option.");$("send-business-wa-api").disabled=false;$("open-business-wa").disabled=false;$("revoke-business-wa-consent").hidden=false;toast("WhatsApp opt-in recorded.");await refreshBusinessLeads();}catch(e){setText("business-wa-status",e.message);toast(e.message);}};
+   $("revoke-business-wa-consent").onclick=async()=>{if(!confirm("Record that this business has withdrawn WhatsApp permission?"))return;try{await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-consent",{method:"PATCH",body:JSON.stringify({optedIn:false,confirmed:true,consentSource:"Owner revoked consent in dashboard"})});setText("business-wa-status","WhatsApp permission withdrawn. API sending and chat launch are disabled.");$("send-business-wa-api").disabled=true;$("open-business-wa").disabled=true;$("revoke-business-wa-consent").hidden=true;toast("WhatsApp opt-in revoked.");await refreshBusinessLeads();}catch(e){setText("business-wa-status",e.message);toast(e.message);}};
+   $("send-business-wa-api").onclick=async()=>{if(!confirm("Submit this consent-verified WhatsApp template request for owner approval? Nothing will be sent until approved and executed."))return;try{$("send-business-wa-api").disabled=true;const approval=await api("/api/businesses/"+encodeURIComponent(id)+"/whatsapp-approval",{method:"POST",body:JSON.stringify({draftId:draft.id})});setText("business-wa-status","WhatsApp approval requested. No message has been sent. Review the exact recipient, consent evidence and approved template in the AI Agent queue.");toast("WhatsApp approval request created. Nothing was sent.");await refreshAgentOverview();}catch(e){setText("business-wa-status",e.message);toast(e.message);}finally{$("send-business-wa-api").disabled=false;}};
    await refreshBusinessLeads();
   }else if(actionName==="business-interested"){
    if(!confirm("Confirm that this business has replied positively or explicitly expressed interest?"))return;
@@ -1021,14 +1157,14 @@ $("business-leads-list")?.addEventListener("click",async event=>{
    $("modal-body").innerHTML='<div class="eyebrow">CLIENT AGREEMENT · OWNER CONFIRMATION</div><h2>Create approved project</h2><p class="helper">Business: '+esc(lead.business_name)+' · '+esc(lead.website_url)+'</p><div class="notice"><strong>Only continue after the client has accepted.</strong> Enter the exact agreed scope, fee and deadline. This creates a client and project record; it does not send an invoice or payment link.</div><form id="business-convert-form" class="entry-form"><label>Client / contact name<input id="convert-client-name" required maxlength="160" value="'+esc(lead.business_name)+'"></label><label>Client email<input id="convert-client-email" type="email" maxlength="254" value="'+esc(lead.public_email||"")+'" placeholder="Client email"></label><label>Project name<input id="convert-project-name" required maxlength="160" value="'+esc(lead.business_name+" — agreed project")+'"></label><label>Agreed project amount (INR)<input id="convert-amount" type="number" min="1" step="0.01" required placeholder="Agreed fee"></label><label>Agreed delivery date<input id="convert-due-date" type="date" required></label><label>Agreed scope and deliverables<textarea id="convert-scope" required minlength="20" maxlength="10000" rows="5" placeholder="List the exact deliverables, exclusions and acceptance criteria agreed with the client."></textarea></label><label class="checkbox-row"><input type="checkbox" id="convert-terms-confirmed" required> I confirm the client has accepted this scope, price and delivery date.</label><div class="form-actions"><button class="primary-btn" type="submit">Create client and project</button><button class="secondary-btn" type="button" id="close-business-convert">Cancel</button></div><p class="helper" id="business-convert-status">No email, WhatsApp message, invoice or payment link will be sent by this action.</p></form>';
    $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
    $("close-business-convert").onclick=closeModal;
-   $("business-convert-form").onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type="submit"]');submit.disabled=true;submit.textContent="Creating project…";try{const result=await api("/api/businesses/"+encodeURIComponent(id)+"/convert-to-project",{method:"POST",body:JSON.stringify({clientName:$("convert-client-name").value,clientEmail:$("convert-client-email").value,projectName:$("convert-project-name").value,agreedAmount:$("convert-amount").value,dueDate:$("convert-due-date").value,scope:$("convert-scope").value,termsConfirmed:$("convert-terms-confirmed").checked})});$("business-convert-status").textContent="Project created: "+result.projectName+". Client and project records are saved. Payment setup remains a separate owner-approved step.";toast("Approved project created.");await loadCloudWorkspace();await refreshBusinessLeads();await refreshExecutionQueue();closeModal();}catch(error){$("business-convert-status").textContent=error.message;toast(error.message);}finally{submit.disabled=false;submit.textContent="Create client and project";}};
+   $("business-convert-form").onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type="submit"]');submit.disabled=true;submit.textContent="Creating project…";try{const result=await api("/api/businesses/"+encodeURIComponent(id)+"/convert-to-project",{method:"POST",body:JSON.stringify({clientName:$("convert-client-name").value,clientEmail:$("convert-client-email").value,projectName:$("convert-project-name").value,agreedAmount:$("convert-amount").value,dueDate:$("convert-due-date").value,scope:$("convert-scope").value,termsConfirmed:$("convert-terms-confirmed").checked})});setText("business-convert-status","Project created: "+result.projectName+". Client and project records are saved. Payment setup remains a separate owner-approved step.");toast("Approved project created.");await loadCloudWorkspace();await refreshBusinessLeads();await refreshExecutionQueue();closeModal();}catch(error){setText("business-convert-status",error.message);toast(error.message);}finally{submit.disabled=false;submit.textContent="Create client and project";}};
   }else if(actionName==="business-draft"){
    const draft=await api("/api/businesses/"+encodeURIComponent(id)+"/outreach-draft",{method:"POST",body:"{}"});
-   $("modal-body").innerHTML='<div class="eyebrow">BUSINESSFIX EMAIL · OWNER REVIEW</div><h2>'+esc(draft.subject)+'</h2><p class="helper">Recipient: '+esc(draft.recipient||"No public email found — email sending unavailable")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Not sent yet.</strong> A public email address is not automatically permission to send marketing. Verify the recipient, findings and applicable local marketing/privacy rules before sending.</div><div class="form-grid"><label class="checkbox-row"><input type="checkbox" id="business-email-lawful-basis"> I reviewed this recipient and confirm I have a lawful basis/required consent to contact this business.</label></div><p class="helper" id="business-email-status">Sending uses the connected sanjivsinha06@gmail.com account, with a one-email-per-hour and ten-per-day workspace limit.</p><div class="form-actions"><button class="secondary-btn" id="copy-business-draft">Copy draft</button><button class="primary-btn" id="send-business-email" '+(draft.recipient?'':'disabled')+'>Approve and send email</button><button class="secondary-btn" id="close-business-draft">Close</button></div>';
+   $("modal-body").innerHTML='<div class="eyebrow">BUSINESSFIX EMAIL · OWNER REVIEW</div><h2>'+esc(draft.subject)+'</h2><p class="helper">Recipient: '+esc(draft.recipient||"No public email found — email sending unavailable")+'</p><pre class="proposal-text">'+esc(draft.body)+'</pre><div class="notice"><strong>Not sent yet.</strong> A public email address is not automatically permission to send marketing. Verify the recipient, findings and applicable local marketing/privacy rules before sending.</div><div class="form-grid"><label class="checkbox-row"><input type="checkbox" id="business-email-lawful-basis"> I reviewed this recipient and confirm I have a lawful basis/required consent to contact this business.</label></div><p class="helper" id="business-email-status">Sending uses the connected sanjivsinha06@gmail.com account, with a one-email-per-hour and ten-per-day workspace limit.</p><div class="form-actions"><button class="secondary-btn" id="copy-business-draft">Copy draft</button><button class="primary-btn" id="send-business-email" '+(draft.recipient?'':'disabled')+'>Request owner approval</button><button class="secondary-btn" id="close-business-draft">Close</button></div>';
    $("modal").classList.add("open");$("modal").setAttribute("aria-hidden","false");
    $("close-business-draft").onclick=closeModal;
    $("copy-business-draft").onclick=()=>navigator.clipboard?.writeText(draft.body).then(()=>toast("Draft copied. Nothing was sent."),()=>toast("Copy unavailable in this browser."));
-   $("send-business-email").onclick=async()=>{if(!$("business-email-lawful-basis").checked){$("business-email-status").textContent="Confirm the lawful basis/required consent before sending.";return;}if(!confirm("Send this reviewed proposal to "+draft.recipient+" from sanjivsinha06@gmail.com?"))return;const sendButton=$("send-business-email");sendButton.disabled=true;sendButton.textContent="Sending…";try{const sent=await api("/api/businesses/"+encodeURIComponent(id)+"/email-send",{method:"POST",body:JSON.stringify({draftId:draft.id,approved:true,lawfulBasisConfirmed:true})});$("business-email-status").textContent="Gmail accepted the email to "+sent.to+". Message ID: "+sent.messageId;sendButton.textContent="Email sent";toast("BusinessFix proposal accepted by Gmail.");await refreshBusinessLeads();await refreshActivity();}catch(error){$("business-email-status").textContent=error.message;sendButton.disabled=false;sendButton.textContent="Approve and send email";toast(error.message);}};
+   $("send-business-email").onclick=async()=>{if(!$("business-email-lawful-basis").checked){setText("business-email-status","Confirm the lawful basis/required consent before requesting approval.");return;}if(!confirm("Submit this exact email draft to the owner approval queue? It will not be sent until approved and executed."))return;const sendButton=$("send-business-email");sendButton.disabled=true;sendButton.textContent="Requesting approval…";try{const approval=await api("/api/businesses/"+encodeURIComponent(id)+"/email-approval",{method:"POST",body:JSON.stringify({draftId:draft.id,lawfulBasisConfirmed:true})});setText("business-email-status","Approval requested. No email has been sent. Review and approve the exact message in the AI Agent approval queue, then execute it from that queue.");sendButton.textContent="Approval requested";toast("Email approval request created. Nothing was sent.");await refreshAgentOverview();await refreshBusinessLeads();}catch(error){setText("business-email-status",error.message);sendButton.disabled=false;sendButton.textContent="Request owner approval";toast(error.message);}};
    await refreshBusinessLeads();
   }
  }catch(error){toast(error.message);}

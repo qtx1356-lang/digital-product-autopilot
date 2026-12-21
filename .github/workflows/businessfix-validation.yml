@@ -6,6 +6,10 @@ on:
   push:
     branches: [feat/business-discovery-platform]
 
+concurrency:
+  group: businessfix-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -19,12 +23,25 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install pinned Agents SDK dependency
+        run: npm install --no-audit --no-fund
       - name: Parse Worker and dashboard JavaScript
         run: |
           node --check worker/index.js
+          node --check worker/agent-orchestration.js
+          node --check worker/agent-task-runner.js
+          node --check worker/supervisor-agent.js
+          node --check worker/agent-approvals.js
+          node --check worker/agent-approval-workflow.js
           node --check worker/business-discovery.js
+          node --check worker/business-replies.js
+          node --check worker/project-delivery-agent.js
           node --check public/freelancing.js
+      - name: Run agent orchestration policy tests
+        run: node --experimental-default-type=module --test worker/agent-orchestration.test.mjs worker/agent-task-runner.test.mjs worker/agent-approvals.test.mjs worker/project-delivery-agent.test.mjs
+      - name: Run dashboard DOM regression tests
+        run: node --experimental-default-type=module --test public/freelancing.test.mjs
       - name: Run WhatsApp consent and send-guard regression tests
-        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
+        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/business-replies.test.mjs
       - name: Validate Wrangler configuration and bundle without deploying
-        run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config wrangler.businessfix.toml --outdir=/tmp/businessfix-worker-build
