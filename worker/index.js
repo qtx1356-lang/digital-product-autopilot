@@ -2033,6 +2033,10 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       ]);
       return withCors(json({ runId,status:"queued" },202),origin,allowedOrigins);
     }
+    if (path === "/queue/process" && request.method === "POST") {
+      const result = await processAgentFactoryQueue(env, 1);
+      return withCors(json({ ...result, message: result.skipped ? result.reason : "Processed at most one queued agent specification." }),origin,allowedOrigins);
+    }
     if (path === "/runs" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT r.*,a.name AS agent_name FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all();
       return withCors(json(rows.results || []),origin,allowedOrigins);
