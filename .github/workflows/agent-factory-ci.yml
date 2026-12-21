@@ -1,0 +1,37 @@
+name: Agent Factory quality checks
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "worker/index.js"
+      - "worker/agent-factory-research.js"
+      - "worker/agent-factory-research.test.mjs"
+      - ".github/workflows/agent-factory-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "worker/index.js"
+      - "worker/agent-factory-research.js"
+      - "worker/agent-factory-research.test.mjs"
+      - ".github/workflows/agent-factory-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  agent-factory-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Validate Worker syntax
+        run: |
+          node --check worker/index.js
+          node --check worker/agent-factory-research.js
+      - name: Test Agent Factory research rotation
+        run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
+      - name: Run existing business discovery regression tests
+        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
