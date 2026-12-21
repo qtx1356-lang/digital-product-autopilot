@@ -12,5 +12,5 @@ test("BusinessFix Worker does not call the retired Llama 3.1 base model", () => 
 
 test("all Worker AI calls can use the centrally configured active model", () => {
   assert.match(wrangler, new RegExp("AI_MODEL = \"" + activeModel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\""));
-  assert.match(worker, /env\.AI_MODEL \|\| "@cf\/google\/gemma-4-26b-a4b-it"/);
+  assert.match(worker, /env\.AI_MODEL \|\| "@cf\/zai-org\/glm-4.7-flash"/);
 });
