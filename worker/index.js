@@ -2027,15 +2027,18 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
 
 export default {
   async scheduled(controller, env, ctx) {
-    if (controller.cron === "*/15 * * * *") ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
-      try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
-    }));
-    else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
+    if (controller.cron === "*/15 * * * *") {
+      ctx.waitUntil(processBusinessLeadReplies(env, 20).catch(async error => {
+        try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
+      }));
+      ctx.waitUntil(processAgentFactoryQueue(env, 1).catch(error => console.error("agent_factory_queue_failed", String(error?.message || error).slice(0,300))));
+    } else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
     }));
-    else if (controller.cron === "*/30 * * * *") ctx.waitUntil(processAgentFactoryQueue(env, 2).catch(error => console.error("agent_factory_queue_failed", String(error?.message || error).slice(0,300))));
-    else if (controller.cron === "0 */6 * * *") ctx.waitUntil(runAgentFactoryResearch(env, 2, 4).catch(error => console.error("agent_factory_research_failed", String(error?.message || error).slice(0,300))));
-    else ctx.waitUntil(runScheduledAutopilot(env));
+    else {
+      ctx.waitUntil(runScheduledAutopilot(env));
+      ctx.waitUntil(runAgentFactoryResearch(env, 2, 4).catch(error => console.error("agent_factory_research_failed", String(error?.message || error).slice(0,300))));
+    }
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
