@@ -22,13 +22,13 @@
       <button class="nav-link" data-view="marketing">↗ <span>Marketing studio</span></button>
       <button class="nav-link" data-view="settings">⚙ <span>Automation settings</span></button>
     </nav>
-    <div class="sidebar-bottom"><span class="status-dot"></span><div><strong>Foundation release</strong><small>Local workspace · integrations pending</small></div></div>
+    <div class="sidebar-bottom"><span class="status-dot"></span><div><strong>Cloud-connected release</strong><small>Research, AI specs and limited demos active</small></div></div>
   </aside>
   <main class="main">
     <header class="topbar"><div class="crumb">AI Agent Factory <span>/</span> <strong id="crumb">Overview</strong></div><div class="top-right"><span class="mode-pill">SEMI-AUTONOMOUS</span><button id="logout" class="small-btn" hidden>Sign out</button><span class="avatar">AF</span></div></header>
     <section class="view active" id="view-overview">
       <div class="hero"><div><div class="eyebrow">YOUR AI PRODUCT BUSINESS</div><h1>Build useful agents.<br><em>Grow a product business.</em></h1><p>Discover real problems, design AI agents, validate quality and prepare products for sale.</p></div><button class="primary" data-go="factory">＋ Create an agent brief</button></div>
-      <div class="notice"><b>Connected foundation:</b> Opportunities, agent specifications, build runs and promotion drafts are stored in the Cloudflare database. Web search and AI-assisted specification generation are connected. Generated executable code, live product checkout and social publishing are not enabled.</div>
+      <div class="notice"><b>Connected foundation:</b> Opportunities, agent specifications, build runs and promotion drafts are stored in the Cloudflare database. Web research, AI-assisted specification generation and limited public demos for approved releases are connected. Arbitrary code execution, checkout and social auto-publishing are not enabled.</div>
       <div class="stats">
         <article class="stat"><span>Opportunity ideas</span><strong id="stat-opps">0</strong><small>Saved research records</small></article>
         <article class="stat"><span>Agent briefs</span><strong id="stat-agents">0</strong><small>Designed in the factory</small></article>
@@ -49,7 +49,7 @@
       <div class="page-head"><div class="eyebrow">AGENTS 02–04 · PRODUCT ENGINEERING</div><h1>Agent factory</h1><p>Define the job, tools, boundaries and success criteria for a sellable agent.</p></div>
       <form class="panel form wide-form" id="agent-form">
         <div class="form-grid"><label>Agent name<input name="name" required maxlength="80" placeholder="e.g. Local Review Response Assistant"></label><label>Category<select name="category"><option>Business automation</option><option>SEO & AEO</option><option>Website & app development</option><option>Marketing & content</option><option>Research & analytics</option><option>Customer support</option><option>Industry-specific</option></select></label><label class="full">Customer problem<textarea name="problem" required rows="2" placeholder="What recurring, valuable task will this agent solve?"></textarea></label><label>Target customer<input name="audience" required placeholder="Who will buy it?"></label><label>One-time purchase price (INR)<input name="oneTimePrice" type="number" min="0" value="999"></label><label>Monthly subscription price (INR)<input name="monthlyPrice" type="number" min="0" value="299"></label><label class="full">Agent workflow<textarea name="workflow" rows="3" placeholder="Inputs → steps → tools → outputs. Be specific."></textarea></label><label class="full">Safety boundaries<textarea name="safety" rows="2" placeholder="Data access limits, actions requiring approval, prohibited actions…"></textarea></label></div>
-        <div class="form-foot"><span class="muted">Creates a specification only. Code generation and automated tests require model and execution integrations.</span><button class="primary" type="submit">Create agent specification ↗</button></div>
+        <div class="form-foot"><span class="muted">Creates a reviewed specification and queues an AI-assisted design pass. It does not generate executable software or run production code.</span><button class="primary" type="submit">Create agent specification ↗</button></div>
       </form>
       <div class="panel"><div class="panel-head"><div><h2>Build queue</h2><p>Queued and reviewed agent specifications.</p></div><button class="secondary-btn" id="process-build-queue" type="button">Process next build now ↻</button></div><div id="factory-list" class="empty">No agent specifications yet.</div></div>
     </section>
