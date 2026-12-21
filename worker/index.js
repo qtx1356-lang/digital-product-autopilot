@@ -1885,8 +1885,8 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
   const candidates = [];
   for (const query of selected) {
     try {
-      const siteMatch = query.match(/(?:^|\\s)site:([a-z0-9.-]+)/i);
-      const allowedHost = siteMatch ? siteMatch[1].replace(/^www\\./i,"").toLowerCase() : "";
+      const siteMatch = query.match(/(?:^|\s)site:([a-z0-9.-]+)/i);
+      const allowedHost = siteMatch ? siteMatch[1].replace(/^www\./i,"").toLowerCase() : "";
       const results = await searchPublicWebFallback(query, 6, allowedHost);
       summary.queries++;
       summary.found += results.length;
