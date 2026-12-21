@@ -109,3 +109,12 @@ No Agents SDK Durable Object class, Workflow-based pipeline, approval decision A
 ### Deployment boundary
 
 The agent ledger migration 0015, approval integrity migration 0016, approved-action execution migration 0017, SQLite Durable Object migration and the `AGENT_APPROVAL_WORKFLOW` binding are branch changes only. They have not been applied to the production database or Worker.
+
+## Project delivery agent execution (PR #76 follow-on, 2026-12-21)
+
+- Enables the delivery role's `plan_project`, `prepare_deliverable`, and `quality_check` tasks in the D1 task runner.
+- `plan_project` and `prepare_deliverable` delegate to the existing `ProjectExecutionWorkflow`; they only start or resume work for projects in Client approved, In progress, or Review status.
+- Workflow IDs are persisted in `project_workspaces`; existing running workflows are reused and errored instances are restarted. The workflow's existing atomic project-task claims and artifact deduplication remain the production guardrails.
+- `quality_check` performs deterministic structural checks on a specific artifact: substantive length, readable structure, unresolved placeholders, and explicit acceptance-criteria coverage. It stores a versioned QA report and activity-log event.
+- This is not a factual correctness guarantee. Owner review remains mandatory. No agent publishes to a live site, sends client replies, creates payment links, commits scope/price, or confirms final delivery.
+- Validation workflow now syntax-checks the new module and runs its deterministic unit tests. A successful CI run is still required before merge.
