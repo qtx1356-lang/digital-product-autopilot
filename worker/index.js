@@ -1826,7 +1826,15 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
   for (const row of rows.results || []) {
     summary.checked++;
     try {
-      const prompt = "Re-score this previously saved public demand lead using only its supplied evidence. Search snippets are weak evidence and may be incomplete. Do not invent facts. Return only JSON: {\\"demand_score\\":0,\\"competition_score\\":0,\\"willingness_to_pay_score\\":0,\\"commercial_fit\\":\\"low|medium|high\\",\\"rationale\\":\\"short evidence-based explanation\\"}. Scores 0-100; competition_score means opportunity attractiveness after considering competition (higher = more room to differentiate). Use low scores when buyer intent or willingness to pay is not explicit.\nProblem: " + String(row.problem || "").slice(0,240) + "\nAudience: " + String(row.audience || "").slice(0,240) + "\nEvidence URL: " + String(row.evidence_url || "").slice(0,1000) + "\nEvidence summary: " + String(row.evidence_summary || "").slice(0,1800);
+      const prompt = [
+        "Re-score this previously saved public demand lead using only its supplied evidence. Search snippets are weak evidence and may be incomplete. Do not invent facts.",
+        "Return only JSON with keys demand_score (0-100), competition_score (0-100, higher means more room to differentiate), willingness_to_pay_score (0-100), commercial_fit (low|medium|high), and a short evidence-based rationale.",
+        "Use low scores when buyer intent or willingness to pay is not explicit.",
+        "Problem: " + String(row.problem || "").slice(0,240),
+        "Audience: " + String(row.audience || "").slice(0,240),
+        "Evidence URL: " + String(row.evidence_url || "").slice(0,1000),
+        "Evidence summary: " + String(row.evidence_summary || "").slice(0,1800)
+      ].join("\n\n");
       const answer = await env.AI.run(env.AI_MODEL || "@cf/google/gemma-4-26b-a4b-it",{prompt,max_tokens:350,temperature:0.1});
       const raw = String(answer?.response || answer?.output || "");
       const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
