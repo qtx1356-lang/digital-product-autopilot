@@ -1927,6 +1927,10 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       return withCors(json({ ...counts, runs: runs.results || [], capabilities: { ai: !!env.AI, persistentStorage: !!env.DB, scheduledQueue: true, executableCodeGeneration: false, marketplaceCheckout: false, socialPublishing: false } }), origin, allowedOrigins);
     }
     if (path === "/research/run" && request.method === "POST") {
+      const lastRun = await env.DB.prepare("SELECT created_at FROM activity_log WHERE event_type='agent_factory_research' ORDER BY created_at DESC LIMIT 1").first();
+      if (lastRun?.created_at && Date.now() - new Date(lastRun.created_at + (String(lastRun.created_at).endsWith("Z") ? "" : "Z")).getTime() < 15 * 60 * 1000) {
+        return withCors(json({ error: "Research was run recently. Please wait at least 15 minutes before starting another manual run." },429),origin,allowedOrigins);
+      }
       const research = await runAgentFactoryResearch(env, 2, 4);
       const queue = await processAgentFactoryQueue(env, 1);
       return withCors(json({ research, queue, message: "Bounded research run completed. Review evidence and draft agents before any public release." }),origin,allowedOrigins);
