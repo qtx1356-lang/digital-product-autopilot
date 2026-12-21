@@ -17,3 +17,11 @@ test("dashboard render only writes to elements present in the shipped HTML", asy
   const missing = referencedIds.filter(id => !htmlIds.has(id));
   assert.deepEqual(missing, [], "render() references missing HTML elements");
 });
+
+test("cloud workspace login tolerates optional sidebar and modal status elements", async () => {
+  const script = await readFile(new URL("./freelancing.js", import.meta.url), "utf8");
+  assert.match(script, /if\s*\(sidebarTitle\)\s*sidebarTitle\.textContent/);
+  assert.match(script, /if\s*\(sidebarSubtitle\)\s*sidebarSubtitle\.textContent/);
+  assert.match(script, /function setText\(id,value\)/);
+  assert.doesNotMatch(script, /\$\(["'](?:project-payment-status|business-wa-status|business-convert-status|business-email-status)["']\)\?\.textContent\s*=/);
+});
