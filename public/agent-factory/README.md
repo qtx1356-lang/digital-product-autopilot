@@ -55,16 +55,14 @@ The database migration `worker/migrations/0015_ai_agent_factory.sql` creates iso
 
 ## Next implementation sequence
 
-1. Inspect and extend the existing Worker router with isolated authenticated API endpoints.
-2. Apply migration 0015 to the intended D1 database after confirming target account/environment.
-3. Replace browser storage with D1 API calls and add authentication/CSRF protections.
-4. Add a durable Workflow/Queue for research → specification → build → test → approval.
-5. Add constrained execution and evaluation harness; never auto-deploy generated code.
-6. Add artifact storage and versioned draft listings.
-7. Integrate payment checkout/webhooks and entitlement delivery.
-8. Add authorized marketing integrations and approval queue.
-9. Add schedule triggers, budgets, alerting and end-to-end tests.
+1. Build a constrained sandbox for untrusted generated code, with no production secrets and restricted network access.
+2. Generate versioned source bundles, unit tests, documentation and deployment manifests.
+3. Run functional, security, prompt-injection, dependency and cost evaluations in isolation.
+4. Add R2 artifact storage and owner-approved product releases.
+5. Integrate payment checkout/webhooks, subscription lifecycle, entitlements, refunds and customer delivery.
+6. Add authorized Quora/Reddit/LinkedIn/email integrations with per-platform rules and human approval.
+7. Add run budgets, deduplication, alerting, audit trails and end-to-end tests.
 
 ## Release status
 
-Foundation UI and isolated schema are committed. Backend routes, migration application, external credentials, schedules and production deployment remain pending verification.
+Authenticated API routes, D1 schema, scheduled research, AI specification queue and cloud-connected UI are committed. The GitHub Actions Worker and Pages deployment runs must pass their smoke tests before this release is considered live. Executable agent generation, sandbox tests, checkout and social publishing remain pending.
