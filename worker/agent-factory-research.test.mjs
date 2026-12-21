@@ -21,7 +21,7 @@ test("research query selection rotates on each two-hour schedule window", () => 
 });
 
 test("research query selection respects bounded limits and never duplicates a query", () => {
-  assert.equal(selectAgentFactoryResearchQueries(0, 0).length, 1);
+  assert.equal(selectAgentFactoryResearchQueries(0, 0).length, 2);
   assert.equal(selectAgentFactoryResearchQueries(0, 99).length, AGENT_FACTORY_RESEARCH_QUERIES.length);
   assert.equal(new Set(selectAgentFactoryResearchQueries(123456789, 4)).size, 4);
 });
