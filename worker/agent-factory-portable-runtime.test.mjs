@@ -64,7 +64,7 @@ test("passes trusted host instructions to the model and adapts read-only search"
       prompts.push(message);
       return prompts.length===1
         ? JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"customer support automation"}}]})
-        : "## Findings\\nPublic evidence is limited.";
+        : "## Findings\nPublic evidence is limited.";
     },
     tools:{public_web_search:async ({query,limit})=>{
       searches.push({query,limit});

@@ -2163,7 +2163,6 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       await env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'agent_preview','running',?)").bind(runId,agent.id,JSON.stringify({ input: userInput })).run();
       try {
         const executionContract = buildAgentFactoryExecutionContract(agent, spec);
-        const allowedTools = Array.isArray(spec.allowed_tools) ? spec.allowed_tools.map(item => String(item?.name || "")).filter(name => ["public_web_search","calculator"].includes(name)) : [];
         const manifest = {
           format: "openai-agent-factory-package",
           agent: { id: agent.id, name: agent.name, description: agent.description },
@@ -2175,7 +2174,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
             "Required deliverable sections: " + executionContract.sections.join(" | "),
             executionContract.instruction,
             "Cite source URLs when search results provide them. Distinguish evidence from assumptions. If search evidence is weak or absent, say so. Never invent sources or claim external actions."
-          ].join("\\n"),
+          ].join("\n"),
           generate: async ({ system, user }) => {
             const response = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", {
               messages: [{ role: "system", content: system }, { role: "user", content: user }],
