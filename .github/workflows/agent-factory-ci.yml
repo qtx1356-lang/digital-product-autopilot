@@ -32,6 +32,10 @@ on:
       - "worker/migrations/0016_agent_public_demo_usage.sql"
       - ".github/workflows/agent-factory-ci.yml"
       - "public/agent-factory/app.js"
+      - "worker/agent-factory-package.test.mjs"
+      - "worker/agent-factory-package.js"
+      - "worker/agent-factory-portable-runtime.test.mjs"
+      - "worker/agent-factory-portable-runtime.js"
   pull_request:
     branches: [main]
     paths:
@@ -57,6 +61,10 @@ on:
       - "worker/migrations/0018_agent_run_recovery.sql"
 
       - "public/agent-factory/app.js"
+      - "worker/agent-factory-package.test.mjs"
+      - "worker/agent-factory-package.js"
+      - "worker/agent-factory-portable-runtime.test.mjs"
+      - "worker/agent-factory-portable-runtime.js"
 permissions:
   contents: read
 
@@ -86,6 +94,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-templates.test.mjs
           node --check worker/agent-factory-executors.js
           node --experimental-default-type=module --test worker/agent-factory-executors.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-package.test.mjs
+          node --check worker/agent-factory-portable-runtime.js
+          node --experimental-default-type=module --test worker/agent-factory-portable-runtime.test.mjs
           node --check worker/agent-factory-deliverable.js
           node --experimental-default-type=module --test worker/agent-factory-deliverable.test.mjs
           node --check worker/agent-factory-release.js
