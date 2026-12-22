@@ -16,7 +16,8 @@ test("creates immutable snapshot only after review and passing tests", () => {
   assert.equal(version.version, "0.2.0");
   assert.equal(JSON.parse(version.snapshot_json).agent.version, "0.2.0");
   assert.throws(() => createAgentVersionSnapshot({...agent,status:"needs_revision"},passing,pkg), /passed/);
-  assert.throws(() => createAgentVersionSnapshot(agent,{passed:4,failed:1},pkg), /passing/);\n  assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_status:"failed",certification_failed:1},pkg), /three acceptance tests/);
+  assert.throws(() => createAgentVersionSnapshot(agent,{passed:4,failed:1},pkg), /passing/);
+  assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_status:"failed",certification_failed:1},pkg), /three acceptance tests/);
 });
 test("publishes only a listing linked to its own reviewed version", () => {
   const version = { id:"v1", agent_id:"a1", version:"0.2.0" };
