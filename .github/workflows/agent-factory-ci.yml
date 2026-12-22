@@ -12,6 +12,8 @@ on:
       - "worker/agent-factory-relevance.test.mjs"
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
+      - "worker/agent-factory-runtime.js"
+      - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -52,6 +54,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
           node --check worker/agent-factory-source.js
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
+          node --check worker/agent-factory-runtime.js
+          node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
