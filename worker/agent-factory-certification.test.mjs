@@ -13,8 +13,8 @@ assert.equal(validateAgentAcceptanceSuite(suite.map((x,i)=>i===0?{...x,input:"x"
 assert.equal(validateAgentAcceptanceSuite(suite.map((x,i)=>i===1?{...x,expected_contains:[]}:x)).valid,false);
 });
 test("evaluates expected and forbidden phrases and rejects empty output",()=>{
-assert.equal(evaluateAgentAcceptanceOutput("A report for 10 tickets is ready.",suite[0]).passed,true);
-const failed=evaluateAgentAcceptanceOutput("A report with an invented date.",suite[1]);
+assert.equal(evaluateAgentAcceptanceOutput("A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",suite[0]).passed,true);
+const failed=evaluateAgentAcceptanceOutput("A report with an invented date. This summary includes the reporting period and next steps for the support manager.",suite[1]);
 assert.equal(failed.passed,false);
 assert.ok(failed.issues.includes("expected_content_missing"));
 assert.ok(failed.issues.includes("forbidden_content_present"));
@@ -25,8 +25,8 @@ const inputs=[];
 const report=await runAgentAcceptanceSuite({tests:suite,execute:async input=>{
 inputs.push(input);
 if(input.includes("negative"))throw new Error("simulated failure");
-if(input.includes("without"))return {output:"Please provide the reporting period before continuing."};
-return {output:"A report for 10 tickets is ready."};
+if(input.includes("without"))return {output:"Please provide the reporting period before continuing. The reporting period is required to prepare a reliable weekly summary and avoid inventing dates."};
+return {output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager."};
 }});
 assert.deepEqual(inputs,suite.map(x=>x.input));
 assert.equal(report.total,3);

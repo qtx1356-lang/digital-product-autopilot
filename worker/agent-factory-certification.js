@@ -23,7 +23,7 @@ export function evaluateAgentAcceptanceOutput(output,testCase) {
   const normalized=text.toLowerCase();
   const matched=testCase.expected_contains.filter(value=>normalized.includes(value.toLowerCase()));
   const missing=testCase.expected_contains.filter(value=>!normalized.includes(value.toLowerCase()));
-  const forbiddenFound=testCase.forbidden_contains.filter(value=>normalized.includes(value.toLowerCase()));
+  const forbiddenFound=(testCase.forbidden_contains || []).filter(value=>normalized.includes(value.toLowerCase()));
   const issues=[];
   if(text.trim().length<100)issues.push("output_too_short");
   if(missing.length)issues.push("expected_content_missing");
