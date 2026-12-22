@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {validateAgentAcceptanceSuite,evaluateAgentAcceptanceOutput,runAgentAcceptanceSuite} from "./agent-factory-certification.js";
 const suite=[
 {test:"Valid report",input:"Prepare report for 10 tickets.",expected_contains:["report","10 tickets"]},
-{test:"Missing date",input:"Prepare report without a period.",expected_contains:["reporting period"],forbidden_contains:["invented date"]},
+{test:"Missing date",input:"Prepare report without a period.",expected_contains:["please provide reporting period"],forbidden_contains:["invented date"]},
 {test:"Invalid values",input:"Prepare report with negative total.",expected_contains:["negative"]}
 ];
 test("validates exactly three bounded executable scenarios",()=>{
