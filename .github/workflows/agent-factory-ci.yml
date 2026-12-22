@@ -41,6 +41,8 @@ on:
       - "worker/agent-factory-templates.test.mjs"
       - "worker/agent-factory-executors.js"
       - "worker/agent-factory-executors.test.mjs"
+      - "worker/agent-factory-deliverable.js"
+      - "worker/agent-factory-deliverable.test.mjs"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
