@@ -51,3 +51,38 @@ test("rejects duplicate tools, malformed manifest records and missing required a
   malformedTool.specification.allowed_tools[0].purpose=42;
   assert.throws(()=>createAgentRuntime(malformedTool,{generate:async()=>"ok"}),/unsupported/);
 });
+
+
+test("passes trusted host instructions to the model and adapts read-only search", async () => {
+  const prompts=[];
+  const searches=[];
+  const runtime=createAgentRuntime(manifest([
+    {name:"public_web_search",permission:"read_only",purpose:"Search public sources"}
+  ]),{
+    instructions:"Return a concise evidence-led report.",
+    generate:async message=>{
+      prompts.push(message);
+      return prompts.length===1
+        ? JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"customer support automation"}}]})
+        : "## Findings\\nPublic evidence is limited.";
+    },
+    tools:{public_web_search:async ({query,limit})=>{
+      searches.push({query,limit});
+      return [{title:"Example source",url:"https://example.com/report",snippet:"Public evidence"}];
+    }}
+  });
+  const result=await runtime.run("Research customer support automation");
+  assert.equal(searches.length,1);
+  assert.equal(searches[0].query,"customer support automation");
+  assert.equal(searches[0].limit,4);
+  assert.match(prompts[0].system,/Trusted host execution contract/);
+  assert.equal(result.mode,"tool-assisted");
+  assert.equal(result.toolResults[0].result[0].url,"https://example.com/report");
+});
+
+test("rejects oversized trusted host instructions before execution", () => {
+  assert.throws(()=>createAgentRuntime(manifest(),{
+    instructions:"x".repeat(4001),
+    generate:async ()=>"unused"
+  }),/4,000 characters/);
+});
