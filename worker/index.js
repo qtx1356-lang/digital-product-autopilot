@@ -1953,10 +1953,15 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
 
 async function processAgentFactoryQueue(env, limit = 2) {
   if (!env.DB || !env.AI) return { processed: 0, skipped: true, reason: "D1 or Workers AI binding unavailable." };
+  // Product-spec generation is inference-only: abandoned runs can be safely retried once.
+  await env.DB.batch([
+    env.DB.prepare("UPDATE af_build_runs SET status='queued',started_at=NULL,error_text='Recovered after an interrupted inference attempt.' WHERE status='running' AND stage='product_spec' AND started_at <= datetime('now','-30 minutes') AND attempt_count < 2"),
+    env.DB.prepare("UPDATE af_build_runs SET status='failed',error_text='Build stopped after two interrupted inference attempts.',finished_at=CURRENT_TIMESTAMP WHERE status='running' AND stage='product_spec' AND started_at <= datetime('now','-30 minutes') AND attempt_count >= 2")
+  ]);
   const rows = await env.DB.prepare("SELECT r.id AS run_id,r.agent_id,r.input_json,a.name,a.category,a.description,a.target_customer,a.safety_json FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.status='queued' AND r.stage='product_spec' ORDER BY r.created_at ASC LIMIT ?").bind(Math.max(1, Math.min(5, limit))).all();
-  const summary = { processed: 0, completed: 0, failed: 0 };
+  const summary = { processed: 0, completed: 0, failed: 0, recovered: true };
   for (const row of rows.results || []) {
-    const claimed = await env.DB.prepare("UPDATE af_build_runs SET status='running',started_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'").bind(row.run_id).run();
+    const claimed = await env.DB.prepare("UPDATE af_build_runs SET status='running',started_at=CURRENT_TIMESTAMP,attempt_count=attempt_count+1 WHERE id=? AND status='queued' AND attempt_count < 2").bind(row.run_id).run();
     if (!claimed.meta || !claimed.meta.changes) continue;
     summary.processed++;
     try {
