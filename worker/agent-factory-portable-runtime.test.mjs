@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 
-const manifest = (tools=[{name:"calculator",permission:"local_only"}]) => ({
+const manifest = (tools=[{name:"calculator",permission:"local_only",purpose:"Calculate safely"}]) => ({
   format:"openai-agent-factory-package",
   agent:{name:"Portable Report Agent",description:"Create a small report."},
   specification:{
@@ -26,7 +26,7 @@ test("runs a model-adapted agent and enforces the local calculator tool", async 
 });
 
 test("requires explicit host adapter for public search and blocks undeclared tools", async () => {
-  assert.throws(()=>createAgentRuntime(manifest([{name:"public_web_search",permission:"read_only"}]),{generate:async()=>"ok"}),/adapter is required/);
+  assert.throws(()=>createAgentRuntime(manifest([{name:"public_web_search",permission:"read_only",purpose:"Search public sources"}]),{generate:async()=>"ok"}),/adapter is required/);
   const runtime=createAgentRuntime(manifest(),{generate:async()=>JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"example.com"}}]})});
   const result=await runtime.run("Search example.com");
   assert.match(result.toolResults[0].error,/not declared/);
