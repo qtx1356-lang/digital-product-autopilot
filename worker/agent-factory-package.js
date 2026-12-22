@@ -1,3 +1,4 @@
+import { buildPortableRuntimeSource } from "./agent-factory-portable-runtime.js";
 const SAFE_TOOLS = new Set(["calculator", "public_web_search"]);
 
 export function buildAgentPackage(agent) {
@@ -15,18 +16,18 @@ export function buildAgentPackage(agent) {
     action: String(step?.action || "").slice(0, 700), output: String(step?.output || "").slice(0, 500)
   })) : [];
   const manifest = {
-    format: "openai-agent-factory-package", schema_version: 1,
+    format: "openai-agent-factory-package", schema_version: 2,
     agent: { id: String(agent.id), name: String(agent.name || "Untitled agent"), slug: String(agent.slug || "agent"), category: String(agent.category || "General"), description: String(agent.description || ""), target_customer: String(agent.target_customer || ""), version: "1.0.0" },
     specification: { product_summary: String(spec.product_summary || ""), workflow_steps: workflow, required_inputs: cleanList(spec.required_inputs), acceptance_tests: Array.isArray(spec.acceptance_tests) ? spec.acceptance_tests.slice(0, 40).map(item => ({ test: String(item?.test || "").slice(0,500), expected: String(item?.expected || "").slice(0,500) })) : [], allowed_tools: tools, forbidden_actions: cleanList(spec.forbidden_actions), human_approval_points: cleanList(spec.human_approval_points), data_handling: cleanList(spec.data_handling), limitations: cleanList(spec.limitations), runtime_tests: Array.isArray(spec.runtime_tests) ? spec.runtime_tests.slice(0, 20).map(item => ({ tool: String(item?.tool || ""), expression: item?.tool === "calculator" ? String(item.expression || "").slice(0,120) : undefined, expected_value: Number.isFinite(item?.expected_value) ? item.expected_value : undefined })) : [] }
   };
   const readme = [
     "# " + manifest.agent.name, "", manifest.agent.description, "",
     "## Intended customer", manifest.agent.target_customer, "",
-    "## Package contents", "- agent.json: reviewed agent specification and bounded tool declarations.", "- README.md: this usage and safety guide.", "",
+    "## Package contents", "- agent.json: reviewed agent specification and bounded tool declarations.", "- runtime.js: trusted portable runtime; no AI-generated code is executed.", "- README.md: host adapter contract and safety guide.", "",
     "## Runtime boundary", "This package contains a reviewed specification, not a self-hosting executable. It does not include credentials, private customer data, payment code, or unrestricted code execution.",
     "Only the listed deterministic/read-only tools may be enabled by a compatible host. External actions and publication require a separately implemented permissioned integration and explicit approval.", "",
     "## Release checklist", ...manifest.specification.acceptance_tests.map(item => "- " + item.test + " Expected: " + item.expected),
     "", "## Limitations", ...manifest.specification.limitations.map(item => "- " + item)
   ].join("\n");
-  return { format: manifest.format, schema_version: manifest.schema_version, files: { "agent.json": manifest, "README.md": readme }, generated_at: new Date().toISOString(), note: "Specification package only; not a standalone executable agent." };
+  return { format: manifest.format, schema_version: manifest.schema_version, files: { "agent.json": manifest, "runtime.js": buildPortableRuntimeSource(), "README.md": readme }, generated_at: new Date().toISOString(), note: "Specification package only; not a standalone executable agent." };
 }
