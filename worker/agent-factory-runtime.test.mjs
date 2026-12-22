@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
+import { buildAgentPackage } from "./agent-factory-package.js";
 
 function validSpec() {
   return {
@@ -187,4 +188,21 @@ test("fails closed when no tools are declared or the execution budget is zero", 
   assert.equal(result.results.length, 0);
   assert.equal(result.rejected, 0);
   assert.equal(result.truncated, true);
+});
+
+
+test("exports a reviewed agent as a portable, non-executable specification package", () => {
+  const spec = validSpec();
+  const packaged = buildAgentPackage({ id: "agent-1", name: "Support Report Agent", slug: "support-report-agent", category: "Operations", description: "Prepare weekly reports.", target_customer: "Small support teams", status: "ready_for_review", workflow_json: JSON.stringify(spec) });
+  assert.equal(packaged.format, "openai-agent-factory-package");
+  assert.equal(packaged.files["agent.json"].specification.allowed_tools.length, 1);
+  assert.match(packaged.files["README.md"], /not a standalone executable agent/i);
+});
+
+test("does not package agents before their specification review passes", () => {
+  assert.throws(() => buildAgentPackage({ status: "queued", workflow_json: JSON.stringify(validSpec()) }), /passed the specification review/);
+});
+
+test("does not package malformed agent specifications", () => {
+  assert.throws(() => buildAgentPackage({ status: "ready_for_review", workflow_json: "invalid" }), /missing or invalid/);
 });
