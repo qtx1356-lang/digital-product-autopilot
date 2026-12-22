@@ -11,6 +11,14 @@ export function isRelevantAgentFactorySearchResult(query, title, snippet, url) {
     const expected = siteMatch[1].replace(/^www\./i, "").toLowerCase();
     const host = parsed.hostname.toLowerCase().replace(/^www\./i, "");
     if (host !== expected && !host.endsWith("." + expected)) return false;
+
+    // Search providers sometimes ignore the requested Reddit subreddit while
+    // still returning reddit.com URLs. Enforce the full /r/<subreddit> scope.
+    const subredditMatch = String(query || "").match(/(?:^|\s)site:reddit\.com\/r\/([a-z0-9_]+)/i);
+    if (subredditMatch) {
+      const pathMatch = parsed.pathname.match(/^\/r\/([a-z0-9_]+)(?:\/|$)/i);
+      if (!pathMatch || pathMatch[1].toLowerCase() !== subredditMatch[1].toLowerCase()) return false;
+    }
   }
   const text = String(title || "") + " " + String(snippet || "");
   return TOPIC_TERMS.test(text) && BUYER_INTENT.test(text);
