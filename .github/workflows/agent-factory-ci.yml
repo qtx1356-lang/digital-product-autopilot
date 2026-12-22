@@ -7,8 +7,6 @@ on:
       - "worker/index.js"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
-      - "worker/public-search-results.js"
-      - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-relevance.js"
       - "worker/agent-factory-relevance.test.mjs"
@@ -23,6 +21,8 @@ on:
     branches: [main]
     paths:
       - "worker/index.js"
+      - "worker/public-search-results.js"
+      - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-research.test.mjs"
       - ".github/workflows/agent-factory-ci.yml"
