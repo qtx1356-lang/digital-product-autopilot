@@ -4,7 +4,17 @@ export function mergePublicSearchResults(primary = [], secondary = [], limit = 1
   const merged = [];
   const byUrl = new Map();
 
-  for (const item of [...(Array.isArray(primary) ? primary : []), ...(Array.isArray(secondary) ? secondary : [])]) {
+  const first = Array.isArray(primary) ? primary : [];
+  const second = Array.isArray(secondary) ? secondary : [];
+  // Alternate providers so one noisy result set cannot consume the entire limit
+  // before the other provider's potentially relevant results are considered.
+  const combined = [];
+  for (let index = 0; index < Math.max(first.length, second.length); index++) {
+    if (first[index]) combined.push(first[index]);
+    if (second[index]) combined.push(second[index]);
+  }
+
+  for (const item of combined) {
     if (!item || !String(item.title || "").trim()) continue;
     let parsed;
     try { parsed = new URL(String(item.url || "")); } catch { continue; }

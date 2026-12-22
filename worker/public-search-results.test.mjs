@@ -41,3 +41,19 @@ test("rejects unsafe URLs and credentials", () => {
   assert.equal(results.length, 1);
   assert.equal(results[0].title, "Good");
 });
+
+test("balances providers so one noisy provider cannot crowd out the other", () => {
+  const primary = Array.from({ length: 6 }, (_, index) => ({
+    title: "Noisy DDG " + index,
+    url: "https://noise.example/page-" + index
+  }));
+  const secondary = [{
+    title: "Potential buyer request",
+    url: "https://www.reddit.com/r/SEO/comments/123/looking_for_aeo_help",
+    content: "Looking for a consultant to implement AEO."
+  }];
+  const results = mergePublicSearchResults(primary, secondary, 6);
+  assert.equal(results.length, 6);
+  assert.ok(results.some(item => item.title === "Potential buyer request"));
+  assert.equal(results[1].title, "Potential buyer request");
+});
