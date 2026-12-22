@@ -226,6 +226,7 @@ export function summarizeAgentRun(run) {
     error: String(run.error_text || "").slice(0,400),
     createdAt: run.created_at || null,
     startedAt: run.started_at || null,
-    finishedAt: run.finished_at || null
+    finishedAt: run.finished_at || null,
+    attemptCount: Math.max(0, Number(run.attempt_count) || 0)
   };
 }
