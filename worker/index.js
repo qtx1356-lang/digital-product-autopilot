@@ -4,7 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
-import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan, reviewAgentFactorySpecification } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
