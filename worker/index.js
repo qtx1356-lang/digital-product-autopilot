@@ -4,6 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
+import { reviewAgentFactorySpecification, safeCalculate } from "./agent-factory-runtime.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -1780,48 +1781,6 @@ export class ProjectExecutionWorkflow extends WorkflowEntrypoint {
 
 
 
-function safeCalculate(expression) {
-  const source = String(expression || "").trim();
-  if (!source || source.length > 120) throw new Error("Calculator expression is empty or too long.");
-  const tokens = source.match(/\d+(?:\.\d+)?|[()+\-*/]/g) || [];
-  if (tokens.join("") !== source.replace(/\s+/g,"")) throw new Error("Calculator accepts only numbers, parentheses and + - * / operators.");
-  let index = 0;
-  function factor() {
-    const token = tokens[index++];
-    if (token === "+") return factor();
-    if (token === "-") return -factor();
-    if (token === "(") {
-      const value = expressionValue();
-      if (tokens[index++] !== ")") throw new Error("Missing closing parenthesis.");
-      return value;
-    }
-    if (token === undefined || !/^\d+(?:\.\d+)?$/.test(token)) throw new Error("Invalid calculator expression.");
-    return Number(token);
-  }
-  function term() {
-    let value = factor();
-    while (tokens[index] === "*" || tokens[index] === "/") {
-      const operator = tokens[index++];
-      const right = factor();
-      if (operator === "/" && right === 0) throw new Error("Division by zero is not allowed.");
-      value = operator === "*" ? value * right : value / right;
-    }
-    return value;
-  }
-  function expressionValue() {
-    let value = term();
-    while (tokens[index] === "+" || tokens[index] === "-") {
-      const operator = tokens[index++];
-      const right = term();
-      value = operator === "+" ? value + right : value - right;
-    }
-    return value;
-  }
-  const value = expressionValue();
-  if (index !== tokens.length || !Number.isFinite(value) || Math.abs(value) > 1e15) throw new Error("Invalid or out-of-range calculator expression.");
-  return { value };
-}
-
 function getWorkersAiText(result) {
   return String(result?.response || result?.output || result?.choices?.[0]?.message?.content || result?.choices?.[0]?.text || "").trim();
 }
@@ -2005,11 +1964,9 @@ async function processAgentFactoryQueue(env, limit = 2) {
       const first = raw.indexOf("{"), last = raw.lastIndexOf("}");
       if (first < 0 || last <= first) throw new Error("Model did not return a JSON product specification.");
       const spec = JSON.parse(raw.slice(first, last + 1));
-      const required = ["product_summary","workflow_steps","required_inputs","allowed_tools","forbidden_actions","human_approval_points","acceptance_tests","data_handling","limitations","release_checklist"];
-      const missing = required.filter(key => !(key in spec));
-      if (missing.length) throw new Error("Specification is missing required sections: " + missing.join(", "));
+      const review = reviewAgentFactorySpecification(spec);
       const workflow = { ...spec, workflowDraft: String(input.workflowDraft || "") };
-      const tools = Array.isArray(spec.allowed_tools) ? spec.allowed_tools.filter(tool => tool && ["public_web_search","calculator"].includes(String(tool.name || ""))) : [];
+      const tools = review.allowedTools;
       const safety = {
         ownerReviewRequired: true,
         generatedCodeExecution: "disabled",
@@ -2018,16 +1975,9 @@ async function processAgentFactoryQueue(env, limit = 2) {
         userBoundaries: String(input.safetyDraft || ""),
         forbiddenActions: Array.isArray(spec.forbidden_actions) ? spec.forbidden_actions : []
       };
-      const checks = [
-        ["product summary", !!String(spec.product_summary || "").trim()],
-        ["workflow steps", Array.isArray(spec.workflow_steps) && spec.workflow_steps.length >= 2],
-        ["acceptance tests", Array.isArray(spec.acceptance_tests) && spec.acceptance_tests.length >= 3],
-        ["safety boundaries", Array.isArray(spec.forbidden_actions) && spec.forbidden_actions.length > 0],
-        ["human approval", Array.isArray(spec.human_approval_points) && spec.human_approval_points.length > 0]
-      ];
-      const passed = checks.filter(item => item[1]).length;
-      const failed = checks.length - passed;
-      const report = { type: "specification_completeness_review", note: "This checks the completeness of the generated specification only. It is not an execution, security, or product functionality test.", checks: checks.map(item => ({ name: item[0], passed: item[1] })), ownerReviewRequired: true };
+      const passed = review.passed;
+      const failed = review.failed;
+      const report = { ...review.report, ownerReviewRequired: true };
       await env.DB.batch([
         env.DB.prepare("UPDATE af_agents SET workflow_json=?,tools_json=?,safety_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(workflow), JSON.stringify(tools), JSON.stringify(safety), failed ? "needs_revision" : "ready_for_review", row.agent_id),
         env.DB.prepare("UPDATE af_build_runs SET status='completed',output_json=?,finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ specification: spec, qualityReport: report }), row.run_id),
