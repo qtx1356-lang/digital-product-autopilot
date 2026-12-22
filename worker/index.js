@@ -4,7 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
-import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan, reviewAgentFactorySpecification } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -2140,7 +2140,13 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
       if (agent.status !== "ready_for_review") return withCors(json({ error: "The agent specification must finish its design review before preview. Current status: " + agent.status },409),origin,allowedOrigins);
       let spec = {};
-      try { spec = JSON.parse(agent.workflow_json || "{}"); } catch {}
+      try { spec = JSON.parse(agent.workflow_json || "{}"); } catch {
+        return withCors(json({ error: "Agent workflow specification is malformed; execution was blocked." },409),origin,allowedOrigins);
+      }
+      const specificationReview = reviewAgentFactorySpecification(spec);
+      if (specificationReview.failed > 0) {
+        return withCors(json({ error: "Agent workflow no longer passes runtime safety validation; execution was blocked.", checks: specificationReview.checks.filter(check => !check.passed).map(check => check.name) },409),origin,allowedOrigins);
+      }
       const runId = crypto.randomUUID();
       await env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'agent_preview','running',?)").bind(runId,agent.id,JSON.stringify({ input: userInput })).run();
       try {
@@ -2161,13 +2167,10 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         ].join("\n\n");
         const first = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", { messages: [{ role: "user", content: prompt }], max_tokens: 900, temperature: 0.2, chat_template_kwargs: { enable_thinking: false } });
         const firstText = getWorkersAiText(first);
-        let plan = null;
-        try {
-          const open = firstText.indexOf("{"), close = firstText.lastIndexOf("}");
-          if (open >= 0 && close > open) plan = JSON.parse(firstText.slice(open,close+1));
-        } catch {}
+        const parsedPlan = parseAgentToolPlan(firstText);
+        const plan = parsedPlan.valid ? parsedPlan : null;
         const toolExecution = await executeAgentFactoryToolCalls({
-          calls: plan && Array.isArray(plan.tool_calls) ? plan.tool_calls : [],
+          calls: plan ? plan.toolCalls : [],
           allowedTools,
           invokeTool: runAgentFactoryTool,
           maxCalls: 2
