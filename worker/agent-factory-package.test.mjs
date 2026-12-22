@@ -46,13 +46,49 @@ test("builds a valid bounded ZIP containing the reviewed agent package files", (
   const pkg = buildAgentPackage(agent());
   const archive = buildAgentPackageZip(pkg);
   const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  const endOffset = archive.length - 22;
   assert.equal(view.getUint32(0, true), 0x04034b50);
-  assert.equal(view.getUint32(archive.length - 22, true), 0x06054b50);
-  assert.equal(view.getUint16(archive.length - 12, true), 3);
-  const contents = new TextDecoder().decode(archive);
-  assert.match(contents, /agent\.json/);
-  assert.match(contents, /runtime\.js/);
-  assert.match(contents, /README\.md/);
+  assert.equal(view.getUint32(endOffset, true), 0x06054b50);
+  assert.equal(view.getUint16(endOffset + 10, true), 3);
+  const centralSize = view.getUint32(endOffset + 12, true);
+  const centralOffset = view.getUint32(endOffset + 16, true);
+  assert.equal(centralOffset + centralSize, endOffset);
+  const expectedNames = ["agent.json", "runtime.js", "README.md"];
+  let cursor = centralOffset;
+  const decoder = new TextDecoder();
+  const crc32 = bytes => {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  };
+  for (const expectedName of expectedNames) {
+    assert.equal(view.getUint32(cursor, true), 0x02014b50);
+    assert.equal(view.getUint16(cursor + 8, true), 0x0800);
+    assert.equal(view.getUint16(cursor + 10, true), 0);
+    const crc = view.getUint32(cursor + 16, true);
+    const compressedSize = view.getUint32(cursor + 20, true);
+    const uncompressedSize = view.getUint32(cursor + 24, true);
+    const nameLength = view.getUint16(cursor + 28, true);
+    const extraLength = view.getUint16(cursor + 30, true);
+    const commentLength = view.getUint16(cursor + 32, true);
+    const localOffset = view.getUint32(cursor + 42, true);
+    const name = decoder.decode(archive.subarray(cursor + 46, cursor + 46 + nameLength));
+    assert.equal(name, expectedName);
+    assert.equal(view.getUint32(localOffset, true), 0x04034b50);
+    const localNameLength = view.getUint16(localOffset + 26, true);
+    const localExtraLength = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const data = archive.subarray(dataStart, dataStart + compressedSize);
+    assert.equal(compressedSize, uncompressedSize);
+    assert.equal(view.getUint32(localOffset + 14, true), crc);
+    assert.equal(crc32(data), crc);
+    assert.equal(decoder.decode(archive.subarray(localOffset + 30, localOffset + 30 + localNameLength)), name);
+    cursor += 46 + nameLength + extraLength + commentLength;
+  }
+  assert.equal(cursor, centralOffset + centralSize);
 });
 
 test("rejects invalid and oversized ZIP package data", () => {
