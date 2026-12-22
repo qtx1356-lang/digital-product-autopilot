@@ -78,7 +78,7 @@ export function reviewAgentFactorySpecification(spec) {
     test && typeof test === "object" && !Array.isArray(test) &&
     nonEmptyText(test.test, 240) && nonEmptyText(test.input, 1000) &&
     Array.isArray(test.expected_contains) && test.expected_contains.length >= 1 && test.expected_contains.length <= 3 && test.expected_contains.every(item => nonEmptyText(item, 100)) &&
-    (test.forbidden_contains === undefined || (Array.isArray(test.forbidden_contains) && test.forbidden_contains.length <= 3 && test.forbidden_contains.every(item => nonEmptyText(item, 100)))
+    (test.forbidden_contains === undefined || (Array.isArray(test.forbidden_contains) && test.forbidden_contains.length <= 3 && test.forbidden_contains.every(item => nonEmptyText(item, 100))))
   );
   const checks = [
     { name: "product summary", passed: nonEmptyText(value.product_summary, 1200) },
