@@ -18,6 +18,10 @@ function validSpec() {
       { test: "Missing reporting period is rejected.", expected: "The user is asked for the reporting period." },
       { test: "Negative ticket totals are rejected.", expected: "The input is flagged for correction." }
     ],
+    runtime_tests: [
+      { tool: "calculator", expression: "12 + 8", expected_value: 20 },
+      { tool: "calculator", expression: "100 / 4", expected_value: 25 }
+    ],
     data_handling: ["Use only data supplied for this task."],
     limitations: ["No connection to live support platforms."],
     release_checklist: ["Review sample reports.", "Confirm data handling and limitations."]
@@ -71,4 +75,38 @@ test("rejects specs without explicit boundaries, approvals or release checks", (
   assert.equal(result.checks.find(check => check.name === "forbidden actions").passed, false);
   assert.equal(result.checks.find(check => check.name === "human approval points").passed, false);
   assert.equal(result.checks.find(check => check.name === "release checklist").passed, false);
+});
+
+
+test("executes task-specific calculator acceptance tests and reports passing cases", () => {
+  const result = reviewAgentFactorySpecification(validSpec());
+  const check = result.checks.find(item => item.name === "task-specific executable calculator tests");
+  assert.equal(check.passed, true);
+  assert.equal(check.passedCases, 2);
+  assert.equal(check.totalCases, 2);
+});
+
+test("rejects calculator runtime tests with incorrect expected results or unsafe expressions", () => {
+  const spec = validSpec();
+  spec.runtime_tests[0].expected_value = 999;
+  spec.runtime_tests[1].expression = "globalThis.process.exit()";
+  const result = reviewAgentFactorySpecification(spec);
+  const check = result.checks.find(item => item.name === "task-specific executable calculator tests");
+  assert.equal(check.passed, false);
+  assert.equal(check.passedCases, 0);
+});
+
+test("requires bounded runtime tests when a calculator tool is declared", () => {
+  const spec = validSpec();
+  spec.runtime_tests = [];
+  const result = reviewAgentFactorySpecification(spec);
+  assert.equal(result.checks.find(item => item.name === "task-specific executable calculator tests").passed, false);
+});
+
+test("rejects runtime tests for tools outside the deterministic runtime allowlist", () => {
+  const spec = validSpec();
+  spec.allowed_tools = [];
+  spec.runtime_tests = [{ tool: "public_web_search", query: "test", expected_value: 1 }];
+  const result = reviewAgentFactorySpecification(spec);
+  assert.equal(result.checks.find(item => item.name === "runtime tests use only declared deterministic tools").passed, false);
 });
