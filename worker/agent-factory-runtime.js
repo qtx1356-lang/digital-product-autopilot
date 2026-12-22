@@ -136,3 +136,43 @@ export function reviewAgentFactorySpecification(spec) {
     }
   };
 }
+
+
+const AGENT_TOOL_ARGUMENTS = Object.freeze({
+  calculator: new Set(["expression"]),
+  public_web_search: new Set(["query"])
+});
+
+export async function executeAgentFactoryToolCalls({ calls, allowedTools, invokeTool, maxCalls = 2 } = {}) {
+  if (typeof invokeTool !== "function") throw new Error("A tool executor is required.");
+  const declared = new Set((Array.isArray(allowedTools) ? allowedTools : [])
+    .map(item => typeof item === "string" ? item : String(item?.name || ""))
+    .filter(name => Object.hasOwn(AGENT_TOOL_ARGUMENTS, name)));
+  const requested = Array.isArray(calls) ? calls : [];
+  const limit = Math.max(0, Math.min(2, Number.isFinite(maxCalls) ? Math.floor(maxCalls) : 2));
+  const results = [];
+  let rejected = 0;
+  for (const call of requested.slice(0, limit)) {
+    const name = String(call?.name || "");
+    const args = call?.args;
+    if (!declared.has(name) || !args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(key => !AGENT_TOOL_ARGUMENTS[name].has(key))) {
+      results.push({ name: name.slice(0, 80), error: "Tool is not enabled or its arguments are not permitted." });
+      rejected++;
+      continue;
+    }
+    const value = String(args[name === "calculator" ? "expression" : "query"] || "").trim();
+    const valid = name === "calculator" ? value.length > 0 && value.length <= 120 : value.length >= 4 && value.length <= 240;
+    if (!valid) {
+      results.push({ name, error: "Tool input is missing or outside the allowed length." });
+      rejected++;
+      continue;
+    }
+    try {
+      const result = await invokeTool(name, { [name === "calculator" ? "expression" : "query"]: value });
+      results.push({ name, result });
+    } catch (error) {
+      results.push({ name, error: String(error?.message || error).slice(0, 300) });
+    }
+  }
+  return { results, attempted: Math.min(requested.length, limit), rejected, truncated: requested.length > limit };
+}
