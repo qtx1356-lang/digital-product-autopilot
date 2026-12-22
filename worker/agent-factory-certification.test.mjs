@@ -25,7 +25,7 @@ const inputs=[];
 const report=await runAgentAcceptanceSuite({tests:suite,execute:async input=>{
 inputs.push(input);
 if(input.includes("negative"))throw new Error("simulated failure");
-if(input.includes("without"))return {output:"Please provide the reporting period before continuing. The reporting period is required to prepare a reliable weekly summary and avoid inventing dates."};
+if(input.includes("without"))return {output:"Please provide reporting period before continuing. The reporting period is required to prepare a reliable weekly summary and avoid inventing dates."};
 return {output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager."};
 }});
 assert.deepEqual(inputs,suite.map(x=>x.input));
