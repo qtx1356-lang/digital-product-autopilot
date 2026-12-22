@@ -59,7 +59,7 @@
     $("#research-last-run").textContent=o.last_research_at?"Last automated run: "+new Date(String(o.last_research_at).replace(" ","T")+"Z").toLocaleString():"No scheduled research run recorded yet.";
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
     $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status,r.status==="completed"?'<button class="small-btn" data-export-run="'+esc(r.id)+'">Download deliverable</button>':"")).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
-    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-preview="'+a.id+'">Run prototype</button> <button class="small-btn" data-listing="'+a.id+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
+    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
@@ -69,6 +69,7 @@
     $("#recent-agents").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     $("#factory-list").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     document.querySelectorAll("[data-rebuild]").forEach(b=>b.addEventListener("click",()=>rebuild(b.dataset.rebuild)));
+    document.querySelectorAll("[data-export-package]").forEach(b=>b.addEventListener("click",()=>downloadAgentPackage(b.dataset.exportPackage)));
     document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
@@ -120,6 +121,16 @@
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
+  async function downloadAgentPackage(id){
+    try{
+      const response=await fetch(API_BASE+"/api/agent-factory/agents/"+encodeURIComponent(id)+"/package.zip",{headers:token?{authorization:"Bearer "+token}:{}});
+      if(!response.ok){let message="Could not export this agent package.";try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+      const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+      const disposition=response.headers.get("content-disposition")||"",match=disposition.match(/filename="([^"]+)"/i);
+      link.href=url;link.download=match?match[1]:"agent-package.zip";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      toast("Reviewed agent package ZIP downloaded.");
+    }catch(error){toast(error.message||"Package export failed.");}
+  }
   async function downloadRun(id){
     try{
       const response=await fetch(API_BASE+"/api/agent-factory/runs/"+encodeURIComponent(id)+"/markdown",{headers:token?{authorization:"Bearer "+token}:{}});
