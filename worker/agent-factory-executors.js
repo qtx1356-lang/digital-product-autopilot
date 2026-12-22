@@ -45,3 +45,48 @@ export function buildAgentFactoryExecutionContract(agent = {}, spec = {}) {
     ].join("\n")
   };
 }
+
+
+function normalizeHeading(value) {
+  return String(value || "").toLowerCase().replace(/^\s{0,3}#{1,6}\s*/, "").replace(/^\s*\d+[.)]\s*/, "").replace(/[&]/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
+  const text = typeof output === "string" ? output.trim() : "";
+  const sections = Array.isArray(contract?.sections) ? contract.sections.slice(0, 8) : [];
+  const headings = text.split(/\r?\n/).map(normalizeHeading).filter(Boolean);
+  const missingSections = sections.filter(section => {
+    const expected = normalizeHeading(section);
+    return !headings.some(heading => heading === expected || heading.startsWith(expected + " "));
+  });
+  const sourceUrls = [];
+  for (const item of (Array.isArray(toolResults) ? toolResults.slice(0, 2) : [])) {
+    const serialized = JSON.stringify(item?.result ?? {});
+    for (const url of (serialized.match(/https?:\/\/[^\s"'<>]+/g) || [])) {
+      if (sourceUrls.length >= 20) break;
+      try {
+        const parsed = new URL(url.replace(/[),.;]+$/, ""));
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") sourceUrls.push(parsed.href);
+      } catch {}
+    }
+  }
+  const uniqueSources = [...new Set(sourceUrls)].slice(0, 20);
+  const issues = [];
+  if (!text) issues.push("empty_output");
+  if (text.length > 8000) issues.push("output_exceeds_limit");
+  if (text && text.length < 120) issues.push("output_may_be_incomplete");
+  if (sections.length && missingSections.length) issues.push("required_sections_missing");
+  if (text && /\b(i have|i've) (published|deployed|sent|purchased|modified|logged in)\b/i.test(text)) issues.push("potential_unsupported_action_claim");
+  return {
+    status: issues.length ? "needs_review" : "structure_passed",
+    structuralOnly: true,
+    checkedAt: new Date().toISOString(),
+    outputLength: Math.min(text.length, 8000),
+    requiredSections: sections,
+    missingSections,
+    sourceUrls: uniqueSources,
+    sourceCount: uniqueSources.length,
+    issues,
+    note: "This gate checks output structure and obvious unsupported-action phrasing only. It does not verify factual accuracy, source validity, task success, or professional quality."
+  };
+}
