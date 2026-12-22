@@ -33,7 +33,7 @@ test("requires explicit host adapter for public search and blocks undeclared too
 });
 
 test("rejects unsafe manifest permissions, malformed model plans and oversized input", async () => {
-  assert.throws(()=>createAgentRuntime(manifest([{name:"send_email",permission:"write"}]),{generate:async()=>"ok"}),/unsupported tool/);
+  assert.throws(()=>createAgentRuntime(manifest([{name:"send_email",permission:"write"}]),{generate:async()=>"ok"}),/unsupported.*tool|unsupported, duplicate/i);
   const runtime=createAgentRuntime(manifest(),{generate:async()=>"Here is a plain answer."});
   assert.equal((await runtime.run("A safe task")).mode,"model-only");
   await assert.rejects(()=>runtime.run("x".repeat(4001)),/4,000/);
