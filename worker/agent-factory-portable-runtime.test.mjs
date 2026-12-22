@@ -86,3 +86,21 @@ test("rejects oversized trusted host instructions before execution", () => {
     generate:async ()=>"unused"
   }),/4,000 characters/);
 });
+
+
+test("does not execute malformed or over-budget model tool plans", async () => {
+  let searchCalls=0;
+  const runtime=createAgentRuntime(manifest([
+    {name:"public_web_search",permission:"read_only",purpose:"Search public sources"}
+  ]),{
+    generate:async ()=>JSON.stringify({tool_calls:[
+      {name:"public_web_search",args:{query:"automation buyer research"},unexpected:"blocked"},
+      {name:"public_web_search",args:{query:"another search"}}
+    ]}),
+    tools:{public_web_search:async ()=>{searchCalls++;return [];}}
+  });
+  const result=await runtime.run("Research automation buyers");
+  assert.equal(searchCalls,0);
+  assert.equal(result.mode,"model-only");
+  assert.deepEqual(result.toolResults,[]);
+});
