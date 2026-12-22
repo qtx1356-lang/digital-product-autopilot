@@ -38,3 +38,16 @@ test("rejects unsafe manifest permissions, malformed model plans and oversized i
   assert.equal((await runtime.run("A safe task")).mode,"model-only");
   await assert.rejects(()=>runtime.run("x".repeat(4001)),/4,000/);
 });
+
+test("rejects duplicate tools, malformed manifest records and missing required arrays", () => {
+  assert.throws(()=>createAgentRuntime(manifest([
+    {name:"calculator",permission:"local_only",purpose:"Calculate"},
+    {name:"calculator",permission:"local_only",purpose:"Duplicate"}
+  ]),{generate:async()=>"ok"}),/duplicate/);
+  const malformed=manifest();
+  malformed.specification.required_inputs=null;
+  assert.throws(()=>createAgentRuntime(malformed,{generate:async()=>"ok"}),/Invalid Agent Factory manifest/);
+  const malformedTool=manifest([{name:"calculator",permission:"local_only"}]);
+  malformedTool.specification.allowed_tools[0].purpose=42;
+  assert.throws(()=>createAgentRuntime(malformedTool,{generate:async()=>"ok"}),/unsupported/);
+});
