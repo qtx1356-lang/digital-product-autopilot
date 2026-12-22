@@ -1957,6 +1957,12 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
 }
 
 
+async function fingerprintAgentFactorySpecification(spec) {
+  const bytes=new TextEncoder().encode(JSON.stringify(spec));
+  const digest=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(digest),value=>value.toString(16).padStart(2,"0")).join("");
+}
+
 async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
   const suite=validateAgentAcceptanceSuite(spec?.acceptance_tests);
   if(!suite.valid)throw new Error(suite.error);
@@ -1987,6 +1993,7 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
         return {output:String(result.output || "").slice(0,8000)};
       }
     });
+    report.specificationFingerprint=await fingerprintAgentFactorySpecification(spec);
     await env.DB.batch([
       env.DB.prepare("UPDATE af_build_runs SET status=?,output_json=?,finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(report.status==="passed"?"completed":"failed",JSON.stringify({certification:report}),runId),
       env.DB.prepare("INSERT INTO af_test_results (id,agent_id,build_run_id,suite,passed,failed,report_json) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),agent.id,runId,"acceptance_runtime",report.passed,report.failed,JSON.stringify(report))
@@ -2159,11 +2166,14 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
       const testResult = await env.DB.prepare("SELECT passed,failed,report_json FROM af_test_results WHERE agent_id=? AND suite='specification_and_runtime' ORDER BY created_at DESC LIMIT 1").bind(agent.id).first();
       const certification = await env.DB.prepare("SELECT passed,failed,report_json FROM af_test_results WHERE agent_id=? AND suite='acceptance_runtime' ORDER BY created_at DESC LIMIT 1").bind(agent.id).first();
+      let certificationReport = {}; try { certificationReport = JSON.parse(certification?.report_json || "{}"); } catch {}
+      const currentSpecFingerprint = await fingerprintAgentFactorySpecification(JSON.parse(agent.workflow_json || "{}"));
+      const certificationIsCurrent = certificationReport.specificationFingerprint === currentSpecFingerprint;
       let packageData;
       try { packageData = buildAgentPackage(agent); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       let release;
-      try { release = createAgentVersionSnapshot(agent, testResult ? { ...testResult, certification_status: (() => { try { return JSON.parse(certification?.report_json || "{}").status; } catch { return "missing"; } })(), certification_passed: Number(certification?.passed || 0), certification_failed: Number(certification?.failed ?? 3), certification_report_json: certification?.report_json || "{}" } : null, packageData); }
+      try { release = createAgentVersionSnapshot(agent, testResult ? { ...testResult, certification_status: certificationIsCurrent ? certificationReport.status : "stale", certification_passed: Number(certification?.passed || 0), certification_failed: Number(certification?.failed ?? 3), certification_report_json: certification?.report_json || "{}", current_specification_fingerprint: currentSpecFingerprint } : null, packageData); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       try {
         await env.DB.batch([
