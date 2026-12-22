@@ -1,0 +1,115 @@
+const TOOL_POLICIES = Object.freeze({
+  calculator: "local_only",
+  public_web_search: "read_only"
+});
+
+export function safeCalculate(expression) {
+  const source = String(expression || "").trim();
+  if (!source || source.length > 120) throw new Error("Calculator expression is empty or too long.");
+  const tokens = source.match(/\d+(?:\.\d+)?|[()+\-*/]/g) || [];
+  if (tokens.join("") !== source.replace(/\s+/g, "")) throw new Error("Calculator accepts only numbers, parentheses and + - * / operators.");
+  let index = 0;
+  function factor() {
+    const token = tokens[index++];
+    if (token === "+") return factor();
+    if (token === "-") return -factor();
+    if (token === "(") {
+      const value = expressionValue();
+      if (tokens[index++] !== ")") throw new Error("Missing closing parenthesis.");
+      return value;
+    }
+    if (token === undefined || !/^\d+(?:\.\d+)?$/.test(token)) throw new Error("Invalid calculator expression.");
+    return Number(token);
+  }
+  function term() {
+    let value = factor();
+    while (tokens[index] === "*" || tokens[index] === "/") {
+      const operator = tokens[index++];
+      const right = factor();
+      if (operator === "/" && right === 0) throw new Error("Division by zero is not allowed.");
+      value = operator === "*" ? value * right : value / right;
+    }
+    return value;
+  }
+  function expressionValue() {
+    let value = term();
+    while (tokens[index] === "+" || tokens[index] === "-") {
+      const operator = tokens[index++];
+      const right = term();
+      value = operator === "+" ? value + right : value - right;
+    }
+    return value;
+  }
+  const value = expressionValue();
+  if (index !== tokens.length || !Number.isFinite(value) || Math.abs(value) > 1e15) throw new Error("Invalid or out-of-range calculator expression.");
+  return { value };
+}
+
+function nonEmptyText(value, max = 1000) {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max;
+}
+
+function textArray(value, min = 1, max = 12) {
+  return Array.isArray(value) && value.length >= min && value.length <= max && value.every(item => nonEmptyText(item, 500));
+}
+
+export function reviewAgentFactorySpecification(spec) {
+  const value = spec && typeof spec === "object" && !Array.isArray(spec) ? spec : {};
+  const steps = Array.isArray(value.workflow_steps) ? value.workflow_steps : [];
+  const tests = Array.isArray(value.acceptance_tests) ? value.acceptance_tests : [];
+  const tools = Array.isArray(value.allowed_tools) ? value.allowed_tools : [];
+  const toolNames = tools.map(tool => String(tool?.name || ""));
+  const supportedTools = tools.every(tool =>
+    tool && typeof tool === "object" &&
+    Object.hasOwn(TOOL_POLICIES, String(tool.name || "")) &&
+    nonEmptyText(tool.purpose, 300) &&
+    String(tool.permission || "") === TOOL_POLICIES[String(tool.name || "")]
+  );
+  const uniqueTools = new Set(toolNames).size === toolNames.length;
+  const workflowValid = steps.length >= 2 && steps.length <= 12 && steps.every(step =>
+    step && typeof step === "object" &&
+    nonEmptyText(step.step, 160) &&
+    nonEmptyText(step.input, 300) &&
+    nonEmptyText(step.action, 500) &&
+    nonEmptyText(step.output, 300)
+  );
+  const testsValid = tests.length >= 3 && tests.length <= 12 && tests.every(test =>
+    test && typeof test === "object" &&
+    nonEmptyText(test.test, 300) &&
+    nonEmptyText(test.expected, 300)
+  );
+  const checks = [
+    { name: "product summary", passed: nonEmptyText(value.product_summary, 1200) },
+    { name: "structured workflow steps", passed: workflowValid },
+    { name: "required inputs", passed: Array.isArray(value.required_inputs) && value.required_inputs.length >= 1 && value.required_inputs.length <= 12 && value.required_inputs.every(item => nonEmptyText(item, 240)) },
+    { name: "supported least-privilege tools", passed: tools.length <= 2 && supportedTools && uniqueTools },
+    { name: "forbidden actions", passed: textArray(value.forbidden_actions, 3, 20) },
+    { name: "human approval points", passed: textArray(value.human_approval_points, 1, 12) },
+    { name: "testable acceptance criteria", passed: testsValid },
+    { name: "data handling rules", passed: textArray(value.data_handling, 1, 12) },
+    { name: "limitations", passed: textArray(value.limitations, 1, 12) },
+    { name: "release checklist", passed: textArray(value.release_checklist, 2, 15) }
+  ];
+  if (supportedTools && toolNames.includes("calculator")) {
+    let arithmeticPassed = false;
+    let injectionRejected = false;
+    let divisionRejected = false;
+    try { arithmeticPassed = safeCalculate("(2 + 3) * 4").value === 20; } catch {}
+    try { safeCalculate("globalThis.process.exit()"); } catch { injectionRejected = true; }
+    try { safeCalculate("1 / 0"); } catch { divisionRejected = true; }
+    checks.push({ name: "calculator runtime safety", passed: arithmeticPassed && injectionRejected && divisionRejected });
+  }
+  const passed = checks.filter(check => check.passed).length;
+  const failed = checks.length - passed;
+  return {
+    passed,
+    failed,
+    checks,
+    allowedTools: tools.filter(tool => tool && Object.hasOwn(TOOL_POLICIES, String(tool.name || "")) && nonEmptyText(tool.purpose, 300) && tool.permission === TOOL_POLICIES[tool.name]),
+    report: {
+      type: "agent_specification_and_runtime_safety_review",
+      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It does not execute proposed acceptance tests, prove task quality, test live web search, or certify production security.",
+      checks: checks.map(check => ({ name: check.name, passed: check.passed }))
+    }
+  };
+}

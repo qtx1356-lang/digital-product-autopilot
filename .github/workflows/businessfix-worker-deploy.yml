@@ -42,9 +42,12 @@ jobs:
         with:
           node-version: 22
 
-      - name: Run business qualification and consent regression tests
-        run: node --experimental-default-type=module --test worker/business-discovery.test.mjs
+      - name: Run business and Agent Factory regression tests
+        run: |
+          node --experimental-default-type=module --test worker/business-discovery.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
 
       - name: Deploy BusinessFix API Worker
         env:
