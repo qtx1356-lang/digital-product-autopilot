@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 function validSpec() {
@@ -226,4 +226,19 @@ test("summarizes persisted runs and safely handles malformed JSON", () => {
   assert.deepEqual(result.output,{});
   assert.equal(result.error,"model timeout");
   assert.equal(summarizeAgentRun(null),null);
+});
+
+test("accepts only a strict JSON tool plan with at most two structurally valid calls", () => {
+  const good = parseAgentToolPlan(JSON.stringify({
+    tool_calls:[{name:"calculator",args:{expression:"2 + 2"}}],
+    message:"Calculate the total."
+  }));
+  assert.equal(good.valid,true);
+  assert.equal(good.toolCalls.length,1);
+  assert.equal(parseAgentToolPlan("Here is JSON: {\"tool_calls\":[]}").valid,false);
+  assert.equal(parseAgentToolPlan('{"tool_calls":[],"execute":"unsafe"}').valid,false);
+  assert.equal(parseAgentToolPlan('{"tool_calls":[{"name":"calculator","args":{}},{"name":"calculator","args":{}},{"name":"calculator","args":{}}]}').valid,false);
+  assert.equal(parseAgentToolPlan('{"tool_calls":[{"name":"calculator","args":[]}]}').valid,false);
+  assert.equal(parseAgentToolPlan("{broken").valid,false);
+  assert.equal(parseAgentToolPlan("x".repeat(12001)).valid,false);
 });
