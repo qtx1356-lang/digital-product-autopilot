@@ -60,3 +60,22 @@ test("deliverable quality gate flags empty output and deduplicates source URLs",
   assert.equal(result.sourceCount, 1);
   assert.equal(result.sourceUrls[0], "https://example.com/source");
 });
+
+
+test("deliverable quality gate flags missing and out-of-order sections", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent" });
+  const complete = contract.sections.map(section => "## " + section + "\nA sufficiently detailed section with evidence limits and clear next steps.").join("\n\n");
+  const reversed = contract.sections.slice().reverse().map(section => "## " + section + "\nA sufficiently detailed section with evidence limits and clear next steps.").join("\n\n");
+  const result = validateAgentFactoryDeliverable(reversed, contract, []);
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.issues.includes("required_sections_out_of_order"));
+  assert.deepEqual(result.missingSections, []);
+  assert.ok(validateAgentFactoryDeliverable(complete, contract, []).outOfOrderSections.length === 0);
+});
+
+test("deliverable quality gate flags duplicate required headings", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"Business Research Agent" });
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated.").join("\n\n");
+  const duplicate = output + "\n\n## " + contract.sections[0] + "\nRepeated section.";
+  assert.ok(validateAgentFactoryDeliverable(duplicate, contract).issues.includes("duplicate_required_sections"));
+});
