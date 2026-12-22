@@ -9,7 +9,7 @@ test("builds a portable specification package with only supported tools", () => 
   assert.equal(pkg.format, "openai-agent-factory-package");
   assert.equal(pkg.files["agent.json"].specification.allowed_tools.length, 1);
   assert.equal(pkg.files["agent.json"].specification.allowed_tools[0].name, "calculator");
-  assert.match(pkg.files["README.md"], /not a standalone executable agent/i);
+  assert.match(pkg.files["README.md"], /not a self-hosting executable/i);
   assert.equal(pkg.files["agent.json"].specification.runtime_tests[0].expected_value, 4);
 });
 
