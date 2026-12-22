@@ -54,10 +54,23 @@ function normalizeHeading(value) {
 export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
   const text = typeof output === "string" ? output.trim() : "";
   const sections = Array.isArray(contract?.sections) ? contract.sections.slice(0, 8) : [];
-  const headings = text.split(/\r?\n/).map(normalizeHeading).filter(Boolean);
-  const missingSections = sections.filter(section => {
+  const headings = text.split(/\r?\n/).map(line => ({
+    raw: line,
+    normalized: normalizeHeading(line)
+  })).filter(item => item.normalized);
+  const sectionPositions = sections.map(section => headings.findIndex(item => {
     const expected = normalizeHeading(section);
-    return !headings.some(heading => heading === expected || heading.startsWith(expected + " "));
+    return item.normalized === expected || item.normalized.startsWith(expected + " ");
+  }));
+  const missingSections = sections.filter((section, index) => sectionPositions[index] < 0);
+  const presentPositions = sectionPositions.filter(position => position >= 0);
+  const outOfOrderSections = [];
+  for (let i = 1; i < presentPositions.length; i++) {
+    if (presentPositions[i] < presentPositions[i - 1]) outOfOrderSections.push(sections[i]);
+  }
+  const duplicateSections = sections.filter(section => {
+    const expected = normalizeHeading(section);
+    return headings.filter(item => item.normalized === expected || item.normalized.startsWith(expected + " ")).length > 1;
   });
   const sourceUrls = [];
   for (const item of (Array.isArray(toolResults) ? toolResults.slice(0, 2) : [])) {
@@ -75,7 +88,9 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
   if (!text) issues.push("empty_output");
   if (text.length > 8000) issues.push("output_exceeds_limit");
   if (text && text.length < 120) issues.push("output_may_be_incomplete");
-  if (sections.length && missingSections.length) issues.push("required_sections_missing");
+  if (missingSections.length) issues.push("required_sections_missing");
+  if (outOfOrderSections.length) issues.push("required_sections_out_of_order");
+  if (duplicateSections.length) issues.push("duplicate_required_sections");
   if (text && /\b(i have|i've) (published|deployed|sent|purchased|modified|logged in)\b/i.test(text)) issues.push("potential_unsupported_action_claim");
   return {
     status: issues.length ? "needs_review" : "structure_passed",
@@ -84,9 +99,11 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     outputLength: Math.min(text.length, 8000),
     requiredSections: sections,
     missingSections,
+    outOfOrderSections,
+    duplicateSections,
     sourceUrls: uniqueSources,
     sourceCount: uniqueSources.length,
     issues,
-    note: "This gate checks output structure and obvious unsupported-action phrasing only. It does not verify factual accuracy, source validity, task success, or professional quality."
+    note: "This gate checks section presence and order, duplicate headings, source URLs returned by tools, and obvious unsupported-action phrasing. It does not verify factual accuracy, source validity, task success, or professional quality."
   };
 }
