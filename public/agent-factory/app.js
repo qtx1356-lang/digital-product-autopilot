@@ -58,7 +58,7 @@
     $("#stat-revenue").textContent="₹"+(Number(o.revenue_minor||0)/100).toLocaleString("en-IN",{maximumFractionDigits:0});
     $("#research-last-run").textContent=o.last_research_at?"Last automated run: "+new Date(String(o.last_research_at).replace(" ","T")+"Z").toLocaleString():"No scheduled research run recorded yet.";
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
-    $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status)).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
+    $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status,r.status==="completed"?'<button class="small-btn" data-export-run="'+esc(r.id)+'">Download deliverable</button>':"")).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
     $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-preview="'+a.id+'">Run prototype</button> <button class="small-btn" data-listing="'+a.id+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
@@ -72,6 +72,7 @@
     document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
+    document.querySelectorAll("[data-export-run]").forEach(b=>b.addEventListener("click",()=>downloadRun(b.dataset.exportRun)));
   }
   function priceText(l){const values=[];if(l.one_time_price_minor)values.push("₹"+(l.one_time_price_minor/100).toFixed(0)+" one-time");if(l.monthly_price_minor)values.push("₹"+(l.monthly_price_minor/100).toFixed(0)+"/month");return values.join(" · ")||"Pricing to be set";}
   $("#research-search-form").addEventListener("submit",async e=>{
@@ -119,6 +120,16 @@
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
+  async function downloadRun(id){
+    try{
+      const response=await fetch(API_BASE+"/api/agent-factory/runs/"+encodeURIComponent(id)+"/markdown",{headers:token?{authorization:"Bearer "+token}:{}});
+      if(!response.ok){let message="Could not export this run.";try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+      const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+      const disposition=response.headers.get("content-disposition")||"",match=disposition.match(/filename="([^"]+)"/i);
+      link.href=url;link.download=match?match[1]:"agent-deliverable.md";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      toast("Deliverable downloaded.");
+    }catch(error){toast(error.message||"Export failed.");}
+  }
   async function previewAgent(id){const input=window.prompt("Describe a task to test this agent prototype:");if(!input)return;try{const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/preview",{method:"POST",body:JSON.stringify({input})});alert(result.output+"\\n\\n"+result.note);await refresh();}catch(error){toast(error.message);}}
   function showAgent(id){const a=db.agents.find(x=>x.id===id);if(!a)return;let spec={};try{spec=JSON.parse(a.workflow_json||"{}");}catch{};alert("AGENT SPECIFICATION\n\n"+a.name+"\nCategory: "+a.category+"\nStatus: "+a.status+"\nTarget: "+a.target_customer+"\n\n"+(spec.product_summary||a.description)+"\n\nWorkflow steps: "+(spec.workflow_steps||[]).map(x=>x.step).join(" → ")+"\n\nAcceptance tests: "+((spec.acceptance_tests||[]).length)+"\n\nThis is a generated product specification, not runnable software. Executable build and runtime tests are still pending.");}
   async function copyPromotion(id){const p=db.promotions.find(x=>x.id===id);if(!p)return;try{await navigator.clipboard.writeText(p.content);toast("Promotion draft copied.");}catch{toast("Clipboard unavailable. Open the draft details from the list.");}}
