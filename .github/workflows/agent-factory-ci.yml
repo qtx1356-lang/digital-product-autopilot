@@ -37,6 +37,9 @@ on:
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
       - ".github/workflows/agent-factory-ci.yml"
+      - "worker/agent-factory-release.js"
+      - "worker/agent-factory-release.test.mjs"
+      - "worker/migrations/0017_agent_versions_and_publication.sql"
 
 permissions:
   contents: read
