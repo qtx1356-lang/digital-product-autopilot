@@ -47,6 +47,15 @@ test("rejects Reddit results from a different subreddit", () => {
   ), false);
 });
 
+test("rejects tutorial-like posts even when they match the requested subreddit", () => {
+  assert.equal(isRelevantAgentFactorySearchResult(
+    'site:reddit.com/r/AI_Agents ("looking for" OR "need") business agent tool',
+    "So you want to build AI agents? Here is the honest path.",
+    "If you want to build things companies will pay for, learn the basics.",
+    "https://www.reddit.com/r/AI_Agents/comments/example"
+  ), false);
+});
+
 test("rejects Reddit pages outside the requested subreddit route", () => {
   assert.equal(isRelevantAgentFactorySearchResult(
     "site:reddit.com/r/SEO looking for AEO help",
