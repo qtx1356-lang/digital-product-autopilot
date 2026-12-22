@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAgentFactoryExecutionContract } from "./agent-factory-executors.js";
+import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
 
 test("builds an evidence-calibrated SEO and AEO audit contract", () => {
   const result = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent", category:"Marketing" }, { workflow_steps:[{ step:"Review content" }], required_inputs:["Page URL"] });
@@ -29,4 +29,34 @@ test("contract forbids unsupported claims and requires unknowns to be disclosed"
   assert.match(result.instruction,/unknown/i);
   assert.match(result.instruction,/Do not claim browsing/);
   assert.match(result.instruction,/hypotheses/);
+});
+
+
+test("deliverable quality gate detects missing required sections", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent" });
+  const result = validateAgentFactoryDeliverable("# Scope and evidence reviewed\nSome findings.", contract, []);
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.missingSections.includes("SEO findings"));
+  assert.ok(result.issues.includes("required_sections_missing"));
+  assert.equal(result.structuralOnly, true);
+});
+
+test("deliverable quality gate passes a complete structured deliverable", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"App Requirements Planner" });
+  const output = contract.sections.map(section => "## " + section + "\nValidated content for this section with assumptions clearly marked.").join("\n\n");
+  const result = validateAgentFactoryDeliverable(output, contract, []);
+  assert.equal(result.status, "structure_passed");
+  assert.deepEqual(result.missingSections, []);
+});
+
+test("deliverable quality gate flags empty output and deduplicates source URLs", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"Business Research Agent" });
+  assert.ok(validateAgentFactoryDeliverable("", contract).issues.includes("empty_output"));
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are separated with sufficient detail.").join("\n");
+  const result = validateAgentFactoryDeliverable(output, contract, [
+    { result: { url:"https://example.com/source" } },
+    { result: { url:"https://example.com/source" } }
+  ]);
+  assert.equal(result.sourceCount, 1);
+  assert.equal(result.sourceUrls[0], "https://example.com/source");
 });
