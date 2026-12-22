@@ -18,8 +18,6 @@ on:
       - "worker/agent-factory-templates.test.mjs"
       - "worker/agent-factory-executors.js"
       - "worker/agent-factory-executors.test.mjs"
-      - "worker/agent-factory-executors.js"
-      - "worker/agent-factory-executors.test.mjs"
       - "worker/agent-factory-release.js"
       - "worker/agent-factory-release.test.mjs"
       - "worker/migrations/0017_agent_versions_and_publication.sql"
@@ -39,6 +37,8 @@ on:
       - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-templates.js"
       - "worker/agent-factory-templates.test.mjs"
+      - "worker/agent-factory-executors.js"
+      - "worker/agent-factory-executors.test.mjs"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
@@ -49,6 +49,7 @@ on:
       - "worker/agent-factory-release.js"
       - "worker/agent-factory-release.test.mjs"
       - "worker/migrations/0017_agent_versions_and_publication.sql"
+      - "worker/migrations/0018_agent_run_recovery.sql"
 
 permissions:
   contents: read
