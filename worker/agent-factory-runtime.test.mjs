@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewAgentFactorySpecification, safeCalculate } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
 
 function validSpec() {
   return {
