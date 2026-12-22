@@ -59,7 +59,7 @@
     $("#research-last-run").textContent=o.last_research_at?"Last automated run: "+new Date(String(o.last_research_at).replace(" ","T")+"Z").toLocaleString():"No scheduled research run recorded yet.";
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
     $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status,r.status==="completed"?'<button class="small-btn" data-export-run="'+esc(r.id)+'">Download deliverable</button>':"")).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
-    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
+    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started")+(a.certification_passed!==null&&a.certification_passed!==undefined?" · certification "+a.certification_passed+"/3":" · not certified"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-certify="'+esc(a.id)+'">Run 3 tests</button> <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
@@ -70,6 +70,7 @@
     $("#factory-list").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     document.querySelectorAll("[data-rebuild]").forEach(b=>b.addEventListener("click",()=>rebuild(b.dataset.rebuild)));
     document.querySelectorAll("[data-export-package]").forEach(b=>b.addEventListener("click",()=>downloadAgentPackage(b.dataset.exportPackage)));
+    document.querySelectorAll("[data-certify]").forEach(b=>b.addEventListener("click",()=>certifyAgent(b.dataset.certify,b)));
     document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
@@ -121,6 +122,16 @@
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
+
+  async function certifyAgent(id,button){
+    if(button){button.disabled=true;button.textContent="Testing…";}
+    try{
+      const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/certify",{method:"POST",body:JSON.stringify({})});
+      alert("Acceptance certification: "+result.status.toUpperCase()+"\nPassed: "+result.passed+"/3\nFailed: "+result.failed+"\n\n"+result.results.map(item=>(item.passed?"PASS":"FAIL")+" · "+item.test+(item.issues.length?" ("+item.issues.join(", ")+")":"")).join("\n")+"\n\n"+result.note);
+      await refresh();
+    }catch(error){toast(error.message||"Certification failed.");}
+    finally{if(button){button.disabled=false;button.textContent="Run 3 tests";}}
+  }
   async function downloadAgentPackage(id){
     try{
       const response=await fetch(API_BASE+"/api/agent-factory/agents/"+encodeURIComponent(id)+"/package.zip",{headers:token?{authorization:"Bearer "+token}:{}});
