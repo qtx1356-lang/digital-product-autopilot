@@ -17,6 +17,7 @@ on:
       - "worker/agent-factory-release.js"
       - "worker/agent-factory-release.test.mjs"
       - "worker/migrations/0017_agent_versions_and_publication.sql"
+      - "worker/migrations/0018_agent_run_recovery.sql"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -71,6 +72,7 @@ jobs:
           node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
+          test -s worker/migrations/0018_agent_run_recovery.sql
       - name: Test Agent Factory research rotation
         run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
       - name: Run existing business discovery regression tests
