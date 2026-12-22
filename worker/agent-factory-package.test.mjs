@@ -30,8 +30,9 @@ test("exports a runnable trusted runtime module without bundling credentials or 
   assert.doesNotMatch(source, /process\.env|api[_-]?key|fetch\(/i);
   const encoded = Buffer.from(source).toString("base64");
   const runtimeModule = await import("data:text/javascript;base64," + encoded);
+  let calls = 0;
   const runtime = runtimeModule.createAgentRuntime(pkg.files["agent.json"], {
-    generate: async ({ user }) => user.includes("6 times 7")
+    generate: async () => ++calls === 1
       ? JSON.stringify({ tool_calls:[{ name:"calculator", args:{ expression:"6 * 7" } }] })
       : "The total is 42."
   });
