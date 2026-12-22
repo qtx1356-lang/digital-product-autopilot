@@ -57,6 +57,7 @@ export function reviewAgentFactorySpecification(spec) {
   const value = spec && typeof spec === "object" && !Array.isArray(spec) ? spec : {};
   const steps = Array.isArray(value.workflow_steps) ? value.workflow_steps : [];
   const tests = Array.isArray(value.acceptance_tests) ? value.acceptance_tests : [];
+  const runtimeTests = Array.isArray(value.runtime_tests) ? value.runtime_tests : [];
   const tools = Array.isArray(value.allowed_tools) ? value.allowed_tools : [];
   const toolNames = tools.map(tool => String(tool?.name || ""));
   const supportedTools = tools.every(tool =>
@@ -98,6 +99,28 @@ export function reviewAgentFactorySpecification(spec) {
     try { safeCalculate("globalThis.process.exit()"); } catch { injectionRejected = true; }
     try { safeCalculate("1 / 0"); } catch { divisionRejected = true; }
     checks.push({ name: "calculator runtime safety", passed: arithmeticPassed && injectionRejected && divisionRejected });
+
+    const runtimeShapeValid = runtimeTests.length >= 2 && runtimeTests.length <= 8 && runtimeTests.every(test =>
+      test && typeof test === "object" &&
+      test.tool === "calculator" &&
+      nonEmptyText(test.expression, 120) &&
+      typeof test.expected_value === "number" &&
+      Number.isFinite(test.expected_value) &&
+      Math.abs(test.expected_value) <= 1e15
+    );
+    let runtimeCasesPassed = 0;
+    if (runtimeShapeValid) {
+      for (const test of runtimeTests) {
+        try {
+          const actual = safeCalculate(test.expression).value;
+          const tolerance = 1e-9 * Math.max(1, Math.abs(test.expected_value));
+          if (Math.abs(actual - test.expected_value) <= tolerance) runtimeCasesPassed++;
+        } catch {}
+      }
+    }
+    checks.push({ name: "task-specific executable calculator tests", passed: runtimeShapeValid && runtimeCasesPassed === runtimeTests.length, passedCases: runtimeCasesPassed, totalCases: runtimeTests.length });
+  } else if (runtimeTests.length > 0) {
+    checks.push({ name: "runtime tests use only declared deterministic tools", passed: false });
   }
   const passed = checks.filter(check => check.passed).length;
   const failed = checks.length - passed;
@@ -108,8 +131,8 @@ export function reviewAgentFactorySpecification(spec) {
     allowedTools: tools.filter(tool => tool && Object.hasOwn(TOOL_POLICIES, String(tool.name || "")) && nonEmptyText(tool.purpose, 300) && tool.permission === TOOL_POLICIES[tool.name]),
     report: {
       type: "agent_specification_and_runtime_safety_review",
-      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It does not execute proposed acceptance tests, prove task quality, test live web search, or certify production security.",
-      checks: checks.map(check => ({ name: check.name, passed: check.passed }))
+      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not execute narrative acceptance tests, prove overall task quality, test live web search, or certify production security.",
+      checks: checks.map(check => ({ ...check }))
     }
   };
 }
