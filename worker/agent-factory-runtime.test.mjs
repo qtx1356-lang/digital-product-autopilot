@@ -110,3 +110,67 @@ test("rejects runtime tests for tools outside the deterministic runtime allowlis
   const result = reviewAgentFactorySpecification(spec);
   assert.equal(result.checks.find(item => item.name === "runtime tests use only declared deterministic tools").passed, false);
 });
+
+
+test("executes only declared tools with their exact bounded argument schema", async () => {
+  const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
+  const calls = [
+    { name: "calculator", args: { expression: "6 * 7" } },
+    { name: "public_web_search", args: { query: "accounting automation" } }
+  ];
+  const invoked = [];
+  const result = await executeAgentFactoryToolCalls({
+    calls,
+    allowedTools: ["calculator", "public_web_search"],
+    invokeTool: async (name, args) => { invoked.push(name); return name === "calculator" ? { value: 42 } : [{ title: "Evidence" }]; }
+  });
+  assert.deepEqual(invoked, ["calculator", "public_web_search"]);
+  assert.equal(result.results.length, 2);
+  assert.equal(result.rejected, 0);
+  assert.equal(result.results[0].result.value, 42);
+});
+
+test("blocks undeclared tools, extra arguments and malformed tool inputs", async () => {
+  const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
+  let invocations = 0;
+  const result = await executeAgentFactoryToolCalls({
+    calls: [
+      { name: "send_email", args: { to: "someone@example.com" } },
+      { name: "calculator", args: { expression: "2 + 2", code: "unsafe" } },
+      { name: "public_web_search", args: { query: "x" } }
+    ],
+    allowedTools: ["calculator", "public_web_search"],
+    invokeTool: async () => { invocations++; return {}; }
+  });
+  assert.equal(invocations, 0);
+  assert.equal(result.rejected, 2);
+  assert.match(result.results[0].error, /not enabled/);
+  assert.match(result.results[1].error, /not enabled/);
+});
+
+test("caps model-requested tool calls at two and reports truncation", async () => {
+  const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
+  const result = await executeAgentFactoryToolCalls({
+    calls: [1, 2, 3].map(() => ({ name: "calculator", args: { expression: "1 + 1" } })),
+    allowedTools: ["calculator"],
+    invokeTool: async () => ({ value: 2 }),
+    maxCalls: 99
+  });
+  assert.equal(result.attempted, 2);
+  assert.equal(result.results.length, 2);
+  assert.equal(result.truncated, true);
+});
+
+test("records tool failures without aborting the remaining bounded calls", async () => {
+  const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
+  const result = await executeAgentFactoryToolCalls({
+    calls: [
+      { name: "calculator", args: { expression: "1 / 0" } },
+      { name: "calculator", args: { expression: "2 + 2" } }
+    ],
+    allowedTools: ["calculator"],
+    invokeTool: async (name, args) => { if (args.expression === "1 / 0") throw new Error("division by zero"); return { value: 4 }; }
+  });
+  assert.match(result.results[0].error, /division by zero/);
+  assert.equal(result.results[1].result.value, 4);
+});
