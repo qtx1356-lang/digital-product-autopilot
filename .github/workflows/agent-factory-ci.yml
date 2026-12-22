@@ -25,6 +25,8 @@ on:
     branches: [main]
     paths:
       - "worker/index.js"
+      - "worker/agent-factory-runtime.js"
+      - "worker/agent-factory-runtime.test.mjs"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
