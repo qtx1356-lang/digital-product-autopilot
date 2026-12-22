@@ -2163,7 +2163,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try { packageData = buildAgentPackage(agent); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       let release;
-      try { release = createAgentVersionSnapshot(agent, testResult ? { ...testResult, certification_status: (() => { try { return JSON.parse(certification?.report_json || "{}").status; } catch { return "missing"; } })(), certification_passed: Number(certification?.passed || 0), certification_failed: Number(certification?.failed ?? 3) } : null, packageData); }
+      try { release = createAgentVersionSnapshot(agent, testResult ? { ...testResult, certification_status: (() => { try { return JSON.parse(certification?.report_json || "{}").status; } catch { return "missing"; } })(), certification_passed: Number(certification?.passed || 0), certification_failed: Number(certification?.failed ?? 3), certification_report_json: certification?.report_json || "{}" } : null, packageData); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       try {
         await env.DB.batch([

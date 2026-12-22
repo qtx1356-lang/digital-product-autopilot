@@ -12,6 +12,11 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
   if (!packageData || packageData.note !== "Specification package only; not a standalone executable agent.") {
     throw new Error("A valid reviewed agent package is required.");
   }
+  let certificationReport = {};
+  try { certificationReport = JSON.parse(String(testResult.certification_report_json || "{}")); } catch {}
+  if (certificationReport.status !== "passed" || Number(certificationReport.passed) !== 3 || Number(certificationReport.failed) !== 0 || Number(certificationReport.total) !== 3) {
+    throw new Error("A complete passing acceptance certification report is required before creating a release version.");
+  }
   const version = nextAgentVersion(agent.version);
   const snapshot = {
     schema_version: 1,
@@ -25,7 +30,7 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
     safety_json: String(agent.safety_json || "{}"),
     package: packageData
   };
-  return { id, agent_id: agent.id, version, snapshot_json: JSON.stringify(snapshot), quality_report_json: String(testResult.report_json || "{}") };
+  return { id, agent_id: agent.id, version, snapshot_json: JSON.stringify(snapshot), quality_report_json: JSON.stringify({ specification: (() => { try { return JSON.parse(String(testResult.report_json || "{}")); } catch { return {}; } })(), acceptance: certificationReport }) };
 }
 
 export function assertAgentListingCanPublish({ agent, version, listing }) {
