@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
+
+const manifest = (tools=[{name:"calculator",permission:"local_only"}]) => ({
+  format:"openai-agent-factory-package",
+  agent:{name:"Portable Report Agent",description:"Create a small report."},
+  specification:{
+    workflow_steps:[{step:"Calculate",input:"Numbers",action:"Calculate safely",output:"Total"}],
+    required_inputs:["Numbers"],limitations:["No external write actions"],allowed_tools:tools
+  }
+});
+
+test("runs a model-adapted agent and enforces the local calculator tool", async () => {
+  const prompts=[];
+  const runtime=createAgentRuntime(manifest(),{generate:async message=>{
+    prompts.push(message);
+    return prompts.length===1
+      ? JSON.stringify({tool_calls:[{name:"calculator",args:{expression:"6 * 7"}}]})
+      : "The calculated total is 42.";
+  }});
+  const result=await runtime.run("Calculate 6 times 7");
+  assert.equal(result.output,"The calculated total is 42.");
+  assert.equal(result.toolResults[0].result.value,42);
+  assert.equal(result.mode,"tool-assisted");
+});
+
+test("requires explicit host adapter for public search and blocks undeclared tools", async () => {
+  assert.throws(()=>createAgentRuntime(manifest([{name:"public_web_search",permission:"read_only"}]),{generate:async()=>"ok"}),/adapter is required/);
+  const runtime=createAgentRuntime(manifest(),{generate:async()=>JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"example.com"}}]})});
+  const result=await runtime.run("Search example.com");
+  assert.match(result.toolResults[0].error,/not declared/);
+});
+
+test("rejects unsafe manifest permissions, malformed model plans and oversized input", async () => {
+  assert.throws(()=>createAgentRuntime(manifest([{name:"send_email",permission:"write"}]),{generate:async()=>"ok"}),/unsupported tool/);
+  const runtime=createAgentRuntime(manifest(),{generate:async()=>"Here is a plain answer."});
+  assert.equal((await runtime.run("A safe task")).mode,"model-only");
+  await assert.rejects(()=>runtime.run("x".repeat(4001)),/4,000/);
+});
