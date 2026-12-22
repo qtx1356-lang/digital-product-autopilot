@@ -5,6 +5,7 @@ import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
+import { buildAgentPackage } from "./agent-factory-package.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2080,6 +2081,17 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       ]);
       const row = await env.DB.prepare("SELECT * FROM af_agents WHERE id=?").bind(id).first();
       return withCors(json({ agent: row, runId, message: "Agent specification queued for model-assisted design. It is not executable software yet." },201),origin,allowedOrigins);
+    }
+    const packageMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/package$/);
+    if (packageMatch && request.method === "GET") {
+      const agent = await env.DB.prepare("SELECT id,name,slug,category,description,target_customer,status,workflow_json FROM af_agents WHERE id=? LIMIT 1").bind(packageMatch[1]).first();
+      if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
+      try {
+        const agentPackage = buildAgentPackage(agent);
+        return withCors(json(agentPackage),origin,allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins);
+      }
     }
     const previewMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/preview$/);
     if (previewMatch && request.method === "POST") {
