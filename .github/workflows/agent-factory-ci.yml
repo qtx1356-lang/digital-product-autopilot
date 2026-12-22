@@ -12,6 +12,7 @@ on:
       - "worker/agent-factory-relevance.test.mjs"
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
+      - "worker/agent-factory-certification.js"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-templates.js"
@@ -40,6 +41,8 @@ on:
     branches: [main]
     paths:
       - "worker/index.js"
+      - "worker/agent-factory-certification.js"
+      - "worker/agent-factory-certification.test.mjs"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-templates.js"
@@ -87,6 +90,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
           node --check worker/agent-factory-source.js
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
+          node --check worker/agent-factory-certification.js
+          node --experimental-default-type=module --test worker/agent-factory-certification.test.mjs
           node --check worker/agent-factory-runtime.js
           node --check worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
