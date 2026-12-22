@@ -191,12 +191,13 @@ test("fails closed when no tools are declared or the execution budget is zero", 
 });
 
 
-test("exports a reviewed agent as a portable, non-executable specification package", () => {
+test("exports a reviewed agent with a trusted runtime that requires host adapters", () => {
   const spec = validSpec();
   const packaged = buildAgentPackage({ id: "agent-1", name: "Support Report Agent", slug: "support-report-agent", category: "Operations", description: "Prepare weekly reports.", target_customer: "Small support teams", status: "ready_for_review", workflow_json: JSON.stringify(spec) });
   assert.equal(packaged.format, "openai-agent-factory-package");
   assert.equal(packaged.files["agent.json"].specification.allowed_tools.length, 1);
-  assert.match(packaged.files["README.md"], /not a self-hosting executable/i);
+  assert.match(packaged.files["README.md"], /not a self-hosting service/i);
+  assert.match(packaged.files["runtime.js"], /createAgentRuntime/);
 });
 
 test("does not package agents before their specification review passes", () => {
