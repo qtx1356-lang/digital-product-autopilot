@@ -605,11 +605,11 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     });
     if (response.ok) {
       const html = (await response.text()).slice(0, 220000);
-      duckResults = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)].map(match => {
+      duckResults = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
         const attrs = match[1] || "";
-        const classMatch = attrs.match(/\\bclass\\s*=\\s*(["'])(.*?)\\1/i);
-        if (!classMatch || !/\\bresult__a\\b/i.test(classMatch[2])) return null;
-        const hrefMatch = attrs.match(/\\bhref\\s*=\\s*(["'])(.*?)\\1/i);
+        const classMatch = attrs.match(/\bclass\s*=\s*(["'])(.*?)\1/i);
+        if (!classMatch || !/\bresult__a\b/i.test(classMatch[2])) return null;
+        const hrefMatch = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
         if (!hrefMatch) return null;
         let target = hrefMatch[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
         try {
@@ -617,10 +617,10 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
           const redirected = parsed.searchParams.get("uddg");
           if (redirected) target = redirected;
         } catch {}
-        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
+        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
         const nearby = html.slice(match.index || 0, (match.index || 0) + 2200);
-        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
-        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\\s+/g, " ").trim() : "";
+        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
+        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim() : "";
         return { title, url: target, content, raw_content: "" };
       }).filter(Boolean);
     }
@@ -631,11 +631,11 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
     if (response.ok) {
       const xml = (await response.text()).slice(0, 180000);
-      bingResults = [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+      bingResults = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
         const part = match[1];
         const field = name => {
-          const found = part.match(new RegExp("<" + name + "[^>]*>([\\\\s\\\\S]*?)<\\/" + name + ">", "i"));
-          return found ? found[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
+          const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\\/" + name + ">", "i"));
+          return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
         };
         return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
       });
