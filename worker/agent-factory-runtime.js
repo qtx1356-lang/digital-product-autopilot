@@ -182,7 +182,7 @@ export function validateAgentExecutionInput(input) {
   const value = input.trim();
   if (!value) return { valid: false, error: "Enter a task or question to run this agent." };
   if (value.length > 4000) return { valid: false, error: "Task input is too long. Maximum length is 4,000 characters." };
-  if (/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(value)) return { valid: false, error: "Task input contains unsupported control characters." };
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value)) return { valid: false, error: "Task input contains unsupported control characters." };
   return { valid: true, value };
 }
 
