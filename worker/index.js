@@ -6,6 +6,7 @@ import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
+import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2082,6 +2083,41 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const row = await env.DB.prepare("SELECT * FROM af_agents WHERE id=?").bind(id).first();
       return withCors(json({ agent: row, runId, message: "Agent specification queued for model-assisted design. It is not executable software yet." },201),origin,allowedOrigins);
     }
+    const versionsMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions$/);
+    if (versionsMatch && request.method === "GET") {
+      const agent = await env.DB.prepare("SELECT id FROM af_agents WHERE id=? LIMIT 1").bind(versionsMatch[1]).first();
+      if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
+      const rows = await env.DB.prepare("SELECT id,agent_id,version,quality_report_json,created_at FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC").bind(agent.id).all();
+      return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
+    if (versionsMatch && request.method === "POST") {
+      const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(versionsMatch[1]).first();
+      if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
+      const testResult = await env.DB.prepare("SELECT passed,failed,report_json FROM af_test_results WHERE agent_id=? AND suite='specification_and_runtime' ORDER BY created_at DESC LIMIT 1").bind(agent.id).first();
+      let packageData;
+      try { packageData = buildAgentPackage(agent); }
+      catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
+      let release;
+      try { release = createAgentVersionSnapshot(agent,testResult,packageData); }
+      catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO af_agent_versions (id,agent_id,version,snapshot_json,quality_report_json) VALUES (?,?,?,?,?)").bind(release.id,release.agent_id,release.version,release.snapshot_json,release.quality_report_json),
+          env.DB.prepare("UPDATE af_agents SET version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(release.version,agent.id)
+        ]);
+      } catch (error) {
+        return withCors(json({ error: "Release version could not be saved. Refresh versions and retry." },409),origin,allowedOrigins);
+      }
+      return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,note:"Immutable reviewed specification release created; this is not a standalone executable agent." },201),origin,allowedOrigins);
+    }
+    const versionPackageMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package$/);
+    if (versionPackageMatch && request.method === "GET") {
+      const row = await env.DB.prepare("SELECT snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageMatch[1],versionPackageMatch[2]).first();
+      if (!row) return withCors(json({ error: "Agent version not found." },404),origin,allowedOrigins);
+      let snapshot;
+      try { snapshot = JSON.parse(row.snapshot_json); } catch { return withCors(json({ error: "Stored version snapshot is invalid." },500),origin,allowedOrigins); }
+      return withCors(json(snapshot.package || { error:"Package missing from release snapshot." }),origin,allowedOrigins);
+    }
     const packageMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/package$/);
     if (packageMatch && request.method === "GET") {
       const agent = await env.DB.prepare("SELECT id,name,slug,category,description,target_customer,status,workflow_json FROM af_agents WHERE id=? LIMIT 1").bind(packageMatch[1]).first();
@@ -2184,6 +2220,20 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     if (path === "/listings" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT l.*,a.name AS agent_name,a.status AS agent_status FROM af_listings l JOIN af_agents a ON a.id=l.agent_id ORDER BY l.created_at DESC LIMIT 100").all();
       return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
+    const publishMatch = path.match(/^\/listings\/([A-Za-z0-9_-]+)\/publish$/);
+    if (publishMatch && request.method === "POST") {
+      const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=? LIMIT 1").bind(publishMatch[1]).first();
+      if (!listing) return withCors(json({ error: "Listing not found." },404),origin,allowedOrigins);
+      const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(listing.agent_id).first();
+      const version = listing.agent_version_id
+        ? await env.DB.prepare("SELECT id,agent_id,version FROM af_agent_versions WHERE id=? LIMIT 1").bind(listing.agent_version_id).first()
+        : await env.DB.prepare("SELECT id,agent_id,version FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 1").bind(listing.agent_id).first();
+      try { assertAgentListingCanPublish({agent,version,listing}); }
+      catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
+      const published = await env.DB.prepare("UPDATE af_listings SET status='published',agent_version_id=?,approved_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='published' RETURNING *").bind(version.id,listing.id).first();
+      if (!published) return withCors(json({ error: "Listing could not be published; refresh and retry." },409),origin,allowedOrigins);
+      return withCors(json({ ...published, agent_version:version.version, note:"Listing published in the marketplace catalogue. Checkout, executable hosting and customer delivery remain disabled." }),origin,allowedOrigins);
     }
     if (path === "/listings" && request.method === "POST") {
       const body = await jsonBody();
