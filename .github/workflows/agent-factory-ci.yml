@@ -10,6 +10,8 @@ on:
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-relevance.js"
       - "worker/agent-factory-relevance.test.mjs"
+      - "worker/agent-factory-source.js"
+      - "worker/agent-factory-source.test.mjs"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -25,6 +27,8 @@ on:
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-research.test.mjs"
+      - "worker/agent-factory-source.js"
+      - "worker/agent-factory-source.test.mjs"
       - ".github/workflows/agent-factory-ci.yml"
 
 permissions:
@@ -46,6 +50,8 @@ jobs:
           node --check worker/agent-factory-research.js
           node --check worker/agent-factory-relevance.js
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
+          node --check worker/agent-factory-source.js
+          node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql

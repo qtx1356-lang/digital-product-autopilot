@@ -3,6 +3,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
+import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -119,19 +120,45 @@ function extractContactDetails(content, sourceUrl) {
   return { email: invitedEmail || "", applicationUrl, contactMethod, locationRestriction };
 }
 
-async function fetchPublicSourceText(sourceUrl) {
+async function fetchOriginalAgentFactorySource(sourceUrl) {
   try {
-    const url = new URL(String(sourceUrl || ""));
-    if (!["http:", "https:"].includes(url.protocol)) return "";
-    const response = await fetch(url.toString(), { redirect:"follow", headers:{accept:"text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5","user-agent":"Mozilla/5.0 (compatible; BusinessFixAI/1.0)"}, signal:AbortSignal.timeout(12000) });
-    if (!response.ok || !/text\/html|application\/xhtml|text\/plain/i.test(response.headers.get("content-type") || "")) return "";
-    return (await response.text()).slice(0,1000000)
+    let url = new URL(String(sourceUrl || ""));
+    if (!isSafePublicSourceUrl(url)) return "";
+    let response;
+    for (let redirects = 0; redirects <= 3; redirects++) {
+      response = await fetch(url.toString(), { redirect:"manual", headers:{accept:"text/html,application/xhtml+xml,text/plain;q=0.9","user-agent":"Mozilla/5.0 (compatible; BusinessFixAI/1.0)"}, signal:AbortSignal.timeout(10000) });
+      if (![301,302,303,307,308].includes(response.status)) break;
+      const location = response.headers.get("location");
+      if (!location || redirects === 3) return "";
+      url = new URL(location,url);
+      if (!isSafePublicSourceUrl(url)) return "";
+    }
+    if (!response?.ok || !/text\/html|application\/xhtml|text\/plain/i.test(response.headers.get("content-type") || "")) return "";
+    const declared = Number(response.headers.get("content-length") || 0);
+    if (declared > 500000 || !response.body) return "";
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > 500000) { await reader.cancel(); return ""; }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk,offset); offset += chunk.byteLength; }
+    return new TextDecoder().decode(bytes)
       .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi," ").replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi," ")
       .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi," $2 $1 ").replace(/<[^>]+>/g," ")
       .replace(/&nbsp;|&#160;/gi," ").replace(/&amp;/gi,"&").replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
       .replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(Number(n)))
-      .replace(/\s+/g," ").trim().slice(0,30000);
+      .replace(/\s+/g," ").trim().slice(0,20000);
   } catch { return ""; }
+}
+async function fetchPublicSourceText(sourceUrl) {
+  return fetchOriginalAgentFactorySource(sourceUrl);
 }
 async function getPublicSourceText(title, sourceUrl) {
   const direct = await fetchPublicSourceText(sourceUrl);
@@ -1894,11 +1921,15 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
   for (const candidate of candidates) {
     const duplicate = await env.DB.prepare("SELECT id FROM af_opportunities WHERE evidence_url=? LIMIT 1").bind(candidate.url).first();
     if (duplicate) { summary.duplicates++; continue; }
+    const originalSourceText = await fetchOriginalAgentFactorySource(candidate.url);
+    if (!originalSourceText || originalSourceText.length < 180) { summary.errors.push("Original source unavailable or too short: " + candidate.url.slice(0,100)); continue; }
+    if (!isRelevantAgentFactorySearchResult(candidate.query,candidate.title,originalSourceText,candidate.url)) { summary.errors.push("Rejected after original-source verification: " + candidate.url.slice(0,100)); continue; }
+    candidate.originalSourceText = originalSourceText.slice(0,12000);
     let demand = 0, competition = 0, willingness = 0, status = "research_candidate";
     let rationale = "Unscored public search lead. Verify the original page and buyer intent.";
     if (env.AI) {
       try {
-        const prompt = "Assess this public web search result as a possible paid AI-agent product opportunity. The search snippet is weak evidence and may be incomplete. Do not invent facts. Return only JSON: {\"demand_score\":0,\"competition_score\":0,\"willingness_to_pay_score\":0,\"commercial_fit\":\"low|medium|high\",\"rationale\":\"short evidence-based explanation\"}. Scores 0-100; competition_score means opportunity attractiveness after considering competition (higher = more room to differentiate). Use low scores when buyer intent or willingness to pay is not explicit. Search query: " + candidate.query + "\nTitle: " + candidate.title + "\nURL: " + candidate.url + "\nSnippet: " + candidate.snippet;
+        const prompt = "Assess this public web search result as a possible paid AI-agent product opportunity. The search snippet is weak evidence and may be incomplete. Do not invent facts. Return only JSON: {\"demand_score\":0,\"competition_score\":0,\"willingness_to_pay_score\":0,\"commercial_fit\":\"low|medium|high\",\"rationale\":\"short evidence-based explanation\"}. Scores 0-100; competition_score means opportunity attractiveness after considering competition (higher = more room to differentiate). Use low scores when buyer intent or willingness to pay is not explicit. Search query: " + candidate.query + "\nTitle: " + candidate.title + "\nURL: " + candidate.url + "\nOriginal listing text: " + candidate.originalSourceText;
         const answer = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", {
           messages: [{ role: "system", content: "You are a cautious market research analyst. Use only the supplied evidence and return a JSON object with the requested scores and rationale." }, { role: "user", content: prompt }],
           max_tokens: 350, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" }
@@ -1919,7 +1950,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
       }
     }
     const id = crypto.randomUUID();
-    const evidence = ("Search query: " + candidate.query + "\nSearch snippet: " + candidate.snippet + "\nAI assessment: " + rationale + "\n\nNote: automated preliminary research only; original source and market demand require human verification.").slice(0,2000);
+    const evidence = ("Search query: " + candidate.query + "\nOriginal source verified: yes\nOriginal listing evidence: " + candidate.originalSourceText.slice(0,1100) + "\nAI assessment: " + rationale + "\n\nNote: automated preliminary research only; market demand and willingness to pay still require validation.").slice(0,2000);
     await env.DB.prepare("INSERT INTO af_opportunities (id,problem,audience,evidence_url,evidence_summary,demand_score,competition_score,willingness_to_pay_score,status) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,candidate.title,"To validate from original source",candidate.url,evidence,demand,competition,willingness,status).run();
     summary.saved++;
     // Auto-create at most two research-derived specifications per UTC day. These remain internal drafts and cannot be published or sold without owner review.
