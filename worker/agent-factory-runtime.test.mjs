@@ -174,3 +174,17 @@ test("records tool failures without aborting the remaining bounded calls", async
   assert.match(result.results[0].error, /division by zero/);
   assert.equal(result.results[1].result.value, 4);
 });
+
+
+test("fails closed when no tools are declared or the execution budget is zero", async () => {
+  const result = await executeAgentFactoryToolCalls({
+    calls: [{ name: "calculator", args: { expression: "2 + 2" } }],
+    allowedTools: [],
+    invokeTool: async () => { throw new Error("must not run"); },
+    maxCalls: 0
+  });
+  assert.equal(result.attempted, 0);
+  assert.equal(result.results.length, 0);
+  assert.equal(result.rejected, 0);
+  assert.equal(result.truncated, true);
+});
