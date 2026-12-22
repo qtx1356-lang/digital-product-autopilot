@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { nextAgentVersion, createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:'{"product_summary":"Research"}', tools_json:"[]", safety_json:"{}" };
-const passing = { passed:8, failed:0, report_json:'{"passed":8,"failed":0}', certification_status:"passed", certification_passed:3, certification_failed:0, certification_report_json:JSON.stringify({status:"passed",passed:3,failed:0,total:3,results:[]}) };
+const passing = { passed:8, failed:0, report_json:'{"passed":8,"failed":0}', certification_status:"passed", certification_passed:3, certification_failed:0, certification_report_json:JSON.stringify({status:"passed",passed:3,failed:0,total:3,results:[],specificationFingerprint:"spec-hash"}), current_specification_fingerprint:"spec-hash" };
 const pkg = { note:"Specification package only; not a standalone executable agent.", files:{} };
 
 test("increments semantic minor version deterministically", () => {
@@ -22,6 +22,7 @@ test("creates immutable snapshot only after review and passing tests", () => {
   assert.throws(() => createAgentVersionSnapshot(agent,{passed:4,failed:1},pkg), /passing/);
   assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_status:"failed",certification_failed:1,certification_report_json:JSON.stringify({status:"failed",passed:2,failed:1,total:3})},pkg), /three acceptance tests/);
   assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_report_json:"{}"},pkg), /complete passing acceptance certification report/);
+  assert.throws(() => createAgentVersionSnapshot(agent,{...passing,current_specification_fingerprint:"changed-spec"},pkg), /complete passing acceptance certification report/);
 });
 test("publishes only a listing linked to its own reviewed version", () => {
   const version = { id:"v1", agent_id:"a1", version:"0.2.0" };
