@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 function validSpec() {
@@ -205,4 +205,25 @@ test("does not package agents before their specification review passes", () => {
 
 test("does not package malformed agent specifications", () => {
   assert.throws(() => buildAgentPackage({ status: "ready_for_review", workflow_json: "invalid" }), /missing or invalid/);
+});
+
+test("validates agent task input without silently truncating or coercing it", () => {
+  assert.deepEqual(validateAgentExecutionInput("  Prepare a weekly report  "), { valid:true, value:"Prepare a weekly report" });
+  assert.equal(validateAgentExecutionInput("").valid, false);
+  assert.equal(validateAgentExecutionInput({ task:"run" }).valid, false);
+  assert.equal(validateAgentExecutionInput("x".repeat(4001)).valid, false);
+  assert.equal(validateAgentExecutionInput("hello\\u0000world").valid, false);
+});
+
+test("summarizes persisted runs and safely handles malformed JSON", () => {
+  const result = summarizeAgentRun({
+    id:"run-1",agent_id:"agent-1",agent_name:"Report Helper",stage:"agent_preview",status:"failed",
+    input_json:'{"input":"make a report"}',output_json:"{broken",error_text:"model timeout",
+    created_at:"2026-12-22T00:00:00Z",started_at:null,finished_at:"2026-12-22T00:01:00Z"
+  });
+  assert.equal(result.id,"run-1");
+  assert.equal(result.input.input,"make a report");
+  assert.deepEqual(result.output,{});
+  assert.equal(result.error,"model timeout");
+  assert.equal(summarizeAgentRun(null),null);
 });
