@@ -1797,7 +1797,7 @@ async function runAgentFactoryTool(name, args = {}) {
 }
 
 async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
-  const summary = { checked: 0, scored: 0, autoCreated: 0, errors: [] };
+  const summary = { checked: 0, scored: 0, rejected: 0, autoCreated: 0, errors: [] };
   if (!env.DB || !env.AI) return { ...summary, skipped: true, reason: "D1 or Workers AI binding unavailable." };
   const rows = await env.DB.prepare("SELECT id,problem,audience,evidence_url,evidence_summary FROM af_opportunities WHERE status='research_candidate' AND demand_score=0 AND competition_score=0 AND willingness_to_pay_score=0 ORDER BY created_at ASC LIMIT ?").bind(Math.max(1,Math.min(10,limit))).all();
   const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
@@ -1805,15 +1805,31 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
   for (const row of rows.results || []) {
     summary.checked++;
     try {
+      // Never promote legacy leads from search snippets alone. Re-fetch and re-check
+      // the original public listing before asking the model to score its demand.
+      const evidenceSummary = String(row.evidence_summary || "");
+      const queryMatch = evidenceSummary.match(/(?:^|\\n)Search query:\\s*([^\\n]+)/i);
+      const sourceQuery = queryMatch?.[1] || "AI automation business workflow";
+      const originalSourceText = await fetchOriginalAgentFactorySource(row.evidence_url);
+      if (!originalSourceText || originalSourceText.length < 180) {
+        summary.errors.push("Rescore source unavailable: " + String(row.evidence_url || "").slice(0,100));
+        continue;
+      }
+      if (!isRelevantAgentFactorySearchResult(sourceQuery, row.problem, originalSourceText, row.evidence_url)) {
+        await env.DB.prepare("UPDATE af_opportunities SET status='low_priority',evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+          .bind((evidenceSummary + "\\nOriginal-source recheck: rejected; current source text does not establish a relevant buyer problem or request.").slice(0,2000), row.id).run();
+        summary.rejected++;
+        continue;
+      }
       const prompt = [
-        "Re-score this previously saved public demand lead using only its supplied evidence. Search snippets are weak evidence and may be incomplete. Do not invent facts.",
+        "Re-score this previously saved public demand lead using only the freshly fetched original listing text below. Do not rely on old search snippets or invent facts.",
         "Return only JSON with keys demand_score (0-100), competition_score (0-100, higher means more room to differentiate), willingness_to_pay_score (0-100), commercial_fit (low|medium|high), and a short evidence-based rationale.",
         "Use low scores when buyer intent or willingness to pay is not explicit.",
         "Problem: " + String(row.problem || "").slice(0,240),
         "Audience: " + String(row.audience || "").slice(0,240),
         "Evidence URL: " + String(row.evidence_url || "").slice(0,1000),
-        "Evidence summary: " + String(row.evidence_summary || "").slice(0,1800)
-      ].join("\n\n");
+        "Verified original listing text: " + originalSourceText.slice(0,12000)
+      ].join("\\n\\n");
       const answer = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", {
         messages: [{ role: "system", content: "You are a cautious market research analyst. Use only the supplied evidence and return a JSON object with the requested scores and rationale." }, { role: "user", content: prompt }],
         max_tokens: 350, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" }
