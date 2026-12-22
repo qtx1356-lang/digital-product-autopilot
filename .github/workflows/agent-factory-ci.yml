@@ -18,6 +18,8 @@ on:
       - "worker/agent-factory-templates.test.mjs"
       - "worker/agent-factory-executors.js"
       - "worker/agent-factory-executors.test.mjs"
+      - "worker/agent-factory-deliverable.js"
+      - "worker/agent-factory-deliverable.test.mjs"
       - "worker/agent-factory-release.js"
       - "worker/agent-factory-release.test.mjs"
       - "worker/migrations/0017_agent_versions_and_publication.sql"
@@ -79,6 +81,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-templates.test.mjs
           node --check worker/agent-factory-executors.js
           node --experimental-default-type=module --test worker/agent-factory-executors.test.mjs
+          node --check worker/agent-factory-deliverable.js
+          node --experimental-default-type=module --test worker/agent-factory-deliverable.test.mjs
           node --check worker/agent-factory-release.js
           node --experimental-default-type=module --test worker/agent-factory-release.test.mjs
           test -s worker/migrations/0017_agent_versions_and_publication.sql
