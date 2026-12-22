@@ -1,6 +1,6 @@
 export function mergePublicSearchResults(primary = [], secondary = [], limit = 10, allowedHost = "") {
   const maximum = Math.max(1, Math.min(20, Math.floor(Number(limit) || 10)));
-  const expectedHost = String(allowedHost || "").toLowerCase().replace(/^www\\./, "");
+  const expectedHost = String(allowedHost || "").toLowerCase().replace(/^www\./, "");
   const merged = [];
   const byUrl = new Map();
 
@@ -9,7 +9,7 @@ export function mergePublicSearchResults(primary = [], secondary = [], limit = 1
     let parsed;
     try { parsed = new URL(String(item.url || "")); } catch { continue; }
     if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password) continue;
-    const host = parsed.hostname.toLowerCase().replace(/^www\\./, "");
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
     if (expectedHost && host !== expectedHost && !host.endsWith("." + expectedHost)) continue;
     parsed.hash = "";
     const key = parsed.toString();
