@@ -177,6 +177,28 @@ export async function executeAgentFactoryToolCalls({ calls, allowedTools, invoke
   return { results, attempted: Math.min(requested.length, limit), rejected, truncated: requested.length > limit };
 }
 
+
+export function parseAgentToolPlan(text) {
+  if (typeof text !== "string" || text.length > 12000) return { valid:false, reason:"Model tool plan is missing or too large." };
+  const source = text.trim();
+  if (!source.startsWith("{") || !source.endsWith("}")) return { valid:false, reason:"Tool plan must be a single JSON object." };
+  let value;
+  try { value = JSON.parse(source); } catch { return { valid:false, reason:"Tool plan JSON is malformed." }; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { valid:false, reason:"Tool plan must be an object." };
+  const keys = Object.keys(value);
+  if (keys.some(key => !["tool_calls","message"].includes(key))) return { valid:false, reason:"Tool plan contains unsupported fields." };
+  if (!Array.isArray(value.tool_calls) || value.tool_calls.length > 2) return { valid:false, reason:"Tool plan exceeds the two-call limit or has no tool_calls array." };
+  if (value.message !== undefined && (typeof value.message !== "string" || value.message.length > 1000)) return { valid:false, reason:"Tool plan message is invalid." };
+  for (const call of value.tool_calls) {
+    if (!call || typeof call !== "object" || Array.isArray(call) ||
+        Object.keys(call).some(key => !["name","args"].includes(key)) ||
+        typeof call.name !== "string" || !call.args || typeof call.args !== "object" || Array.isArray(call.args)) {
+      return { valid:false, reason:"Tool call has an unsupported structure." };
+    }
+  }
+  return { valid:true, toolCalls:value.tool_calls, message:value.message || "" };
+}
+
 export function validateAgentExecutionInput(input) {
   if (typeof input !== "string") return { valid: false, error: "Task input must be plain text." };
   const value = input.trim();
