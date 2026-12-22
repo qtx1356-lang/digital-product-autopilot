@@ -1796,6 +1796,7 @@ async function runAgentFactoryTool(name, args = {}) {
   throw new Error("This tool is not in the Agent Factory safe-tool allowlist.");
 }
 
+// Re-verify the original listing before rescoring legacy leads; persisted search snippets are not proof of demand.
 async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
   const summary = { checked: 0, scored: 0, rejected: 0, autoCreated: 0, errors: [] };
   if (!env.DB || !env.AI) return { ...summary, skipped: true, reason: "D1 or Workers AI binding unavailable." };
