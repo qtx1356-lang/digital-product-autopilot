@@ -242,3 +242,8 @@ test("accepts only a strict JSON tool plan with at most two structurally valid c
   assert.equal(parseAgentToolPlan("{broken").valid,false);
   assert.equal(parseAgentToolPlan("x".repeat(12001)).valid,false);
 });
+
+test("summarizes bounded execution attempt counts", () => {
+  const result = summarizeAgentRun({ id:"run-retry", agent_id:"agent-1", stage:"product_spec", status:"queued", attempt_count:2 });
+  assert.equal(result.attemptCount, 2);
+});
