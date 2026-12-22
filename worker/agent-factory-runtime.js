@@ -132,7 +132,7 @@ export function reviewAgentFactorySpecification(spec) {
     report: {
       type: "agent_specification_and_runtime_safety_review",
       note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not execute narrative acceptance tests, prove overall task quality, test live web search, or certify production security.",
-      checks: checks.map(check => ({ name: check.name, passed: check.passed }))
+      checks: checks.map(check => ({ ...check }))
     }
   };
 }
