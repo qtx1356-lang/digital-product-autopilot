@@ -64,7 +64,7 @@ test("rejects malformed workflow steps and acceptance tests", () => {
   spec.acceptance_tests[0] = { test: "Try a case", input: "Test input", expected_contains: [] };
   const result = reviewAgentFactorySpecification(spec);
   assert.equal(result.checks.find(check => check.name === "structured workflow steps").passed, false);
-  assert.equal(result.checks.find(check => check.name === "testable acceptance criteria").passed, false);
+  assert.equal(result.checks.find(check => check.name === "three executable acceptance scenarios").passed, false);
 });
 
 test("rejects specs without explicit boundaries, approvals or release checks", () => {
