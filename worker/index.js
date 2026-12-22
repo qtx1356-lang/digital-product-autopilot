@@ -1956,7 +1956,8 @@ async function processAgentFactoryQueue(env, limit = 2) {
   // Product-spec generation is inference-only: abandoned runs can be safely retried once.
   await env.DB.batch([
     env.DB.prepare("UPDATE af_build_runs SET status='queued',started_at=NULL,error_text='Recovered after an interrupted inference attempt.' WHERE status='running' AND stage='product_spec' AND started_at <= datetime('now','-30 minutes') AND attempt_count < 2"),
-    env.DB.prepare("UPDATE af_build_runs SET status='failed',error_text='Build stopped after two interrupted inference attempts.',finished_at=CURRENT_TIMESTAMP WHERE status='running' AND stage='product_spec' AND started_at <= datetime('now','-30 minutes') AND attempt_count >= 2")
+    env.DB.prepare("UPDATE af_build_runs SET status='failed',error_text='Build stopped after two interrupted inference attempts.',finished_at=CURRENT_TIMESTAMP WHERE status='running' AND stage='product_spec' AND started_at <= datetime('now','-30 minutes') AND attempt_count >= 2"),
+    env.DB.prepare("UPDATE af_agents SET status='build_failed',updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT agent_id FROM af_build_runs WHERE status='failed' AND error_text='Build stopped after two interrupted inference attempts.')")
   ]);
   const rows = await env.DB.prepare("SELECT r.id AS run_id,r.agent_id,r.input_json,a.name,a.category,a.description,a.target_customer,a.safety_json FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.status='queued' AND r.stage='product_spec' ORDER BY r.created_at ASC LIMIT ?").bind(Math.max(1, Math.min(5, limit))).all();
   const summary = { processed: 0, completed: 0, failed: 0, recovered: true };
