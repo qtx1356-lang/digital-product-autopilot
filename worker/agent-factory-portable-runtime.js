@@ -131,3 +131,9 @@ export function createAgentRuntime(manifest, adapters = {}) {
     }
   };
 }
+
+export function buildPortableRuntimeSource() {
+  return [safeCalculate, parsePlan, validateManifest, createAgentRuntime]
+    .map(fn => "export " + fn.toString())
+    .join("\n\n") + "\n";
+}
