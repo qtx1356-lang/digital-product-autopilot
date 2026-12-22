@@ -74,10 +74,11 @@ export function reviewAgentFactorySpecification(spec) {
     nonEmptyText(step.action, 500) &&
     nonEmptyText(step.output, 300)
   );
-  const testsValid = tests.length >= 3 && tests.length <= 12 && tests.every(test =>
-    test && typeof test === "object" &&
-    nonEmptyText(test.test, 300) &&
-    nonEmptyText(test.expected, 300)
+  const testsValid = tests.length === 3 && tests.every(test =>
+    test && typeof test === "object" && !Array.isArray(test) &&
+    nonEmptyText(test.test, 240) && nonEmptyText(test.input, 1000) &&
+    Array.isArray(test.expected_contains) && test.expected_contains.length >= 1 && test.expected_contains.length <= 3 && test.expected_contains.every(item => nonEmptyText(item, 100)) &&
+    (test.forbidden_contains === undefined || (Array.isArray(test.forbidden_contains) && test.forbidden_contains.length <= 3 && test.forbidden_contains.every(item => nonEmptyText(item, 100)))
   );
   const checks = [
     { name: "product summary", passed: nonEmptyText(value.product_summary, 1200) },
@@ -86,7 +87,7 @@ export function reviewAgentFactorySpecification(spec) {
     { name: "supported least-privilege tools", passed: tools.length <= 2 && supportedTools && uniqueTools },
     { name: "forbidden actions", passed: textArray(value.forbidden_actions, 3, 20) },
     { name: "human approval points", passed: textArray(value.human_approval_points, 1, 12) },
-    { name: "testable acceptance criteria", passed: testsValid },
+    { name: "three executable acceptance scenarios", passed: testsValid },
     { name: "data handling rules", passed: textArray(value.data_handling, 1, 12) },
     { name: "limitations", passed: textArray(value.limitations, 1, 12) },
     { name: "release checklist", passed: textArray(value.release_checklist, 2, 15) }
@@ -131,7 +132,7 @@ export function reviewAgentFactorySpecification(spec) {
     allowedTools: tools.filter(tool => tool && Object.hasOwn(TOOL_POLICIES, String(tool.name || "")) && nonEmptyText(tool.purpose, 300) && tool.permission === TOOL_POLICIES[tool.name]),
     report: {
       type: "agent_specification_and_runtime_safety_review",
-      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not execute narrative acceptance tests, prove overall task quality, test live web search, or certify production security.",
+      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not prove overall task quality, test live web search, or certify production security.",
       checks: checks.map(check => ({ ...check }))
     }
   };

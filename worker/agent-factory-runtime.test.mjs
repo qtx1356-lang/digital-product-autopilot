@@ -15,9 +15,9 @@ function validSpec() {
     forbidden_actions: ["Never access customer accounts", "Never send messages", "Never publish reports"],
     human_approval_points: ["Owner reviews the report before sharing."],
     acceptance_tests: [
-      { test: "Valid metrics are accepted.", expected: "A report is generated." },
-      { test: "Missing reporting period is rejected.", expected: "The user is asked for the reporting period." },
-      { test: "Negative ticket totals are rejected.", expected: "The input is flagged for correction." }
+      { test: "Valid metrics produce a report.", input: "Prepare a weekly report for 20 tickets, 15 resolved.", expected_contains: ["weekly report", "20 tickets"] },
+      { test: "Missing period is identified.", input: "Prepare a report for these support metrics: 20 tickets.", expected_contains: ["reporting period"] },
+      { test: "Negative totals are rejected.", input: "Prepare a report with -4 total tickets.", expected_contains: ["invalid", "negative"] }
     ],
     runtime_tests: [
       { tool: "calculator", expression: "12 + 8", expected_value: 20 },
@@ -61,7 +61,7 @@ test("rejects unsupported tools instead of silently marking the agent ready", ()
 test("rejects malformed workflow steps and acceptance tests", () => {
   const spec = validSpec();
   spec.workflow_steps[0] = { step: "Collect inputs" };
-  spec.acceptance_tests[0] = { test: "Try a case" };
+  spec.acceptance_tests[0] = { test: "Try a case", input: "Test input", expected_contains: [] };
   const result = reviewAgentFactorySpecification(spec);
   assert.equal(result.checks.find(check => check.name === "structured workflow steps").passed, false);
   assert.equal(result.checks.find(check => check.name === "testable acceptance criteria").passed, false);

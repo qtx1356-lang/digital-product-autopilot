@@ -6,8 +6,8 @@ export function nextAgentVersion(current) {
 
 export function createAgentVersionSnapshot(agent, testResult, packageData, id = crypto.randomUUID()) {
   if (!agent || agent.status !== "ready_for_review") throw new Error("Only agents that passed the specification review can be versioned.");
-  if (!testResult || Number(testResult.passed) < 1 || Number(testResult.failed) !== 0) {
-    throw new Error("A passing automated test report is required before creating a release version.");
+  if (!testResult || Number(testResult.passed) < 1 || Number(testResult.failed) !== 0 || testResult.certification_status !== "passed" || Number(testResult.certification_passed) !== 3 || Number(testResult.certification_failed) !== 0) {
+    throw new Error("A passing specification review and all three acceptance tests are required before creating a release version.");
   }
   if (!packageData || packageData.note !== "Specification package only; not a standalone executable agent.") {
     throw new Error("A valid reviewed agent package is required.");
