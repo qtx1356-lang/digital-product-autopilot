@@ -1,5 +1,5 @@
 export function nextAgentVersion(current) {
-  const match = String(current || "0.1.0").match(/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/);
+  const match = String(current || "0.1.0").match(/^(0|[1-9]\d*)\\.(0|[1-9]\d*)\\.(0|[1-9]\d*)$/);
   if (!match) throw new Error("Agent version must use semantic versioning (major.minor.patch).");
   return match[1] + "." + (Number(match[2]) + 1) + ".0";
 }
