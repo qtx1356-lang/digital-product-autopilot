@@ -1808,7 +1808,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       // Never promote legacy leads from search snippets alone. Re-fetch and re-check
       // the original public listing before asking the model to score its demand.
       const evidenceSummary = String(row.evidence_summary || "");
-      const queryMatch = evidenceSummary.match(/(?:^|\\n)Search query:\\s*([^\\n]+)/i);
+      const queryMatch = evidenceSummary.match(/(?:^|\n)Search query:\s*([^\n]+)/i);
       const sourceQuery = queryMatch?.[1] || "AI automation business workflow";
       const originalSourceText = await fetchOriginalAgentFactorySource(row.evidence_url);
       if (!originalSourceText || originalSourceText.length < 180) {
@@ -1817,7 +1817,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       }
       if (!isRelevantAgentFactorySearchResult(sourceQuery, row.problem, originalSourceText, row.evidence_url)) {
         await env.DB.prepare("UPDATE af_opportunities SET status='low_priority',evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-          .bind((evidenceSummary + "\\nOriginal-source recheck: rejected; current source text does not establish a relevant buyer problem or request.").slice(0,2000), row.id).run();
+          .bind((evidenceSummary + "\nOriginal-source recheck: rejected; current source text does not establish a relevant buyer problem or request.").slice(0,2000), row.id).run();
         summary.rejected++;
         continue;
       }
@@ -1829,7 +1829,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
         "Audience: " + String(row.audience || "").slice(0,240),
         "Evidence URL: " + String(row.evidence_url || "").slice(0,1000),
         "Verified original listing text: " + originalSourceText.slice(0,12000)
-      ].join("\\n\\n");
+      ].join("\n\n");
       const answer = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", {
         messages: [{ role: "system", content: "You are a cautious market research analyst. Use only the supplied evidence and return a JSON object with the requested scores and rationale." }, { role: "user", content: prompt }],
         max_tokens: 350, temperature: 0.1, chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" }
