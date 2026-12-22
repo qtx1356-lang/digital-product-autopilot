@@ -38,6 +38,24 @@ test("rejects unrelated sports pages returned by broad search", () => {
   ), false);
 });
 
+test("rejects Reddit results from a different subreddit", () => {
+  assert.equal(isRelevantAgentFactorySearchResult(
+    'site:reddit.com/r/smallbusiness looking for AI automation',
+    "So you want to build AI agents? Here is the honest path.",
+    "Looking for a tool to build business AI agents.",
+    "https://www.reddit.com/r/AI_Agents/comments/example"
+  ), false);
+});
+
+test("rejects Reddit pages outside the requested subreddit route", () => {
+  assert.equal(isRelevantAgentFactorySearchResult(
+    "site:reddit.com/r/SEO looking for AEO help",
+    "Looking for an AEO consultant",
+    "Need AEO help for a business website.",
+    "https://www.reddit.com/search/?q=SEO"
+  ), false);
+});
+
 test("enforces the requested site domain for site-qualified queries", () => {
   assert.equal(isRelevantAgentFactorySearchResult(
     "site:quora.com small business AI automation",
