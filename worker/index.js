@@ -2122,7 +2122,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       }
       return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,note:"Immutable reviewed specification release created; this is not a standalone executable agent." },201),origin,allowedOrigins);
     }
-    const versionPackageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package\\.zip$/);
+    const versionPackageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package\.zip$/);
     if (versionPackageZipMatch && request.method === "GET") {
       const row = await env.DB.prepare("SELECT snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageZipMatch[1],versionPackageZipMatch[2]).first();
       if (!row) return withCors(json({ error: "Agent version not found." },404),origin,allowedOrigins);
@@ -2142,7 +2142,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try { snapshot = JSON.parse(row.snapshot_json); } catch { return withCors(json({ error: "Stored version snapshot is invalid." },500),origin,allowedOrigins); }
       return withCors(json(snapshot.package || { error:"Package missing from release snapshot." }),origin,allowedOrigins);
     }
-    const packageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/package\\.zip$/);
+    const packageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/package\.zip$/);
     if (packageZipMatch && request.method === "GET") {
       const agent = await env.DB.prepare("SELECT id,name,slug,category,description,target_customer,status,workflow_json FROM af_agents WHERE id=? LIMIT 1").bind(packageZipMatch[1]).first();
       if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);

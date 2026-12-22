@@ -62,7 +62,7 @@ function zipCrc32(bytes) {
 
 export function buildAgentPackageZip(agentPackage) {
   if (!agentPackage || agentPackage.format !== "openai-agent-factory-package" ||
-      !agentPackage.files || typeof agentPackage.files !== "object") {
+      !agentPackage.files || typeof agentPackage.files !== "object" || Array.isArray(agentPackage.files) || !agentPackage.files["agent.json"] || typeof agentPackage.files["agent.json"] !== "object" || Array.isArray(agentPackage.files["agent.json"]) || typeof agentPackage.files["runtime.js"] !== "string" || typeof agentPackage.files["README.md"] !== "string") {
     throw new Error("A valid Agent Factory package is required.");
   }
   const encoder = new TextEncoder();
@@ -74,9 +74,9 @@ export function buildAgentPackageZip(agentPackage) {
   const entries = [];
   let totalSize = 0;
   for (const [name, content] of sourceFiles) {
-    if (!content || content.length > 200000) throw new Error("Agent package file is empty or exceeds the ZIP size limit.");
     const nameBytes = encoder.encode(name);
     const data = encoder.encode(content);
+    if (!content || data.length > 200000) throw new Error("Agent package file is empty or exceeds the ZIP size limit.");
     totalSize += data.length;
     if (totalSize > 300000) throw new Error("Agent package exceeds the ZIP size limit.");
     entries.push({ nameBytes, data, crc: zipCrc32(data) });
