@@ -32,3 +32,110 @@ export function buildAgentPackage(agent) {
   ].join("\n");
   return { format: manifest.format, schema_version: manifest.schema_version, files: { "agent.json": manifest, "runtime.js": buildPortableRuntimeSource(), "README.md": readme }, generated_at: new Date().toISOString(), note: "Portable runtime and reviewed specification; requires a trusted host model adapter and any declared read-only tool adapters." };
 }
+
+
+const ZIP_CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let value = n;
+    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+    table[n] = value >>> 0;
+  }
+  return table;
+})();
+
+function zipWrite16(bytes, offset, value) {
+  bytes[offset] = value & 255;
+  bytes[offset + 1] = (value >>> 8) & 255;
+}
+
+function zipWrite32(bytes, offset, value) {
+  zipWrite16(bytes, offset, value & 0xffff);
+  zipWrite16(bytes, offset + 2, (value >>> 16) & 0xffff);
+}
+
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = ZIP_CRC_TABLE[(crc ^ byte) & 255] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export function buildAgentPackageZip(agentPackage) {
+  if (!agentPackage || agentPackage.format !== "openai-agent-factory-package" ||
+      !agentPackage.files || typeof agentPackage.files !== "object") {
+    throw new Error("A valid Agent Factory package is required.");
+  }
+  const encoder = new TextEncoder();
+  const sourceFiles = [
+    ["agent.json", JSON.stringify(agentPackage.files["agent.json"], null, 2) + "\n"],
+    ["runtime.js", String(agentPackage.files["runtime.js"] || "")],
+    ["README.md", String(agentPackage.files["README.md"] || "")]
+  ];
+  const entries = [];
+  let totalSize = 0;
+  for (const [name, content] of sourceFiles) {
+    if (!content || content.length > 200000) throw new Error("Agent package file is empty or exceeds the ZIP size limit.");
+    const nameBytes = encoder.encode(name);
+    const data = encoder.encode(content);
+    totalSize += data.length;
+    if (totalSize > 300000) throw new Error("Agent package exceeds the ZIP size limit.");
+    entries.push({ nameBytes, data, crc: zipCrc32(data) });
+  }
+  const localParts = [];
+  const centralParts = [];
+  let localOffset = 0;
+  for (const entry of entries) {
+    const local = new Uint8Array(30 + entry.nameBytes.length);
+    zipWrite32(local, 0, 0x04034b50);
+    zipWrite16(local, 4, 20);
+    zipWrite16(local, 6, 0x0800);
+    zipWrite16(local, 8, 0);
+    zipWrite16(local, 10, 0);
+    zipWrite16(local, 12, 0x0021);
+    zipWrite32(local, 14, entry.crc);
+    zipWrite32(local, 18, entry.data.length);
+    zipWrite32(local, 22, entry.data.length);
+    zipWrite16(local, 26, entry.nameBytes.length);
+    zipWrite16(local, 28, 0);
+    local.set(entry.nameBytes, 30);
+    localParts.push(local, entry.data);
+
+    const central = new Uint8Array(46 + entry.nameBytes.length);
+    zipWrite32(central, 0, 0x02014b50);
+    zipWrite16(central, 4, 20);
+    zipWrite16(central, 6, 20);
+    zipWrite16(central, 8, 0x0800);
+    zipWrite16(central, 10, 0);
+    zipWrite16(central, 12, 0);
+    zipWrite16(central, 14, 0x0021);
+    zipWrite32(central, 16, entry.crc);
+    zipWrite32(central, 20, entry.data.length);
+    zipWrite32(central, 24, entry.data.length);
+    zipWrite16(central, 28, entry.nameBytes.length);
+    zipWrite16(central, 30, 0);
+    zipWrite16(central, 32, 0);
+    zipWrite16(central, 34, 0);
+    zipWrite16(central, 36, 0);
+    zipWrite32(central, 38, 0);
+    zipWrite32(central, 42, localOffset);
+    central.set(entry.nameBytes, 46);
+    centralParts.push(central);
+    localOffset += local.length + entry.data.length;
+  }
+  const centralOffset = localOffset;
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  zipWrite32(end, 0, 0x06054b50);
+  zipWrite16(end, 4, 0);
+  zipWrite16(end, 6, 0);
+  zipWrite16(end, 8, entries.length);
+  zipWrite16(end, 10, entries.length);
+  zipWrite32(end, 12, centralSize);
+  zipWrite32(end, 16, centralOffset);
+  zipWrite16(end, 20, 0);
+  const parts = [...localParts, ...centralParts, end];
+  const archive = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { archive.set(part, offset); offset += part.length; }
+  return archive;
+}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAgentPackage } from "./agent-factory-package.js";
+import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
 
 const agent = (overrides = {}) => ({ id: "a-1", name: "Support Report Agent", slug: "support-report-agent", category: "Operations", description: "Prepare weekly support reports.", target_customer: "Small support teams", status: "ready_for_review", workflow_json: JSON.stringify({ product_summary: "A weekly reporting assistant.", workflow_steps: [{ step: "Collect", input: "Metrics", action: "Validate metrics", output: "Validated metrics" }], required_inputs: ["Week", "Metrics"], allowed_tools: [{ name: "calculator", purpose: "Add totals", permission: "local_only" }, { name: "send_email", purpose: "Send reports", permission: "write" }], forbidden_actions: ["Never send reports"], human_approval_points: ["Owner approves sharing"], acceptance_tests: [{ test: "Reject missing week", expected: "Ask for week" }], limitations: ["No live platform integration"], runtime_tests: [{ tool: "calculator", expression: "2 + 2", expected_value: 4 }] }), ...overrides });
 
@@ -39,4 +39,26 @@ test("exports a runnable trusted runtime module without bundling credentials or 
   const result = await runtime.run("Calculate 6 times 7");
   assert.equal(result.toolResults[0].result.value,42);
   assert.equal(result.output,"The total is 42.");
+});
+
+
+test("builds a valid bounded ZIP containing the reviewed agent package files", () => {
+  const pkg = buildAgentPackage(agent());
+  const archive = buildAgentPackageZip(pkg);
+  const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  assert.equal(view.getUint32(0, true), 0x04034b50);
+  assert.equal(view.getUint32(archive.length - 22, true), 0x06054b50);
+  assert.equal(view.getUint16(archive.length - 12, true), 3);
+  const contents = new TextDecoder().decode(archive);
+  assert.match(contents, /agent\.json/);
+  assert.match(contents, /runtime\.js/);
+  assert.match(contents, /README\.md/);
+});
+
+test("rejects invalid and oversized ZIP package data", () => {
+  assert.throws(() => buildAgentPackageZip(null), /valid Agent Factory package/);
+  assert.throws(() => buildAgentPackageZip({
+    format:"openai-agent-factory-package",
+    files:{"agent.json":{},"runtime.js":"x".repeat(200001),"README.md":"readme"}
+  }), /size limit/);
 });
