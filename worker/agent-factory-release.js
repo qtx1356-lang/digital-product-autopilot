@@ -1,0 +1,38 @@
+export function nextAgentVersion(current) {
+  const match = String(current || "0.1.0").match(/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/);
+  if (!match) throw new Error("Agent version must use semantic versioning (major.minor.patch).");
+  return match[1] + "." + (Number(match[2]) + 1) + ".0";
+}
+
+export function createAgentVersionSnapshot(agent, testResult, packageData, id = crypto.randomUUID()) {
+  if (!agent || agent.status !== "ready_for_review") throw new Error("Only agents that passed the specification review can be versioned.");
+  if (!testResult || Number(testResult.passed) < 1 || Number(testResult.failed) !== 0) {
+    throw new Error("A passing automated test report is required before creating a release version.");
+  }
+  if (!packageData || packageData.note !== "Specification package only; not a standalone executable agent.") {
+    throw new Error("A valid reviewed agent package is required.");
+  }
+  const version = nextAgentVersion(agent.version);
+  const snapshot = {
+    schema_version: 1,
+    agent: {
+      id: String(agent.id), name: String(agent.name), slug: String(agent.slug),
+      category: String(agent.category), description: String(agent.description),
+      target_customer: String(agent.target_customer), version
+    },
+    workflow_json: String(agent.workflow_json || "{}"),
+    tools_json: String(agent.tools_json || "[]"),
+    safety_json: String(agent.safety_json || "{}"),
+    package: packageData
+  };
+  return { id, agent_id: agent.id, version, snapshot_json: JSON.stringify(snapshot), quality_report_json: String(testResult.report_json || "{}") };
+}
+
+export function assertAgentListingCanPublish({ agent, version, listing }) {
+  if (!agent || agent.status !== "ready_for_review") throw new Error("Agent must pass its specification review before publication.");
+  if (!version || version.agent_id !== agent.id) throw new Error("Create a reviewed immutable agent version before publication.");
+  if (!listing || listing.agent_id !== agent.id) throw new Error("Listing does not belong to this agent.");
+  if (listing.status === "published") throw new Error("Listing is already published.");
+  if (!String(listing.title || "").trim() || !String(listing.summary || "").trim()) throw new Error("Listing title and summary are required.");
+  return true;
+}
