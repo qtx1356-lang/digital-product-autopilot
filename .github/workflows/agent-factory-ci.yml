@@ -31,6 +31,7 @@ on:
       - "public/agent-marketplace/styles.css"
       - "worker/migrations/0016_agent_public_demo_usage.sql"
       - ".github/workflows/agent-factory-ci.yml"
+      - "public/agent-factory/app.js"
   pull_request:
     branches: [main]
     paths:
@@ -55,6 +56,7 @@ on:
       - "worker/migrations/0017_agent_versions_and_publication.sql"
       - "worker/migrations/0018_agent_run_recovery.sql"
 
+      - "public/agent-factory/app.js"
 permissions:
   contents: read
 
@@ -69,6 +71,7 @@ jobs:
       - name: Validate Worker syntax
         run: |
           node --check worker/index.js
+          node --check public/agent-factory/app.js
           node --check worker/public-search-results.js
           node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
