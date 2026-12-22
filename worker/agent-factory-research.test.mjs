@@ -31,10 +31,7 @@ test("research rotation uses the actual two-hour scheduled cadence", () => {
 });
 
 test("research coverage spans independent business and software communities", () => {
-  const domains = new Set(AGENT_FACTORY_RESEARCH_QUERIES.map(query => {
-    const match = query.match(/site:([^\\s]+)/);
-    return match?.[1] || "";
-  }));
+  const domains = new Set(AGENT_FACTORY_RESEARCH_QUERIES.map(query => query.split(" ")[0].slice(5)));
   assert.ok(domains.size >= 7, "research should not depend on a single community");
   assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("wordpress.org/support")));
   assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("community.shopify.com")));
