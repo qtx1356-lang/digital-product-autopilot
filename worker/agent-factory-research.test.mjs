@@ -29,3 +29,21 @@ test("research query selection respects bounded limits and never duplicates a qu
 test("research rotation uses the actual two-hour scheduled cadence", () => {
   assert.equal(AGENT_FACTORY_RESEARCH_INTERVAL_MS, 2 * 60 * 60 * 1000);
 });
+
+test("research coverage spans independent business and software communities", () => {
+  const domains = new Set(AGENT_FACTORY_RESEARCH_QUERIES.map(query => {
+    const match = query.match(/site:([^\\s]+)/);
+    return match?.[1] || "";
+  }));
+  assert.ok(domains.size >= 7, "research should not depend on a single community");
+  assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("wordpress.org/support")));
+  assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("community.shopify.com")));
+  assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("community.make.com")));
+  assert.ok(AGENT_FACTORY_RESEARCH_QUERIES.some(query => query.includes("community.n8n.io")));
+});
+
+test("research queries continue to require explicit buyer or problem language", () => {
+  for (const query of AGENT_FACTORY_RESEARCH_QUERIES) {
+    assert.match(query, /looking for|need help|need an app|need a tool|recommend|how can I automate|manual process/i);
+  }
+});
