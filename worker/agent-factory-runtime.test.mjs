@@ -212,7 +212,7 @@ test("validates agent task input without silently truncating or coercing it", ()
   assert.equal(validateAgentExecutionInput("").valid, false);
   assert.equal(validateAgentExecutionInput({ task:"run" }).valid, false);
   assert.equal(validateAgentExecutionInput("x".repeat(4001)).valid, false);
-  assert.equal(validateAgentExecutionInput("hello\\u0000world").valid, false);
+  assert.equal(validateAgentExecutionInput("hello\u0000world").valid, false);
 });
 
 test("summarizes persisted runs and safely handles malformed JSON", () => {
