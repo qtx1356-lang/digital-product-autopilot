@@ -4,7 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
-import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun } from "./agent-factory-runtime.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -2129,12 +2129,13 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins);
       }
     }
-    const previewMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/preview$/);
+    const previewMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/(?:preview|execute)$/);
     if (previewMatch && request.method === "POST") {
       if (!env.AI) return withCors(json({ error: "Workers AI binding is unavailable." },503),origin,allowedOrigins);
       const body = await jsonBody();
-      const userInput = String(body?.input || "").trim().slice(0,4000);
-      if (!userInput) return withCors(json({ error: "Enter a task or question to test this agent prototype." },400),origin,allowedOrigins);
+      const inputCheck = validateAgentExecutionInput(body?.input);
+      if (!inputCheck.valid) return withCors(json({ error: inputCheck.error },400),origin,allowedOrigins);
+      const userInput = inputCheck.value;
       const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(previewMatch[1]).first();
       if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
       if (agent.status !== "ready_for_review") return withCors(json({ error: "The agent specification must finish its design review before preview. Current status: " + agent.status },409),origin,allowedOrigins);
@@ -2213,9 +2214,27 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const result = await processAgentFactoryQueue(env, 1);
       return withCors(json({ ...result, message: result.skipped ? result.reason : "Processed at most one queued agent specification." }),origin,allowedOrigins);
     }
+    const runDetailMatch = path.match(/^\/runs\/([A-Za-z0-9_-]+)$/);
+    if (runDetailMatch && request.method === "GET") {
+      const row = await env.DB.prepare("SELECT r.*,a.name AS agent_name FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.id=? LIMIT 1").bind(runDetailMatch[1]).first();
+      if (!row) return withCors(json({ error: "Agent run not found." },404),origin,allowedOrigins);
+      return withCors(json(summarizeAgentRun(row)),origin,allowedOrigins);
+    }
     if (path === "/runs" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT r.*,a.name AS agent_name FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      const url = new URL(request.url);
+      const status = String(url.searchParams.get("status") || "").trim();
+      const agentId = String(url.searchParams.get("agent_id") || "").trim();
+      const limit = Math.max(1,Math.min(100,Number.parseInt(url.searchParams.get("limit") || "50",10) || 50));
+      if (status && !["queued","running","completed","failed"].includes(status)) return withCors(json({ error: "Unsupported run status filter." },400),origin,allowedOrigins);
+      if (agentId && !/^[A-Za-z0-9_-]{1,100}$/.test(agentId)) return withCors(json({ error: "Invalid agent_id filter." },400),origin,allowedOrigins);
+      let query = "SELECT r.*,a.name AS agent_name FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE 1=1";
+      const bindings = [];
+      if (status) { query += " AND r.status=?"; bindings.push(status); }
+      if (agentId) { query += " AND r.agent_id=?"; bindings.push(agentId); }
+      query += " ORDER BY r.created_at DESC LIMIT ?";
+      bindings.push(limit);
+      const rows = await env.DB.prepare(query).bind(...bindings).all();
+      return withCors(json((rows.results || []).map(summarizeAgentRun)),origin,allowedOrigins);
     }
     if (path === "/listings" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT l.*,a.name AS agent_name,a.status AS agent_status FROM af_listings l JOIN af_agents a ON a.id=l.agent_id ORDER BY l.created_at DESC LIMIT 100").all();
