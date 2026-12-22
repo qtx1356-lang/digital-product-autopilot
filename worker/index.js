@@ -4,7 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
-import { reviewAgentFactorySpecification, safeCalculate } from "./agent-factory-runtime.js";
+import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls } from "./agent-factory-runtime.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2117,22 +2117,13 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
           const open = firstText.indexOf("{"), close = firstText.lastIndexOf("}");
           if (open >= 0 && close > open) plan = JSON.parse(firstText.slice(open,close+1));
         } catch {}
-        const toolResults = [];
-        if (plan && Array.isArray(plan.tool_calls)) {
-          for (const call of plan.tool_calls.slice(0,2)) {
-            const name = String(call?.name || "");
-            if (!allowedTools.includes(name)) {
-              toolResults.push({ name, error: "Tool not enabled for this agent." });
-              continue;
-            }
-            try {
-              const result = await runAgentFactoryTool(name, call.args || {});
-              toolResults.push({ name, result });
-            } catch (error) {
-              toolResults.push({ name, error: String(error?.message || error).slice(0,300) });
-            }
-          }
-        }
+        const toolExecution = await executeAgentFactoryToolCalls({
+          calls: plan && Array.isArray(plan.tool_calls) ? plan.tool_calls : [],
+          allowedTools,
+          invokeTool: runAgentFactoryTool,
+          maxCalls: 2
+        });
+        const toolResults = toolExecution.results;
         let output = firstText;
         let mode = "model-only-prototype";
         if (toolResults.length) {
