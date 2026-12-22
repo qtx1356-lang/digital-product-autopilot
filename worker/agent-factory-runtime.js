@@ -176,3 +176,34 @@ export async function executeAgentFactoryToolCalls({ calls, allowedTools, invoke
   }
   return { results, attempted: Math.min(requested.length, limit), rejected, truncated: requested.length > limit };
 }
+
+export function validateAgentExecutionInput(input) {
+  if (typeof input !== "string") return { valid: false, error: "Task input must be plain text." };
+  const value = input.trim();
+  if (!value) return { valid: false, error: "Enter a task or question to run this agent." };
+  if (value.length > 4000) return { valid: false, error: "Task input is too long. Maximum length is 4,000 characters." };
+  if (/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(value)) return { valid: false, error: "Task input contains unsupported control characters." };
+  return { valid: true, value };
+}
+
+export function summarizeAgentRun(run) {
+  if (!run || typeof run !== "object") return null;
+  const safeJson = value => {
+    if (typeof value !== "string" || !value) return {};
+    try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" ? parsed : {}; }
+    catch { return {}; }
+  };
+  return {
+    id: String(run.id || ""),
+    agentId: String(run.agent_id || ""),
+    agentName: String(run.agent_name || ""),
+    stage: String(run.stage || ""),
+    status: String(run.status || ""),
+    input: safeJson(run.input_json),
+    output: safeJson(run.output_json),
+    error: String(run.error_text || "").slice(0,400),
+    createdAt: run.created_at || null,
+    startedAt: run.started_at || null,
+    finishedAt: run.finished_at || null
+  };
+}
