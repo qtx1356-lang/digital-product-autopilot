@@ -5,6 +5,10 @@ on:
     branches: ["**"]
     paths:
       - "worker/index.js"
+      - "worker/public-search-results.js"
+      - "worker/public-search-results.test.mjs"
+      - "worker/public-search-results.js"
+      - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-relevance.js"
       - "worker/agent-factory-relevance.test.mjs"
@@ -37,6 +41,8 @@ jobs:
       - name: Validate Worker syntax
         run: |
           node --check worker/index.js
+          node --check worker/public-search-results.js
+          node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
           node --check worker/agent-factory-relevance.js
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
