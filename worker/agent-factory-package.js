@@ -24,10 +24,11 @@ export function buildAgentPackage(agent) {
     "# " + manifest.agent.name, "", manifest.agent.description, "",
     "## Intended customer", manifest.agent.target_customer, "",
     "## Package contents", "- agent.json: reviewed agent specification and bounded tool declarations.", "- runtime.js: trusted portable runtime; no AI-generated code is executed.", "- README.md: host adapter contract and safety guide.", "",
-    "## Runtime boundary", "This package contains a reviewed specification, not a self-hosting executable. It does not include credentials, private customer data, payment code, or unrestricted code execution.",
-    "Only the listed deterministic/read-only tools may be enabled by a compatible host. External actions and publication require a separately implemented permissioned integration and explicit approval.", "",
+    "## Runtime boundary", "This package includes a trusted, reusable JavaScript runtime, but it is not a self-hosting service. A host application must supply a trusted model generate adapter. If public_web_search is enabled, the host must also supply a read-only search adapter. The runtime enforces the manifest tool allowlist, exact argument schemas, a two-call limit, and bounded plain-text input.",
+    "The runtime never evaluates model-generated code. It includes no credentials, private customer data, payment code, network client, database access, or external write actions. External actions and publication require separately reviewed permissioned integrations and explicit owner approval.", "",
+    "## Host integration", "import { createAgentRuntime } from \"./runtime.js\";", "const agent = createAgentRuntime(manifest, { generate: trustedModelAdapter, tools: { public_web_search: trustedReadOnlySearchAdapter } });", "const result = await agent.run(\"Prepare the report\");", "The search adapter is required only when public_web_search is declared. The generate adapter must be implemented by the host using its own approved model provider and secret management.", "",
     "## Release checklist", ...manifest.specification.acceptance_tests.map(item => "- " + item.test + " Expected: " + item.expected),
     "", "## Limitations", ...manifest.specification.limitations.map(item => "- " + item)
   ].join("\n");
-  return { format: manifest.format, schema_version: manifest.schema_version, files: { "agent.json": manifest, "runtime.js": buildPortableRuntimeSource(), "README.md": readme }, generated_at: new Date().toISOString(), note: "Specification package only; not a standalone executable agent." };
+  return { format: manifest.format, schema_version: manifest.schema_version, files: { "agent.json": manifest, "runtime.js": buildPortableRuntimeSource(), "README.md": readme }, generated_at: new Date().toISOString(), note: "Portable runtime and reviewed specification; requires a trusted host model adapter and any declared read-only tool adapters." };
 }
