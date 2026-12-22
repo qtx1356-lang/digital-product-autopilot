@@ -3,6 +3,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
+import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
   proposals: { table: "proposals", fields: ["opportunity_id","client_email","application_url","contact_method","subject","body","status"] },
@@ -594,20 +595,21 @@ async function fetchPublicPageText(url) {
 }
 
 async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
-  const headers = { "user-agent": "Mozilla/5.0 (compatible; FreelancePilot/1.0)", "accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8" };
-  // Try DuckDuckGo HTML first, then Bing RSS. Neither requires an API key.
+  const headers = { "user-agent": "Mozilla/5.0 (compatible; BusinessFixAI/1.0)", "accept": "text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.8" };
+  let duckResults = [];
+  // Query both independent free providers. Do not stop at the first non-empty result set:
+  // one provider can return topical but irrelevant pages and otherwise starve the fallback.
   try {
     const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
       headers, redirect: "follow", signal: AbortSignal.timeout(12000)
     });
     if (response.ok) {
       const html = (await response.text()).slice(0, 220000);
-      // Attribute order varies; parse anchor attributes independently.
-      const items = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map(match => {
+      duckResults = [...html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)].map(match => {
         const attrs = match[1] || "";
-        const classMatch = attrs.match(/\bclass\s*=\s*(["'])(.*?)\1/i);
-        if (!classMatch || !/\bresult__a\b/i.test(classMatch[2])) return null;
-        const hrefMatch = attrs.match(/\bhref\s*=\s*(["'])(.*?)\1/i);
+        const classMatch = attrs.match(/\\bclass\\s*=\\s*(["'])(.*?)\\1/i);
+        if (!classMatch || !/\\bresult__a\\b/i.test(classMatch[2])) return null;
+        const hrefMatch = attrs.match(/\\bhref\\s*=\\s*(["'])(.*?)\\1/i);
         if (!hrefMatch) return null;
         let target = hrefMatch[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
         try {
@@ -615,46 +617,31 @@ async function searchPublicWebFallback(query, limit = 10, allowedHost = "") {
           const redirected = parsed.searchParams.get("uddg");
           if (redirected) target = redirected;
         } catch {}
-        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+        const title = match[2].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\\s+/g, " ").trim();
         const nearby = html.slice(match.index || 0, (match.index || 0) + 2200);
-        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/[^>]+>/i);
-        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim() : "";
-        let valid = false;
-        try { const parsed = new URL(target); valid = /^https?:$/.test(parsed.protocol) && !/duckduckgo\.com$/i.test(parsed.hostname); } catch {}
-        return { title, url: target, content, raw_content: "", _valid: valid };
-      }).filter(item => {
-        if (!item || !item.title || !item._valid) return false;
-        if (!allowedHost) return true;
-        try {
-          const host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
-          return host === allowedHost || host.endsWith("." + allowedHost);
-        } catch { return false; }
-      }).map(({_valid, ...item}) => item);
-      if (items.length) return items.slice(0, limit);
+        const snippetMatch = nearby.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\\s\\S]*?)<\\/[^>]+>/i);
+        const content = snippetMatch ? snippetMatch[1].replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\\s+/g, " ").trim() : "";
+        return { title, url: target, content, raw_content: "" };
+      }).filter(Boolean);
     }
   } catch {}
+  let bingResults = [];
   try {
-    const url = "https://www.bing.com/search?format=rss&count=" + Math.min(10, limit) + "&q=" + encodeURIComponent(query);
+    const url = "https://www.bing.com/search?format=rss&count=" + Math.min(10, Math.max(1, Number(limit) || 10)) + "&q=" + encodeURIComponent(query);
     const response = await fetch(url, { headers, signal: AbortSignal.timeout(12000) });
-    if (!response.ok) return [];
-    const xml = (await response.text()).slice(0, 180000);
-    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)].map(match => {
-      const part = match[1];
-      const field = name => {
-        const found = part.match(new RegExp("<" + name + "[^>]*>([\\s\\S]*?)<\/" + name + ">", "i"));
-        return found ? found[1].replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
-      };
-      return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
-    }).filter(item => {
-      if (!item.title || !/^https?:\/\//i.test(item.url)) return false;
-      if (!allowedHost) return true;
-      try {
-        const host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, "");
-        return host === allowedHost || host.endsWith("." + allowedHost);
-      } catch { return false; }
-    });
-    return items.slice(0, limit);
-  } catch { return []; }
+    if (response.ok) {
+      const xml = (await response.text()).slice(0, 180000);
+      bingResults = [...xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)].map(match => {
+        const part = match[1];
+        const field = name => {
+          const found = part.match(new RegExp("<" + name + "[^>]*>([\\\\s\\\\S]*?)<\\/" + name + ">", "i"));
+          return found ? found[1].replace(/<!\\[CDATA\\[|\\]\\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').trim() : "";
+        };
+        return { title: field("title"), url: field("link"), content: field("description"), raw_content: "" };
+      });
+    }
+  } catch {}
+  return mergePublicSearchResults(duckResults, bingResults, limit, allowedHost);
 }
 async function refreshScheduledOpportunityContacts(env, limit = 3) {
   const summary = { checked: 0, pageExtracted: 0, emailsFound: 0, invitationsVerified: 0, contactRoutesFound: 0, errors: [] };
