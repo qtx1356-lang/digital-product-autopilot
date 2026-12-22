@@ -7,6 +7,9 @@ const agent = (overrides = {}) => ({ id: "a-1", name: "Support Report Agent", sl
 test("builds a portable specification package with only supported tools", () => {
   const pkg = buildAgentPackage(agent());
   assert.equal(pkg.format, "openai-agent-factory-package");
+  assert.equal(pkg.schema_version, 2);
+  assert.match(pkg.files["runtime.js"], /export function createAgentRuntime/);
+  assert.match(pkg.files["README.md"], /host application must supply/i);
   assert.equal(pkg.files["agent.json"].specification.allowed_tools.length, 1);
   assert.equal(pkg.files["agent.json"].specification.allowed_tools[0].name, "calculator");
   assert.match(pkg.files["README.md"], /not a self-hosting executable/i);
@@ -19,4 +22,20 @@ test("refuses packages for agents that have not passed specification review", ()
 
 test("refuses malformed or missing specifications", () => {
   assert.throws(() => buildAgentPackage(agent({ workflow_json: "not-json" })), /missing or invalid/);
+});
+
+test("exports a runnable trusted runtime module without bundling credentials or model code", async () => {
+  const pkg = buildAgentPackage(agent());
+  const source = pkg.files["runtime.js"];
+  assert.doesNotMatch(source, /process\.env|api[_-]?key|fetch\(/i);
+  const encoded = Buffer.from(source).toString("base64");
+  const runtimeModule = await import("data:text/javascript;base64," + encoded);
+  const runtime = runtimeModule.createAgentRuntime(pkg.files["agent.json"], {
+    generate: async ({ user }) => user.includes("6 times 7")
+      ? JSON.stringify({ tool_calls:[{ name:"calculator", args:{ expression:"6 * 7" } }] })
+      : "The total is 42."
+  });
+  const result = await runtime.run("Calculate 6 times 7");
+  assert.equal(result.toolResults[0].result.value,42);
+  assert.equal(result.output,"The total is 42.");
 });
