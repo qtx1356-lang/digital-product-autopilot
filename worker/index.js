@@ -9,6 +9,7 @@ import { buildAgentPackage } from "./agent-factory-package.js";
 import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
 import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
+import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2231,6 +2232,24 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     if (path === "/queue/process" && request.method === "POST") {
       const result = await processAgentFactoryQueue(env, 1);
       return withCors(json({ ...result, message: result.skipped ? result.reason : "Processed at most one queued agent specification." }),origin,allowedOrigins);
+    }
+    const runMarkdownMatch = path.match(/^\/runs\/([A-Za-z0-9_-]+)\/markdown$/);
+    if (runMarkdownMatch && request.method === "GET") {
+      const row = await env.DB.prepare("SELECT r.*,a.name AS agent_name FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.id=? LIMIT 1").bind(runMarkdownMatch[1]).first();
+      if (!row) return withCors(json({ error: "Agent run not found." },404),origin,allowedOrigins);
+      try {
+        const exported = buildAgentRunMarkdown(row);
+        return withCors(new Response(exported.content, {
+          status: 200,
+          headers: {
+            "content-type": "text/markdown; charset=utf-8",
+            "content-disposition": 'attachment; filename="' + exported.filename + '"',
+            "cache-control": "no-store"
+          }
+        }),origin,allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins);
+      }
     }
     const runDetailMatch = path.match(/^\/runs\/([A-Za-z0-9_-]+)$/);
     if (runDetailMatch && request.method === "GET") {
