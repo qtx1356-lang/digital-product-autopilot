@@ -6,7 +6,7 @@ import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
-import { createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
+import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
 import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
@@ -2013,6 +2013,60 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
   }
 }
 
+async function ensureAgentFactoryReleaseCandidate(env, agentId) {
+  const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(agentId).first();
+  if (!agent || agent.status !== "ready_for_review") throw new Error("Only a specification-reviewed agent can enter release preparation.");
+  const specificationTest = await env.DB.prepare("SELECT passed,failed,report_json FROM af_test_results WHERE agent_id=? AND suite='specification_and_runtime' ORDER BY created_at DESC LIMIT 1").bind(agentId).first();
+  const certificationTest = await env.DB.prepare("SELECT passed,failed,report_json FROM af_test_results WHERE agent_id=? AND suite='acceptance_runtime' ORDER BY created_at DESC LIMIT 1").bind(agentId).first();
+  if (!specificationTest || !certificationTest) throw new Error("Current specification and acceptance test evidence is required.");
+  let spec;
+  try { spec = JSON.parse(agent.workflow_json || "{}"); } catch { throw new Error("The reviewed agent specification is invalid."); }
+  const fingerprint = await fingerprintAgentFactorySpecification(spec);
+  const packageData = buildAgentPackage(agent);
+  const candidate = createAgentFactoryReleaseCandidate({
+    agent, specificationTest, certificationTest, packageData,
+    currentSpecificationFingerprint: fingerprint
+  });
+
+  const priorVersions = await env.DB.prepare("SELECT id,version,quality_report_json FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 20").bind(agentId).all();
+  let version = (priorVersions.results || []).find(item => {
+    try { return JSON.parse(item.quality_report_json || "{}").acceptance?.specificationFingerprint === fingerprint; }
+    catch { return false; }
+  });
+  if (!version) {
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO af_agent_versions (id,agent_id,version,snapshot_json,quality_report_json) VALUES (?,?,?,?,?)").bind(candidate.id,candidate.agent_id,candidate.version,candidate.snapshot_json,candidate.quality_report_json),
+        env.DB.prepare("UPDATE af_agents SET version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(candidate.version,agentId)
+      ]);
+      version = { id: candidate.id, version: candidate.version };
+    } catch (error) {
+      const raced = await env.DB.prepare("SELECT id,version,quality_report_json FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 20").bind(agentId).all();
+      version = (raced.results || []).find(item => {
+        try { return JSON.parse(item.quality_report_json || "{}").acceptance?.specificationFingerprint === fingerprint; }
+        catch { return false; }
+      });
+      if (!version) throw error;
+    }
+  }
+
+  let listing = await env.DB.prepare("SELECT id FROM af_listings WHERE agent_id=? AND status='draft' ORDER BY created_at DESC LIMIT 1").bind(agentId).first();
+  if (listing) {
+    await env.DB.prepare("UPDATE af_listings SET title=?,summary=?,one_time_price_minor=?,monthly_price_minor=?,agent_version_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft'")
+      .bind(agent.name,agent.description,agent.one_time_price_minor || 0,agent.monthly_price_minor || 0,version.id,listing.id).run();
+  } else {
+    const listingId = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO af_listings (id,agent_id,title,summary,one_time_price_minor,monthly_price_minor,agent_version_id,status) VALUES (?,?,?,?,?,?,?,'draft')")
+      .bind(listingId,agentId,agent.name,agent.description,agent.one_time_price_minor || 0,agent.monthly_price_minor || 0,version.id).run();
+    listing = { id: listingId };
+  }
+  try {
+    await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_release_candidate','agent_factory',?,?)")
+      .bind("A certified AI agent release candidate and draft catalogue listing were prepared.",JSON.stringify({agentId,versionId:version.id,version:version.version,listingId:listing.id,ownerApprovalRequired:true})).run();
+  } catch {}
+  return { versionId: version.id, version: version.version, listingId: listing.id, status: "draft", ownerApprovalRequired: true };
+}
+
 async function processAgentFactoryQueue(env, limit = 2) {
   if (!env.DB || !env.AI) return { processed: 0, skipped: true, reason: "D1 or Workers AI binding unavailable." };
   // Product-spec generation is inference-only: abandoned runs can be safely retried once.
@@ -2077,6 +2131,15 @@ async function processAgentFactoryQueue(env, limit = 2) {
         const certification = await runAgentFactoryAcceptanceCertification(env,{...row,id:row.agent_id,status:"ready_for_review"},workflow);
         summary.certificationPassed = (summary.certificationPassed || 0) + (certification.status === "passed" ? 1 : 0);
         summary.certificationFailed = (summary.certificationFailed || 0) + (certification.status === "passed" ? 0 : 1);
+        if (certification.status === "passed") {
+          try {
+            const candidate = await ensureAgentFactoryReleaseCandidate(env,row.agent_id);
+            summary.releaseCandidatesCreated = (summary.releaseCandidatesCreated || 0) + 1;
+            summary.releaseCandidates = [...(summary.releaseCandidates || []), candidate];
+          } catch (error) {
+            summary.releaseCandidateErrors = [...(summary.releaseCandidateErrors || []), String(error?.message || error).slice(0,180)];
+          }
+        }
       }
     } catch (error) {
       await env.DB.batch([
