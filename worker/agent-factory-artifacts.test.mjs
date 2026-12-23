@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { buildAgentArtifactDescriptor, storeAgentArtifact, readAgentArtifact, prepareAgentReleaseArtifacts, MAX_AGENT_ARTIFACT_BYTES } from "./agent-factory-artifacts.js";
+
 function memoryBucket() {
   const objects = new Map();
   return {
@@ -19,40 +20,57 @@ function memoryBucket() {
     }
   };
 }
+
 test("creates content-addressed, version-scoped artifact descriptors", async () => {
-  const descriptor = await buildAgentArtifactDescriptor({ agentId: "agent_1", version: "1.2.3", artifactType: "package_json", content: JSON.stringify({ format: "openai-agent-factory-package" }), cryptoApi: webcrypto, idFactory: () => "artifact_1" });
+  const descriptor = await buildAgentArtifactDescriptor({
+    agentId: "agent_1", version: "1.2.3", artifactType: "package_json",
+    content: JSON.stringify({ format: "openai-agent-factory-package" }),
+    cryptoApi: webcrypto, idFactory: () => "artifact_1"
+  });
   assert.equal(descriptor.id, "artifact_1");
   assert.match(descriptor.object_key, /^agent-factory\/agent_1\/versions\/1\.2\.3\/package_json\/[a-f0-9]{64}\.json$/);
   assert.equal(descriptor.content_type, "application/json; charset=utf-8");
   assert.equal(descriptor.size_bytes, descriptor.bytes.byteLength);
 });
+
 test("stores and verifies artifact bytes and ownership metadata", async () => {
   const bucket = memoryBucket();
-  const descriptor = await buildAgentArtifactDescriptor({ agentId: "agent_1", version: "1.0.0", artifactType: "package_zip", content: new Uint8Array([80, 75, 3, 4]), cryptoApi: webcrypto, idFactory: () => "a1" });
+  const descriptor = await buildAgentArtifactDescriptor({
+    agentId: "agent_1", version: "1.0.0", artifactType: "package_zip",
+    content: new Uint8Array([80, 75, 3, 4]), cryptoApi: webcrypto, idFactory: () => "a1"
+  });
   const stored = await storeAgentArtifact(bucket, descriptor);
-  const restored = await readAgentArtifact(bucket, stored, { cryptoApi: webcrypto });
+  const restored = await readAgentArtifact(bucket, { ...stored, bytes: undefined }, { cryptoApi: webcrypto });
   assert.deepEqual(Array.from(restored.bytes), [80, 75, 3, 4]);
   assert.equal(restored.contentType, "application/zip");
   assert.equal(stored.etag, '"etag-' + descriptor.object_key.length + '"');
 });
+
 test("rejects tampering, wrong version metadata, and corrupt bytes", async () => {
   const bucket = memoryBucket();
-  const descriptor = await buildAgentArtifactDescriptor({ agentId: "agent_1", version: "1.0.0", artifactType: "package_zip", content: new Uint8Array([1, 2, 3]), cryptoApi: webcrypto });
+  const descriptor = await buildAgentArtifactDescriptor({
+    agentId: "agent_1", version: "1.0.0", artifactType: "package_zip",
+    content: new Uint8Array([1, 2, 3]), cryptoApi: webcrypto
+  });
   const stored = await storeAgentArtifact(bucket, descriptor);
   await assert.rejects(() => readAgentArtifact(bucket, { ...stored, version: "2.0.0" }, { cryptoApi: webcrypto }), /ownership metadata|invalid/);
   bucket.objects.get(descriptor.object_key).bytes[0] = 9;
   await assert.rejects(() => readAgentArtifact(bucket, stored, { cryptoApi: webcrypto }), /checksum/);
 });
+
 test("rejects malformed identifiers, invalid JSON, unsupported types and oversized artifacts", async () => {
-  await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "../x", version: "1.0.0", artifactType: "package_zip", content: new Uint8Array([1]), cryptoApi: webcrypto }), /valid agent ID/);
-  await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "a", version: "1.0", artifactType: "package_zip", content: new Uint8Array([1]), cryptoApi: webcrypto }), /semantic version/);
+  await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "../x", version: "1.0.0", artifactType: "package_zip", content: [1] }), /valid agent ID/);
+  await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "a", version: "1.0", artifactType: "package_zip", content: [1] }), /semantic version/);
   await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "a", version: "1.0.0", artifactType: "package_json", content: "not-json", cryptoApi: webcrypto }), /valid UTF-8 JSON/);
   await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "a", version: "1.0.0", artifactType: "source_code", content: "x", cryptoApi: webcrypto }), /Unsupported/);
   await assert.rejects(() => buildAgentArtifactDescriptor({ agentId: "a", version: "1.0.0", artifactType: "package_zip", content: new Uint8Array(MAX_AGENT_ARTIFACT_BYTES + 1), cryptoApi: webcrypto }), /8 MiB/);
 });
+
 test("prepares both immutable release artifacts", async () => {
-  let n = 0;
-  const descriptors = await prepareAgentReleaseArtifacts({ agentId: "agent_1", version: "1.0.0", packageData: { format: "openai-agent-factory-package" }, packageZip: new Uint8Array([80, 75, 3, 4]), cryptoApi: webcrypto, idFactory: () => "artifact_" + (++n) });
+  const descriptors = await prepareAgentReleaseArtifacts({
+    agentId: "agent_1", version: "1.0.0", packageData: { format: "openai-agent-factory-package" },
+    packageZip: new Uint8Array([80, 75, 3, 4]), cryptoApi: webcrypto, idFactory: (() => { let n = 0; return () => "artifact_" + (++n); })()
+  });
   assert.deepEqual(descriptors.map(x => x.artifact_type), ["package_json", "package_zip"]);
   assert.equal(new Set(descriptors.map(x => x.id)).size, 2);
 });
