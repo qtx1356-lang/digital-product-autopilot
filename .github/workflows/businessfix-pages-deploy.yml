@@ -105,4 +105,6 @@ jobs:
           curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" | grep -q "Sign in to Agent Factory"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" | grep -q "Meet your next"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" | grep -q "api/agent-marketplace/listings"
+          curl --fail --silent --show-error "$DEPLOY_URL/robots.txt" | grep -q "sitemap.xml"
+          curl --fail --silent --show-error "$DEPLOY_URL/sitemap.xml" | grep -q "<urlset"
           echo "Agent Factory and public marketplace smoke tests passed."
