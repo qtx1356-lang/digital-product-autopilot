@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { nextAgentVersion, createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
+import { buildAgentPackage } from "./agent-factory-package.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:'{"product_summary":"Research"}', tools_json:"[]", safety_json:"{}" };
 const passing = { passed:8, failed:0, report_json:'{"passed":8,"failed":0}', certification_status:"passed", certification_passed:3, certification_failed:0, certification_report_json:JSON.stringify({status:"passed",passed:3,failed:0,total:3,results:[],specificationFingerprint:"spec-hash"}), current_specification_fingerprint:"spec-hash" };
-const pkg = { note:"Specification package only; not a standalone executable agent.", files:{} };
+const pkg = buildAgentPackage(agent);
 
 test("increments semantic minor version deterministically", () => {
   assert.equal(nextAgentVersion("0.1.0"), "0.2.0");
@@ -15,10 +16,17 @@ test("creates immutable snapshot only after review and passing tests", () => {
   const version = createAgentVersionSnapshot(agent, passing, pkg, "v1");
   assert.equal(version.version, "0.2.0");
   assert.equal(JSON.parse(version.snapshot_json).agent.version, "0.2.0");
+  const snapshot = JSON.parse(version.snapshot_json);
+  assert.equal(snapshot.package.format, "openai-agent-factory-package");
+  assert.equal(snapshot.package.files["agent.json"].agent.id, agent.id);
+  assert.equal(snapshot.package.files["agent.json"].agent.version, "0.2.0");
   const quality=JSON.parse(version.quality_report_json);
   assert.equal(quality.acceptance.status,"passed");
   assert.equal(quality.acceptance.total,3);
   assert.throws(() => createAgentVersionSnapshot({...agent,status:"needs_revision"},passing,pkg), /passed/);
+  const mismatchedPackage = { ...pkg, files: { ...pkg.files, "agent.json": { ...pkg.files["agent.json"], agent: { ...pkg.files["agent.json"].agent, id: "another-agent" } } } };
+  assert.throws(() => createAgentVersionSnapshot(agent,passing,mismatchedPackage), /matching this agent/);
+  assert.throws(() => createAgentVersionSnapshot(agent,passing,{note:"obsolete package contract"}), /matching this agent/);
   assert.throws(() => createAgentVersionSnapshot(agent,{passed:4,failed:1},pkg), /passing/);
   assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_status:"failed",certification_failed:1,certification_report_json:JSON.stringify({status:"failed",passed:2,failed:1,total:3})},pkg), /three acceptance tests/);
   assert.throws(() => createAgentVersionSnapshot(agent,{...passing,certification_report_json:"{}"},pkg), /complete passing acceptance certification report/);
