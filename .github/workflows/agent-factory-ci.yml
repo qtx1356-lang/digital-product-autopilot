@@ -220,6 +220,13 @@ jobs:
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
           test -s worker/migrations/0018_agent_run_recovery.sql
+      - name: Build and smoke-test isolated sandbox container
+        run: |
+          docker build --pull -t agent-factory-sandbox-ci -f sandbox/agent-runtime/Dockerfile sandbox/agent-runtime
+          docker run --rm --network none --memory=256m --cpus=0.0625 --read-only \
+            --tmpfs /workspace:rw,nosuid,nodev,size=1m --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --entrypoint sh agent-factory-sandbox-ci -lc \
+            "printf '%s' \"return 'sandbox-smoke-ok';\" > /workspace/agent-code.js && printf '%s' '{\"input\":\"offline smoke test\"}' > /workspace/task-input.json && /usr/bin/timeout --signal=KILL 12s node --max-old-space-size=128 /opt/agent-factory/harness.mjs"
       - name: Test Agent Factory research rotation
         run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
       - name: Run existing business discovery regression tests
