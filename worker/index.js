@@ -2658,7 +2658,7 @@ export default {
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
     if (url.pathname === "/api/agent-marketplace/listings" && request.method === "GET") {
       try {
-        const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,a.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id WHERE l.status='published' AND a.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
+        const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,a.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id WHERE l.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
         return withCors(json(rows.results || []), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: "Marketplace catalogue is not ready yet." }, 503), origin, allowedOrigins);
@@ -2675,7 +2675,7 @@ export default {
       if (task.length < 3) return withCors(json({ error: "Enter a task or question of at least 3 characters." },400),origin,allowedOrigins);
       const slug = (publicDemoVersionMatch || publicDemoMatch)[1];
       const requestedVersion = publicDemoVersionMatch?.[2] || "";
-      const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id WHERE a.slug=? AND l.status='published' AND a.status='published' AND (?='' OR v.version=?) LIMIT 1").bind(slug,requestedVersion,requestedVersion).first();
+      const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id WHERE a.slug=? AND l.status='published' AND (?='' OR v.version=?) LIMIT 1").bind(slug,requestedVersion,requestedVersion).first();
       if (!listing) return withCors(json({ error: "This published agent version is not available for public demos." },404),origin,allowedOrigins);
       let demo;
       try { demo = resolvePublishedAgentDemo({ listing, version:{ id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json } }); }
