@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextAgentVersion, createAgentVersionSnapshot, assertAgentListingCanPublish } from "./agent-factory-release.js";
+import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:'{"product_summary":"Research"}', tools_json:"[]", safety_json:"{}" };
@@ -38,4 +38,22 @@ test("publishes only a listing linked to its own reviewed version", () => {
   assert.equal(assertAgentListingCanPublish({agent,version,listing}),true);
   assert.throws(() => assertAgentListingCanPublish({agent,version:null,listing}), /immutable/);
   assert.throws(() => assertAgentListingCanPublish({agent,version,listing:{...listing,status:"published"}}), /already published/);
+});
+
+
+test("builds a release candidate only from current specification and acceptance evidence", () => {
+  const specificationTest = { passed:8, failed:0, report_json:'{"passed":8,"failed":0}' };
+  const certificationTest = { passed:3, failed:0, report_json:JSON.stringify({
+    status:"passed", passed:3, failed:0, total:3, specificationFingerprint:"spec-hash"
+  }) };
+  const candidate = createAgentFactoryReleaseCandidate({
+    agent, specificationTest, certificationTest, packageData:pkg,
+    currentSpecificationFingerprint:"spec-hash", id:"candidate-1"
+  });
+  assert.equal(candidate.id,"candidate-1");
+  assert.equal(candidate.version,"0.2.0");
+  assert.throws(() => createAgentFactoryReleaseCandidate({
+    agent, specificationTest, certificationTest, packageData:pkg,
+    currentSpecificationFingerprint:"changed-spec", id:"candidate-2"
+  }), /passing acceptance certification/);
 });
