@@ -2639,7 +2639,7 @@ export default {
       }
     }
 
-    const publicDemoVersionMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/versions\/([0-9]+\\.[0-9]+\\.[0-9]+)\/demo$/i);
+    const publicDemoVersionMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/demo$/i);
     const publicDemoMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/demo$/i);
     if ((publicDemoMatch || publicDemoVersionMatch) && request.method === "POST") {
       if (!env.AI || !env.DB || !env.SESSION_SIGNING_KEY) return withCors(json({ error: "The demo service is temporarily unavailable." },503),origin,allowedOrigins);
