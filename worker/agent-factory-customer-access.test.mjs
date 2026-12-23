@@ -15,7 +15,7 @@ function fakeDb({ changes = 1, row = null } = {}) {
       return { bind(...args) { calls.push({ sql, args }); return {
         async run() { return { meta: { changes } }; },
         async first() { return row; }
-      }; } };
+      }; } }
     }
   };
 }
@@ -26,6 +26,7 @@ test("credential policies reject unsafe labels, quotas and invalid expiry", () =
   assert.throws(() => validateCustomerCredentialPolicy({ label: "x", maxRuns: 10001 }), /allowance/);
   assert.throws(() => validateCustomerCredentialPolicy({ label: "x", expiresAt: "tomorrow" }), /expiry/);
   assert.deepEqual(validateCustomerCredentialPolicy({ label: "  Acme  ", maxRuns: 25 }), { label: "Acme", maxRuns: 25, expiresAt: null });
+  assert.equal(validateCustomerCredentialPolicy({ label: "Acme", expiresAt: "2026-12-24T12:00:00Z" }).expiresAt, "2026-12-24T12:00:00Z");
 });
 
 test("customer tokens are high entropy, format checked and stored as peppered hashes", async () => {
@@ -46,32 +47,34 @@ test("issuance only succeeds when the database confirms a published pinned versi
   assert.equal(issued.agentId, "agent-1");
   assert.equal(issued.versionId, "version-1");
   assert.equal(db.calls.length, 1);
-  assert.match(db.calls[0].sql, /l\.agent_version_id=v\.id/);
-  assert.match(db.calls[0].sql, /l\.status='published'/);
-  assert.doesNotMatch(db.calls[0].sql, /a\.status='published'/);
+  assert.match(db.calls[0].sql, /l\\.agent_version_id=v\\.id/);
+  assert.match(db.calls[0].sql, /l\\.status='published'/);
+  assert.doesNotMatch(db.calls[0].sql, /a\\.status='published'/);
   assert.equal(db.calls[0].args[5].length, 64);
   assert.notEqual(db.calls[0].args[5], issued.token);
   await assert.rejects(() => issueCustomerCredential({ db: fakeDb({ changes: 0 }), agentId: "agent-1", versionId: "draft-version", label: "Acme", pepper }), /published immutable/);
 });
 
-test("consumption atomically increments only active, unexpired credentials below quota", async () => {
+test("consumption atomically increments only active, unexpired credentials below quota using UTC-safe time comparison", async () => {
   const row = { id: "credential-1", tenant_id: "tenant-1", agent_id: "agent-1", agent_version_id: "version-1", runs_used: 1, max_runs: 10 };
   const db = fakeDb({ row });
   const result = await consumeCustomerCredential({ db, token: "af_live_" + "B".repeat(43), pepper, agentId: "agent-1" });
   assert.equal(result.tenant_id, "tenant-1");
-  assert.match(db.calls[0].sql, /runs_used=runs_used\+1/);
+  assert.match(db.calls[0].sql, /runs_used=runs_used\\+1/);
   assert.match(db.calls[0].sql, /agent_id/);
   assert.deepEqual(db.calls[0].args.slice(1,3), ["agent-1","agent-1"]);
   assert.match(db.calls[0].sql, /status='active'/);
   assert.match(db.calls[0].sql, /runs_used < max_runs/);
-  assert.match(db.calls[0].sql, /l.status/);
+  assert.match(db.calls[0].sql, /l\\.status/);
+  assert.match(db.calls[0].sql, /julianday\\(expires_at\\) > julianday\\('now'\\)/);
+  assert.doesNotMatch(db.calls[0].sql, /expires_at > CURRENT_TIMESTAMP/);
   assert.equal(await consumeCustomerCredential({ db: fakeDb(), token: "af_live_" + "C".repeat(43), pepper }), null);
 });
 
 test("revocation is idempotent and only changes active credentials", async () => {
   const db = fakeDb({ row: { id: "credential-1", status: "revoked" } });
   assert.equal((await revokeCustomerCredential({ db, credentialId: "credential-1" })).status, "revoked");
-  assert.match(db.calls[0].sql, /WHERE id=\? AND status='active'/);
+  assert.match(db.calls[0].sql, /WHERE id=\\? AND status='active'/);
   assert.equal(await revokeCustomerCredential({ db: fakeDb(), credentialId: "missing" }), null);
   await assert.rejects(() => revokeCustomerCredential({ db, credentialId: "" }), /identifier/);
 });
