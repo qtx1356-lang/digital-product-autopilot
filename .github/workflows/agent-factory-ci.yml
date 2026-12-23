@@ -121,6 +121,7 @@ on:
       - "worker/migrations/0018_agent_run_recovery.sql"
 
       - "public/agent-factory/app.js"
+      - "public/agent-factory/index.html"
       - "public/agent-factory/customer.html"
       - "public/agent-factory/customer.js"
       - "wrangler.toml"
