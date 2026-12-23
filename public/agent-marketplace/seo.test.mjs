@@ -42,4 +42,5 @@ test("bounds metadata and escapes HTML-sensitive JSON-LD characters", () => {
   assert.ok(result.title.length <= 65);
   assert.ok(result.description.length <= 160);
   assert.equal(result.jsonLd.includes("<script>"), false);
+  assert.match(result.jsonLd, /\\u003cscript/);
 });
