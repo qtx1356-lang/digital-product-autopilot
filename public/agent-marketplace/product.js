@@ -1,18 +1,43 @@
+import { buildAgentSeoMetadata } from "./seo.js";
+
 (() => {
   const API="https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const $=id=>document.getElementById(id);
   const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let product=null;
   function money(value){return "₹"+(Number(value||0)/100).toLocaleString("en-IN",{maximumFractionDigits:2});}
+  function setMeta(name,content,attribute="name"){
+    let node=document.head.querySelector("meta["+attribute+"='"+name+"']");
+    if(!node){node=document.createElement("meta");node.setAttribute(attribute,name);document.head.appendChild(node);}
+    node.setAttribute("content",String(content||""));
+  }
+  function applySeo(data){
+    const metadata=buildAgentSeoMetadata(data);
+    document.title=metadata.title;
+    setMeta("description",metadata.description);
+    setMeta("og:title",metadata.title,"property");
+    setMeta("og:description",metadata.description,"property");
+    setMeta("og:type","website","property");
+    setMeta("og:url",metadata.canonicalUrl,"property");
+    setMeta("twitter:card","summary");
+    setMeta("twitter:title",metadata.title);
+    setMeta("twitter:description",metadata.description);
+    let canonical=document.head.querySelector("link[rel='canonical']");
+    if(!canonical){canonical=document.createElement("link");canonical.rel="canonical";document.head.appendChild(canonical);}
+    canonical.href=metadata.canonicalUrl;
+    let jsonLd=document.getElementById("agent-product-jsonld");
+    if(!jsonLd){jsonLd=document.createElement("script");jsonLd.id="agent-product-jsonld";jsonLd.type="application/ld+json";document.head.appendChild(jsonLd);}
+    jsonLd.textContent=metadata.jsonLd;
+  }
   function list(id,items,emptyText){
     const node=$(id),values=Array.isArray(items)?items:[];
     node.innerHTML=values.length?values.map(item=>"<li>"+esc(item)+"</li>").join(""):"<li>"+esc(emptyText)+"</li>";
   }
   function render(data){
     product=data;
+    applySeo(data);
     $("product-loading").hidden=true;
     $("product-content").hidden=false;
-    document.title=(data.title||"AI Agent")+" · Agent Factory";
     $("crumb-title").textContent=data.title;
     $("product-category").textContent=data.category||"AI Agent";
     $("product-title").textContent=data.title||"AI Agent";
@@ -43,6 +68,7 @@
   }
   function showError(message){
     $("product-loading").hidden=true;$("product-error").hidden=false;$("error-message").textContent=message;
+    setMeta("robots","noindex,nofollow");
   }
   $("demo-run").addEventListener("click",async()=>{
     const task=$("demo-input").value.trim(),output=$("demo-output"),button=$("demo-run");
