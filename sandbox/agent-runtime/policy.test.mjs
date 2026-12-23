@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { validateSandboxRunRequest, deriveSandboxName, verifyRunnerToken, verifyAgentCodeDigest, validateSandboxOutput, MAX_CODE_CHARS, MAX_INPUT_CHARS } from "./policy.js";
+import { validateSandboxRunRequest, deriveSandboxName, verifyRunnerToken, verifyAgentCodeDigest, getSandboxRunReplay, validateSandboxOutput, MAX_CODE_CHARS, MAX_INPUT_CHARS } from "./policy.js";
 
 const valid = { tenantId:"tenant-1", runId:"run-1", agentVersionId:"version-1", code:"return 'hello';", codeSha256:"a".repeat(64), input:"Create a summary." };
 
@@ -36,6 +36,15 @@ test("authenticates only matching high-entropy runner tokens", async () => {
   assert.equal(await verifyRunnerToken(token,"b".repeat(48),webcrypto),false);
   assert.equal(await verifyRunnerToken("short",token,webcrypto),false);
   assert.equal(await verifyRunnerToken(token,"",webcrypto),false);
+});
+
+test("caches identical run replays and rejects changed code or input", () => {
+  const record = { codeSha256:"a".repeat(64), inputSha256:"b".repeat(64), result:{output:"Cached."} };
+  assert.equal(getSandboxRunReplay(null,record.codeSha256,record.inputSha256),null);
+  assert.deepEqual(getSandboxRunReplay(record,record.codeSha256,record.inputSha256),record.result);
+  assert.throws(() => getSandboxRunReplay(record,"c".repeat(64),record.inputSha256),/different code or input/);
+  assert.throws(() => getSandboxRunReplay(record,record.codeSha256,"d".repeat(64)),/different code or input/);
+  assert.throws(() => getSandboxRunReplay({ ...record, result:{} },record.codeSha256,record.inputSha256),/cached result is invalid/);
 });
 
 test("accepts only bounded structured output", () => {
