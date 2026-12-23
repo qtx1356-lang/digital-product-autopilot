@@ -59,7 +59,9 @@ test("consumption atomically increments only active, unexpired credentials below
   const result = await consumeCustomerCredential({ db, token: "af_live_" + "B".repeat(43), pepper, agentId: "agent-1" });
   assert.equal(result.tenant_id, "tenant-1");
   assert.match(db.calls[0].sql, /runs_used=runs_used\+1/);
-  assert.match(db.calls[0].sql, /agent_id/);\n  assert.deepEqual(db.calls[0].args.slice(1,3), ["agent-1","agent-1"]);\n  assert.match(db.calls[0].sql, /status='active'/);
+  assert.match(db.calls[0].sql, /agent_id/);
+  assert.deepEqual(db.calls[0].args.slice(1,3), ["agent-1","agent-1"]);
+  assert.match(db.calls[0].sql, /status='active'/);
   assert.match(db.calls[0].sql, /runs_used < max_runs/);
   assert.equal(await consumeCustomerCredential({ db: fakeDb(), token: "af_live_" + "C".repeat(43), pepper }), null);
 });
