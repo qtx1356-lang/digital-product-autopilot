@@ -70,6 +70,10 @@ on:
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
+      - "worker/agent-factory-codegen.js"
+      - "worker/agent-factory-codegen.test.mjs"
+      - "worker/agent-factory-codegen.js"
+      - "worker/agent-factory-codegen.test.mjs"
       - "worker/agent-factory-artifacts.js"
       - "worker/agent-factory-artifacts.test.mjs"
       - "worker/agent-factory-sandbox-bridge.js"
@@ -135,6 +139,8 @@ on:
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
+      - "worker/agent-factory-codegen.js"
+      - "worker/agent-factory-codegen.test.mjs"
       - "worker/agent-factory-artifacts.js"
       - "worker/agent-factory-artifacts.test.mjs"
       - "worker/agent-factory-sandbox-bridge.js"
@@ -207,6 +213,8 @@ jobs:
           node --check worker/agent-factory-executors.js
           node --experimental-default-type=module --test worker/agent-factory-executors.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-package.test.mjs
+          node --check worker/agent-factory-codegen.js
+          node --experimental-default-type=module --test worker/agent-factory-codegen.test.mjs
           node --check worker/agent-factory-artifacts.js
           node --experimental-default-type=module --test worker/agent-factory-artifacts.test.mjs
           node --check worker/agent-factory-sandbox-bridge.js

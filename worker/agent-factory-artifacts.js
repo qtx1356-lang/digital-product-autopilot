@@ -1,3 +1,6 @@
+import { buildDeterministicAgentCode, assertDeterministicAgentCode } from "./agent-factory-codegen.js";
+import { buildAgentPackageZip } from "./agent-factory-package.js";
+
 const ARTIFACT_TYPES = Object.freeze({
   package_json: { extension: "json", contentType: "application/json; charset=utf-8" },
   package_zip: { extension: "zip", contentType: "application/zip" },
@@ -95,14 +98,36 @@ export async function readAgentArtifact(bucket, row, { cryptoApi = globalThis.cr
 
 export async function prepareAgentReleaseArtifacts({ agentId, version, packageData, packageZip, agentCode, cryptoApi = globalThis.crypto, idFactory } = {}) {
   const id = typeof idFactory === "function" ? idFactory : () => cryptoApi.randomUUID();
-  const json = JSON.stringify(packageData);
+  let artifactPackage = packageData;
+  if (packageData?.files?.["agent.json"]) {
+    if (packageData.files["agent.json"]?.agent?.id !== agentId) throw new Error("Agent artifact identity does not match its reviewed package.");
+    artifactPackage = {
+      ...packageData,
+      files: {
+        ...packageData.files,
+        "agent.json": {
+          ...packageData.files["agent.json"],
+          agent: { ...packageData.files["agent.json"].agent, version }
+        }
+      }
+    };
+  }
+  const artifactZip = artifactPackage !== packageData ? buildAgentPackageZip(artifactPackage) : packageZip;
+  const json = JSON.stringify(artifactPackage);
   const [jsonDescriptor, zipDescriptor] = await Promise.all([
     buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_json", content: json, cryptoApi, idFactory: id }),
-    buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: packageZip, cryptoApi, idFactory: id })
+    buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: artifactZip, cryptoApi, idFactory: id })
   ]);
   const descriptors = [jsonDescriptor, zipDescriptor];
-  if (agentCode !== undefined && agentCode !== null) {
-    descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: agentCode, cryptoApi, idFactory: id }));
+  let compiledCode;
+  if (artifactPackage?.files?.["agent.json"]) {
+    compiledCode = buildDeterministicAgentCode(artifactPackage, { version });
+    if (agentCode !== undefined && agentCode !== null) assertDeterministicAgentCode(agentCode, artifactPackage, { version });
+  } else if (agentCode !== undefined && agentCode !== null) {
+    throw new Error("Executable source must be compiled from the reviewed package manifest.");
+  }
+  if (compiledCode !== undefined) {
+    descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: compiledCode, cryptoApi, idFactory: id }));
   }
   return descriptors;
 }

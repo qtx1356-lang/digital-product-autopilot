@@ -89,11 +89,40 @@ test("supports an optional immutable JavaScript execution artifact", async () =>
     agentId: "agent_1", version: "1.0.0", artifactType: "agent_code",
     content: "x".repeat(16385), cryptoApi: webcrypto
   }), /1–16,384/);
-  const descriptors = await prepareAgentReleaseArtifacts({
+  await assert.rejects(() => prepareAgentReleaseArtifacts({
     agentId: "agent_1", version: "1.0.0",
     packageData: { format: "openai-agent-factory-package" },
     packageZip: new Uint8Array([80, 75, 3, 4]),
     agentCode: code, cryptoApi: webcrypto, idFactory: (() => { let n = 0; return () => "optional_" + (++n); })()
+  }), /compiled from the reviewed package/);
+});
+
+test("automatically compiles a version-pinned agent_code artifact from a reviewed package", async () => {
+  const packageData = {
+    format: "openai-agent-factory-package",
+    schema_version: 2,
+    files: {
+      "agent.json": {
+        agent: { id: "agent_1", name: "Audit Agent", version: "1.0.0" },
+        specification: {
+          required_inputs: ["Website URL"],
+          workflow_steps: [{ step: "Review input", input: "Task", action: "Prepare a structured execution plan", output: "Plan" }]
+        }
+      },
+      "runtime.js": "trusted runtime",
+      "README.md": "readme"
+    }
+  };
+  const descriptors = await prepareAgentReleaseArtifacts({
+    agentId: "agent_1", version: "2.0.0", packageData,
+    packageZip: new Uint8Array([80, 75, 3, 4]),
+    cryptoApi: webcrypto,
+    idFactory: (() => { let n = 0; return () => "compiled_" + (++n); })()
   });
   assert.deepEqual(descriptors.map(item => item.artifact_type), ["package_json", "package_zip", "agent_code"]);
+  const packageJson = JSON.parse(new TextDecoder().decode(descriptors[0].bytes));
+  assert.equal(packageJson.files["agent.json"].agent.version, "2.0.0");
+  assert.ok(new TextDecoder().decode(descriptors[1].bytes).includes('"version": "2.0.0"'));
+  const source = new TextDecoder().decode(descriptors[2].bytes);
+  assert.ok(source.includes('"version":"2.0.0"'));
 });
