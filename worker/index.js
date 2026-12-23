@@ -14,6 +14,7 @@ import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { issueCustomerCredential, consumeCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
+import { executeCustomerAgentVersion } from "./agent-factory-customer-runtime.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2725,17 +2726,14 @@ export default {
       if(!versionRow) return withCors(json({error:"The credential's pinned version is unavailable."},409),origin,allowedOrigins);
       const runId=crypto.randomUUID();
       try {
-        const snapshot=JSON.parse(versionRow.snapshot_json || "{}");
-        if(snapshot.schema_version!==1 || !snapshot.agent || snapshot.agent.id!==access.agent_id) throw new Error("Pinned version snapshot is invalid.");
-        const specification=JSON.parse(snapshot.workflow_json || "{}");
-        const agent={...snapshot.agent,safety_json:snapshot.safety_json || "{}"};
-        const contract=buildAgentFactoryExecutionContract(agent,specification);
-        const runtime=createAgentRuntime({format:"openai-agent-factory-package",agent:{id:agent.id,name:agent.name,description:agent.description},specification},{
-          instructions:contract.instruction,
+        const result=await executeCustomerAgentVersion({
+          snapshotJson:versionRow.snapshot_json,
+          agentId:access.agent_id,
+          input:task,
           generate:async ({system,user})=>getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}})),
-          tools:{public_web_search:async ({query})=>runAgentFactoryTool("public_web_search",{query})}
+          publicWebSearch:async ({query})=>runAgentFactoryTool("public_web_search",{query})
         });
-        const result=await runtime.run(task), output=String(result.output || "").slice(0,8000);
+        const output=String(result.output || "").slice(0,8000);
         await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:result.mode,toolResults:result.toolResults || []})).run();
         return withCors(json({runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."}),origin,allowedOrigins);
       } catch(error) {
