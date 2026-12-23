@@ -17,7 +17,7 @@ This is a separate, private Cloudflare Worker intended to run untrusted JavaScri
 
 Required JSON:
 - `tenantId`, `runId`, `agentVersionId`: opaque IDs matching `[A-Za-z0-9_-]{1,100}`
-- `code`: JavaScript function body, 1–16,384 characters; it must return a string or `{ output: string }`
+- `code`: JavaScript function body, 1–16,384 characters; it must return a non-empty string
 - `input`: plain text, 1–4,000 characters
 
 Request must include `Authorization: Bearer <AGENT_SANDBOX_TOKEN>`.
