@@ -2740,7 +2740,7 @@ export default {
     const publicProductMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)$/i);
     if (publicProductMatch && request.method === "GET") {
       try {
-        const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE a.slug=? AND l.status='published' ORDER BY l.published_at DESC LIMIT 1").bind(publicProductMatch[1]).first();
+        const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE a.slug=? AND l.status='published' ORDER BY l.published_at DESC LIMIT 1").bind(publicProductMatch[1]).first();
         if (!listing) return withCors(json({ error: "This published agent is not available." },404),origin,allowedOrigins);
         const product = resolvePublishedAgentProduct({ listing, version:{id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json} });
         return withCors(json(product),origin,allowedOrigins);
