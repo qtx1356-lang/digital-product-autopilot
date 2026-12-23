@@ -43,8 +43,8 @@ test("deliverable quality gate detects missing required sections", () => {
 
 test("deliverable quality gate passes a complete structured deliverable", () => {
   const contract = buildAgentFactoryExecutionContract({ name:"App Requirements Planner" });
-  const output = contract.sections.map(section => "## " + section + "\nValidated content for this section with assumptions clearly marked.").join("\n\n");
-  const result = validateAgentFactoryDeliverable(output, contract, []);
+  const output = contract.sections.map(section => "## " + section + "\nValidated content for this section with assumptions clearly marked.").join("\n\n") + "\n\nSource: https://research.example.org/spec";
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://research.example.org/spec" } }]);
   assert.equal(result.status, "structure_passed");
   assert.deepEqual(result.missingSections, []);
 });
@@ -78,4 +78,40 @@ test("deliverable quality gate flags duplicate required headings", () => {
   const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated.").join("\n\n");
   const duplicate = output + "\n\n## " + contract.sections[0] + "\nRepeated section.";
   assert.ok(validateAgentFactoryDeliverable(duplicate, contract).issues.includes("duplicate_required_sections"));
+});
+
+
+test("research deliverables require cited URLs that match safe URLs returned by tools", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const sections = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n");
+  const missing = validateAgentFactoryDeliverable(sections, contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(missing.status, "needs_review");
+  assert.ok(missing.issues.includes("source_evidence_missing_or_unmatched"));
+  assert.equal(missing.sourceEvidenceStatus, "missing_or_unmatched_tool_evidence");
+
+  const unmatched = validateAgentFactoryDeliverable(sections + "\n\nSource: https://invented.example.org/page", contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(unmatched.verifiedSourceUrls.length, 0);
+  assert.deepEqual(unmatched.unmatchedOutputSourceUrls, ["https://invented.example.org/page"]);
+
+  const matched = validateAgentFactoryDeliverable(sections + "\n\nSource: https://sources.example.org/report", contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(matched.status, "structure_passed");
+  assert.deepEqual(matched.verifiedSourceUrls, ["https://sources.example.org/report"]);
+  assert.equal(matched.sourceEvidenceStatus, "matched_tool_evidence");
+});
+
+test("rejects unsafe or malformed URLs cited in deliverables", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "SEO and AEO Audit Agent" });
+  const output = contract.sections.map(section => "## " + section + "\nObserved evidence and limitations are explained with enough detail.").join("\n\n") + "\n\nSource: javascript://example.org/attack";
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://public.example.org/page" } }]);
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.issues.includes("source_evidence_missing_or_unmatched"));
+});
+
+test("does not require research citations for app planning templates", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "App Requirements Planner" });
+  const output = contract.sections.map(section => "## " + section + "\nAssumptions and unknowns are identified with enough detail for review.").join("\n\n");
+  const result = validateAgentFactoryDeliverable(output, contract, []);
+  assert.equal(result.status, "structure_passed");
+  assert.equal(result.evidenceRequired, false);
+  assert.equal(result.sourceEvidenceStatus, "not_required_for_template");
 });
