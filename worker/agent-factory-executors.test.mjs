@@ -105,6 +105,7 @@ test("rejects unsafe or malformed URLs cited in deliverables", () => {
   const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://public.example.org/page" } }]);
   assert.equal(result.status, "needs_review");
   assert.ok(result.issues.includes("source_evidence_missing_or_unmatched"));
+  assert.ok(result.issues.includes("unsafe_or_malformed_output_source_url"));
 });
 
 test("does not require research citations for app planning templates", () => {
