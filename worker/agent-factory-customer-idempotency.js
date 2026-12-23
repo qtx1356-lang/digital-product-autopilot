@@ -31,6 +31,24 @@ function classifyExisting(row, requestHash) {
   };
 }
 
+const STALE_CLAIM_MINUTES = 15;
+const STALE_CLAIM_RESPONSE = JSON.stringify({
+  error: "The previous execution did not finish within the recovery window. Its result is closed to prevent duplicate execution; submit a new request with a new Idempotency-Key."
+});
+
+async function recoverStaleCustomerExecution(db, tokenHash, agentId, key) {
+  // Do not reclaim and rerun: the previous Worker may have reached the model provider.
+  // Close the old claim as a terminal timeout so a retry cannot duplicate execution.
+  await db.prepare(
+    "UPDATE af_customer_execution_idempotency SET status='failed',response_status=504,response_json=?,updated_at=CURRENT_TIMESTAMP " +
+    "WHERE id IN (SELECT i.id FROM af_customer_execution_idempotency i " +
+    "JOIN af_customer_access_credentials c ON c.id=i.credential_id " +
+    "WHERE c.token_hash=? AND c.agent_id=? AND i.idempotency_key=? " +
+    "AND i.status IN ('running','executing') " +
+    "AND i.updated_at <= datetime('now','-" + STALE_CLAIM_MINUTES + " minutes'))"
+  ).bind(STALE_CLAIM_RESPONSE, tokenHash, agentId, key).run();
+}
+
 async function findExisting(db, tokenHash, agentId, key, requestHash) {
   const row = await db.prepare(
     "SELECT i.id,i.request_hash,i.status,i.response_status,i.response_json " +
