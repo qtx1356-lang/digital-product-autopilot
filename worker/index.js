@@ -2754,7 +2754,7 @@ export default {
       if (Number(recent?.total || 0) >= 3) return withCors(json({ error: "Request limit reached. Please try again later." },429),origin,allowedOrigins);
       await env.DB.prepare("INSERT OR IGNORE INTO af_marketplace_interest (id,listing_id,agent_id,email,email_normalized,ip_hash,consent_scope,consented_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
         .bind(crypto.randomUUID(),listing.id,listing.agent_id,interest.email,interest.emailNormalized,ipHash,"single_product_launch_notice").run();
-      return withCors(json({ ok:true, message:"Your request is recorded. We will only use this address for a launch-availability notice for this agent." },202),origin,allowedOrigins);
+      return withCors(json({ ok:true, message:"Your request is saved. No email has been sent yet; this address is reserved only for a launch notice for this agent." },202),origin,allowedOrigins);
     }
 
     if (url.pathname === "/api/agent-marketplace/listings" && request.method === "GET") {
