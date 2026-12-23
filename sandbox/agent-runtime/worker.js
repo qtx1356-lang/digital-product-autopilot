@@ -45,6 +45,10 @@ export class AgentSandbox extends DurableObject {
     if (!this.container) throw new Error("Agent sandbox container is not configured.");
   }
 
+  async alarm() {
+    await this.ctx.storage.delete("agent-factory-run-result");
+  }
+
   async execute({ code, codeSha256, input }) {
     return this.ctx.blockConcurrencyWhile(async () => {
       const inputSha256 = await sha256Hex(input);
@@ -75,6 +79,7 @@ export class AgentSandbox extends DurableObject {
         }
         const safeResult = validateSandboxOutput(new TextDecoder().decode(result.stdout));
         await this.ctx.storage.put("agent-factory-run-result", { codeSha256, inputSha256, result: safeResult });
+        await this.ctx.storage.setAlarm(Date.now() + 24 * 60 * 60 * 1000);
         return safeResult;
       } finally {
         if (this.container.running) await this.container.destroy();
