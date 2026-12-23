@@ -42,3 +42,28 @@ assert.equal(report.failed,1);
 assert.equal(report.status,"failed");
 assert.ok(report.results[2].issues.includes("execution_error"));
 });
+
+
+test("bounds certification wall-clock wait and skips remaining tests after timeout",async()=>{
+  const inputs=[];
+  const report=await runAgentAcceptanceSuite({
+    tests:suite,
+    timeoutMs:1000,
+    execute:async input=>{
+      inputs.push(input);
+      if(inputs.length===1)return new Promise(()=>{});
+      return {output:"This scenario should never execute because the suite timed out on its first case."};
+    }
+  });
+  assert.equal(report.status,"failed");
+  assert.equal(report.timedOut,true);
+  assert.equal(report.results[0].issues[0],"execution_timeout");
+  assert.deepEqual(report.results.slice(1).map(item=>item.issues[0]),["not_run_after_timeout","not_run_after_timeout"]);
+  assert.equal(inputs.length,1);
+  assert.equal(report.executionTimeoutSemantics.includes("does not guarantee cancellation"),true);
+});
+
+test("rejects invalid certification timeout settings",async()=>{
+  await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"x"}),timeoutMs:999}),/between 1,000 and 120,000/);
+  await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"x"}),timeoutMs:120001}),/between 1,000 and 120,000/);
+});
