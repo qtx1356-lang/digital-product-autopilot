@@ -1,41 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, verifyAgentCodeDigest, getSandboxRunReplay, MAX_REQUEST_BYTES } from "./policy.js";
+import { validateSandboxOutput, getSandboxRunReplay } from "./policy.js";
+import { handleSandboxRunRequest } from "./handler.js";
 
 const BOOTSTRAP = "const fs=require('node:fs');fs.mkdirSync('/workspace',{recursive:true});fs.writeFileSync('/workspace/agent-code.js',Buffer.from(process.argv[1],'base64'));fs.writeFileSync('/workspace/task-input.json',Buffer.from(process.argv[2],'base64'));";
 function toBase64(value) { const bytes = new TextEncoder().encode(value); let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
 async function sha256Hex(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function readJsonBounded(request) {
-  const contentType = String(request.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
-  if (contentType !== "application/json") throw Object.assign(new Error("Content-Type must be application/json."), { status: 415 });
-  const reader = request.body?.getReader();
-  if (!reader) throw Object.assign(new Error("Request body is required."), { status: 400 });
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_REQUEST_BYTES) {
-        await reader.cancel();
-        throw Object.assign(new Error("Request body exceeds 32 KiB."), { status: 413 });
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  let value;
-  try { value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-  catch { throw Object.assign(new Error("Request body must be valid UTF-8 JSON."), { status: 400 }); }
-  return value;
 }
 
 export class AgentSandbox extends DurableObject {
@@ -94,20 +65,10 @@ export default {
     if (request.method !== "POST") return new Response("Method not allowed.", { status: 405, headers: { Allow: "POST" } });
     const url = new URL(request.url);
     if (url.pathname !== "/internal/run") return new Response("Not found.", { status: 404 });
-    const authorization = request.headers.get("authorization") || "";
-    const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
-    if (!await verifyRunnerToken(env.AGENT_SANDBOX_TOKEN, supplied)) return Response.json({ error: "Unauthorized." }, { status: 401 });
-    try {
-      const payload = validateSandboxRunRequest(await readJsonBounded(request));
-      if (!await verifyAgentCodeDigest(payload.code, payload.codeSha256)) throw new Error("Agent code checksum verification failed.");
-      const sandboxName = await deriveSandboxName(payload);
-      const id = env.SANDBOX.idFromName(sandboxName);
-      const stub = env.SANDBOX.get(id);
-      const result = await stub.execute({ code: payload.code, codeSha256: payload.codeSha256, input: payload.input });
-      return Response.json({ ok: true, runId: payload.runId, agentVersionId: payload.agentVersionId, codeSha256: payload.codeSha256, ...result });
-    } catch (error) {
-      const status = Number.isInteger(error?.status) ? error.status : 400;
-      return Response.json({ error: String(error?.message || "Sandbox execution failed.").slice(0, 1000) }, { status });
-    }
+    return handleSandboxRunRequest({
+      request,
+      runnerToken: env.AGENT_SANDBOX_TOKEN,
+      sandboxBinding: env.SANDBOX
+    });
   }
 };
