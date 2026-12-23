@@ -1,4 +1,4 @@
-import { buildDeterministicAgentCode } from "./agent-factory-codegen.js";
+import { buildDeterministicAgentCode, assertDeterministicAgentCode } from "./agent-factory-codegen.js";
 
 const ARTIFACT_TYPES = Object.freeze({
   package_json: { extension: "json", contentType: "application/json; charset=utf-8" },
@@ -103,10 +103,14 @@ export async function prepareAgentReleaseArtifacts({ agentId, version, packageDa
     buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: packageZip, cryptoApi, idFactory: id })
   ]);
   const descriptors = [jsonDescriptor, zipDescriptor];
-  const compiledCode = agentCode !== undefined && agentCode !== null
-    ? agentCode
-    : packageData?.files?.["agent.json"] ? buildDeterministicAgentCode(packageData) : undefined;
-  if (compiledCode !== undefined && compiledCode !== null) {
+  let compiledCode;
+  if (packageData?.files?.["agent.json"]) {
+    compiledCode = buildDeterministicAgentCode(packageData);
+    if (agentCode !== undefined && agentCode !== null) assertDeterministicAgentCode(agentCode, packageData);
+  } else if (agentCode !== undefined && agentCode !== null) {
+    throw new Error("Executable source must be compiled from the reviewed package manifest.");
+  }
+  if (compiledCode !== undefined) {
     descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: compiledCode, cryptoApi, idFactory: id }));
   }
   return descriptors;
