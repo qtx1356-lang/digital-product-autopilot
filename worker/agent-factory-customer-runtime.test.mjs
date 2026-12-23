@@ -96,3 +96,33 @@ test("customer task input must be bounded plain text", () => {
   assert.throws(() => validateCustomerTaskInput("x".repeat(4001)), /4,000/);
   assert.throws(() => validateCustomerTaskInput("bad" + String.fromCharCode(1) + "input"), /control characters/);
 });
+
+
+test("customer JSON requests enforce media type, valid JSON and a hard byte limit", async () => {
+  const { readBoundedCustomerJson } = await import("./agent-factory-customer-runtime.js");
+  const valid = new Request("https://example.test/run", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ input: "hello" })
+  });
+  assert.deepEqual(await readBoundedCustomerJson(valid), { input: "hello" });
+
+  const wrongType = new Request("https://example.test/run", {
+    method: "POST", headers: { "content-type": "text/plain" }, body: "{}"
+  });
+  await assert.rejects(() => readBoundedCustomerJson(wrongType), error => error.status === 415);
+
+  const malformed = new Request("https://example.test/run", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{bad"
+  });
+  await assert.rejects(() => readBoundedCustomerJson(malformed), error => error.status === 400);
+
+  const oversized = new Request("https://example.test/run", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "x".repeat(17000) })
+  });
+  await assert.rejects(() => readBoundedCustomerJson(oversized), error => error.status === 413);
+
+  const declaredOversized = new Request("https://example.test/run", {
+    method: "POST", headers: { "content-type": "application/json", "content-length": "20000" }, body: "{}"
+  });
+  await assert.rejects(() => readBoundedCustomerJson(declaredOversized), error => error.status === 413);
+});
