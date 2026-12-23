@@ -2174,7 +2174,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const body=await jsonBody();
       if(!body||typeof body.id!=="string"||!/^[A-Za-z0-9_-]{8,80}$/.test(body.id)) return withCors(json({error:"A valid interest record ID is required."},400),origin,allowedOrigins);
       let status; try{status=normalizeMarketplaceInterestStatus(body.status);}catch(error){return withCors(json({error:error.message},400),origin,allowedOrigins);}
-      const result=await env.DB.prepare("UPDATE af_marketplace_interest SET status=?,notified_at=CASE WHEN ?='notified' THEN CURRENT_TIMESTAMP ELSE notified_at END WHERE id=?").bind(status,status,body.id).run();
+      const result=await env.DB.prepare("UPDATE af_marketplace_interest SET status=?,notified_at=CASE WHEN ?='notified' THEN CURRENT_TIMESTAMP ELSE notified_at END WHERE id=? AND ((?='notified' AND status='pending') OR (?='unsubscribed' AND status IN ('pending','notified')))").bind(status,status,body.id,status,status).run();
       if(!Number(result.meta?.changes||0)) return withCors(json({error:"Interest record not found or unchanged."},404),origin,allowedOrigins);
       return withCors(json({ok:true,status,note:status==="notified"?"Marked notified. This records a manual email action; it does not send email.":"Marked unsubscribed; no future launch notice should be sent."}),origin,allowedOrigins);
     }

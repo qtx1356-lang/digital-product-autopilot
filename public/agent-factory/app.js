@@ -43,7 +43,7 @@
     }catch(error){help.textContent=error.message||"Could not sign in.";help.dataset.state="error";}
     finally{button.disabled=false;button.textContent="Sign in securely";}
   });
-  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],runs:[]};render();auth(true);toast("Signed out.");});
+  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],runs:[],interests:[]};render();auth(true);toast("Signed out.");});
   function navigate(view){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+view));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("#crumb").textContent=({overview:"Overview",research:"Opportunity research",factory:"Agent factory",catalog:"Agent marketplace",marketing:"Marketing studio",settings:"Automation settings"})[view]||"Overview";window.scrollTo({top:0,behavior:"smooth"});}
   document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.view)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));
