@@ -26,7 +26,7 @@ const CHANNELS = {
 };
 
 function clean(value, max) {
-  return String(value ?? "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, max);
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 export function buildAgentFactoryPromotionContext({ channel, angle, agent, listing, siteOrigin = "https://businessfix-ai-preview.pages.dev" } = {}) {
@@ -81,7 +81,7 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   const candidate = clean(content, 6000);
   if (candidate.length < 80) return { accepted: false, reason: "draft_too_short", content: "" };
   if (!context || typeof context !== "object") return { accepted: false, reason: "missing_context", content: "" };
-  const urls = candidate.match(/https?:\\/\\/[^\\s<>"')\\]]+/gi) || [];
+  const urls = candidate.match(/https?:\/\/[^\s<>"')\]]+/gi) || [];
   const uniqueUrls = [...new Set(urls.map(value => value.replace(/[.,!?;:]+$/, "")))];
   if (context.productUrl) {
     if (uniqueUrls.some(url => url !== context.productUrl) || uniqueUrls.length > 1) {
@@ -90,7 +90,7 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   } else if (uniqueUrls.length) {
     return { accepted: false, reason: "url_without_published_listing", content: "" };
   }
-  const livePaymentClaim = /\\b(?:checkout|payments?|paid delivery)\\s+(?:is|are|now)\\s+(?:live|active|available|enabled)\\b|\\bstart paying now\\b|\\bbuy now\\b/i;
+  const livePaymentClaim = /\b(?:checkout|payments?|paid delivery)\s+(?:is|are|now)\s+(?:live|active|available|enabled)\b|\bstart paying now\b|\bbuy now\b/i;
   if (livePaymentClaim.test(candidate)) return { accepted: false, reason: "unsupported_payment_claim", content: "" };
   const disclosure = "Affiliation disclosure: " + context.disclosure;
   const availability = "Availability: " + context.productStatus;
@@ -99,6 +99,6 @@ export function validateAgentFactoryPromotionDraft(content, context) {
     disclosure,
     availability,
     "Review note: This is an unpublished draft. Verify every factual claim and the destination community's rules before posting."
-  ].join("\\n\\n");
+  ].join("\n\n");
   return { accepted: true, reason: "passed", content: safeContent };
 }
