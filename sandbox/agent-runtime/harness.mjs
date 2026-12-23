@@ -29,7 +29,7 @@ async function main() {
   );
   const execution = script.runInNewContext(
     Object.assign(context, { inputValue: task.input }),
-    { timeout: 8000, microtaskMode: "afterEvaluate", contextCodeGeneration: { strings: false, wasm: false } }
+    { timeout: 8000, contextCodeGeneration: { strings: false, wasm: false } }
   );
   const result = await Promise.race([
     execution,
