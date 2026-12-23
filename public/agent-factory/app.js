@@ -63,6 +63,10 @@
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
+    const customerCurrent=customerAgentSelect.value;
+    customerAgentSelect.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
+    if(db.agents.some(a=>a.id===customerCurrent))customerAgentSelect.value=customerCurrent;
+    if(customerAgentSelect.value!==customerCurrent)loadCustomerAccess(customerAgentSelect.value);
     const select=$("#promo-agent"), current=select.value;
     select.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join("");
     if(db.agents.some(a=>a.id===current))select.value=current;
@@ -75,6 +79,58 @@
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
     document.querySelectorAll("[data-export-run]").forEach(b=>b.addEventListener("click",()=>downloadRun(b.dataset.exportRun)));
+  }
+
+  const customerAgentSelect=$("#customer-agent");
+  const customerVersionSelect=$("#customer-version");
+  let issuedCustomerToken="";
+  let customerVersions=[];
+  function publishedVersionIds(agentId){
+    return new Set(db.listings.filter(l=>l.agent_id===agentId&&l.status==="published"&&l.agent_version_id).map(l=>l.agent_version_id));
+  }
+  async function loadCustomerAccess(agentId){
+    const credentials=$("#customer-credentials"), executions=$("#customer-executions");
+    if(!agentId){credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
+    try{
+      const [versions,keys,runs]=await Promise.all([
+        api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
+        api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials"),
+        api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30")
+      ]);
+      const allowed=publishedVersionIds(agentId);
+      customerVersions=versions.filter(v=>allowed.has(v.id));
+      customerVersionSelect.innerHTML='<option value="">Select a published version</option>'+customerVersions.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.version)+' · '+esc(v.created_at||"")+'</option>').join("");
+      if(!customerVersions.length)customerVersionSelect.innerHTML='<option value="">No published version available</option>';
+      credentials.innerHTML=keys.length?keys.map(k=>row(k.label||"Customer credential","Version "+(customerVersions.find(v=>v.id===k.agent_version_id)?.version||k.agent_version_id)+" · "+Number(k.runs_used||0)+"/"+Number(k.max_runs||0)+" runs · "+(k.expires_at?"Expires "+k.expires_at:"No expiry"),k.status+(k.revoked_at?" · revoked":"")+(k.last_used_at?" · last used "+k.last_used_at:""),k.status==="active"?'<button class="small-btn" data-revoke-key="'+esc(k.id)+'">Revoke</button>':"")).join(""):'<div class="empty">No customer credentials issued for this agent.</div>';
+      credentials.querySelectorAll("[data-revoke-key]").forEach(b=>b.addEventListener("click",()=>revokeCustomerCredential(b.dataset.revokeKey,b)));
+      executions.innerHTML=runs.length?runs.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"") ,r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+    }catch(error){credentials.textContent="Could not load customer access: "+error.message;executions.textContent="Execution history unavailable.";customerVersionSelect.innerHTML='<option value="">Versions unavailable</option>';}
+  }
+  customerAgentSelect.addEventListener("change",()=>{issuedCustomerToken="";$("#customer-token-panel").hidden=true;loadCustomerAccess(customerAgentSelect.value);});
+  $("#customer-credential-form").addEventListener("submit",async e=>{
+    e.preventDefault();const agentId=customerAgentSelect.value;if(!agentId){toast("Select an agent first.");return;}
+    const f=new FormData(e.currentTarget),expires=String(f.get("expiresAt")||"");
+    const button=$("#issue-customer-credential");button.disabled=true;button.textContent="Issuing…";
+    try{
+      const result=await api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials",{method:"POST",body:JSON.stringify({versionId:f.get("versionId"),label:f.get("label"),maxRuns:Number(f.get("maxRuns")),expiresAt:expires?new Date(expires+"T23:59:59.000Z").toISOString():null})});
+      issuedCustomerToken=String(result.credential?.token||"");
+      if(!issuedCustomerToken)throw new Error("The server did not return a credential token.");
+      $("#customer-token").textContent=issuedCustomerToken;$("#customer-token-note").textContent=result.note||"Copy this token now. It will not be shown again.";$("#customer-token-panel").hidden=false;
+      await loadCustomerAccess(agentId);toast("Customer credential issued. Copy it before leaving this page.");
+    }catch(error){toast(error.message||"Credential could not be issued.");}
+    finally{button.disabled=false;button.textContent="Issue customer credential";}
+  });
+  $("#copy-customer-token").addEventListener("click",async()=>{
+    if(!issuedCustomerToken)return;
+    try{await navigator.clipboard.writeText(issuedCustomerToken);toast("Credential copied.");}
+    catch{toast("Clipboard unavailable. Select and copy the credential shown above.");}
+  });
+  async function revokeCustomerCredential(id,button){
+    if(!window.confirm("Revoke this customer credential? Existing access will stop immediately."))return;
+    button.disabled=true;
+    try{const result=await api("/api/agent-factory/customer-credentials/"+encodeURIComponent(id),{method:"DELETE"});if(!result.revoked)throw new Error("Credential was not revoked.");await loadCustomerAccess(customerAgentSelect.value);toast("Customer credential revoked.");}
+    catch(error){toast(error.message||"Could not revoke credential.");button.disabled=false;}
   }
   function priceText(l){const values=[];if(l.one_time_price_minor)values.push("₹"+(l.one_time_price_minor/100).toFixed(0)+" one-time");if(l.monthly_price_minor)values.push("₹"+(l.monthly_price_minor/100).toFixed(0)+"/month");return values.join(" · ")||"Pricing to be set";}
   $("#research-search-form").addEventListener("submit",async e=>{
