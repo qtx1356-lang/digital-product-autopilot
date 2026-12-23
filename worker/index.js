@@ -17,7 +17,7 @@ import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
-import { buildAgentFactoryPromotionContext } from "./agent-factory-promotion.js";
+import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft } from "./agent-factory-promotion.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
@@ -2634,7 +2634,9 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
           ].join("\n\n");
           const generated = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", { messages: [{ role: "user", content: prompt }], max_tokens: 900, temperature: 0.35, chat_template_kwargs: { enable_thinking: false } });
           const candidate = getWorkersAiText(generated);
-          if (candidate.length >= 80) content = candidate.slice(0,6000);
+          const gated = validateAgentFactoryPromotionDraft(candidate, promotionContext);
+          if (gated.accepted) content = gated.content;
+          else console.warn("agent_factory_promotion_draft_rejected", gated.reason);
         } catch (error) {
           console.error("agent_factory_promotion_generation_failed", String(error?.message || error).slice(0,200));
         }
