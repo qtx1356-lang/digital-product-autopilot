@@ -50,6 +50,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "worker/agent-factory-customer-access.js"
+      - "worker/agent-factory-customer-access.test.mjs"
+      - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/index.js"
       - "worker/agent-factory-certification.js"
       - "worker/agent-factory-certification.test.mjs"
