@@ -13,7 +13,7 @@ import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
-import { issueCustomerCredential, consumeCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
+import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
