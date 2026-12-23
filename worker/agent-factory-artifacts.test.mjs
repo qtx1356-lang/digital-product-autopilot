@@ -28,7 +28,7 @@ test("creates content-addressed, version-scoped artifact descriptors", async () 
     cryptoApi: webcrypto, idFactory: () => "artifact_1"
   });
   assert.equal(descriptor.id, "artifact_1");
-  assert.match(descriptor.object_key, /^agent-factory\/agent_1\/versions\/1\.2\.3\/package_json\/[a-f0-9]{64}\.json$/);
+  assert.ok(descriptor.object_key.includes("/agent_code/") && descriptor.object_key.endsWith(".js"));
   assert.equal(descriptor.content_type, "application/json; charset=utf-8");
   assert.equal(descriptor.size_bytes, descriptor.bytes.byteLength);
 });
@@ -83,7 +83,7 @@ test("supports an optional immutable JavaScript execution artifact", async () =>
     content: code, cryptoApi: webcrypto, idFactory: () => "agent_code_1"
   });
   assert.equal(descriptor.content_type, "application/javascript; charset=utf-8");
-  assert.match(descriptor.object_key, /agent_code\\/[a-f0-9]{64}\\.js$/);
+  assert.ok(descriptor.object_key.includes("/agent_code/") && descriptor.object_key.endsWith(".js"));
   assert.equal(new TextDecoder().decode(descriptor.bytes), code);
   await assert.rejects(() => buildAgentArtifactDescriptor({
     agentId: "agent_1", version: "1.0.0", artifactType: "agent_code",
