@@ -12,7 +12,7 @@ async function runHarness(code, input = "A safe task") {
     await writeFile(join(dir,"task-input.json"),JSON.stringify({input}));
     const child = spawn(process.execPath, ["--max-old-space-size=128", new URL("./harness.mjs", import.meta.url).pathname], {
       cwd: dir,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, AGENT_SANDBOX_WORKSPACE: dir },
       stdio: ["ignore","pipe","pipe"]
     });
     let stdout="", stderr="";
