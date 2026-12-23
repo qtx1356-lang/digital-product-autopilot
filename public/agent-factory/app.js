@@ -60,7 +60,8 @@
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
     $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status,r.status==="completed"?'<button class="small-btn" data-export-run="'+esc(r.id)+'">Download deliverable</button>':"")).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
     $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started")+(a.certification_passed!==null&&a.certification_passed!==undefined?" · certification "+a.certification_passed+"/3":" · not certified"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-certify="'+esc(a.id)+'">Run 3 tests</button> <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
-    $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
+    $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l)+" · version "+(l.agent_version_id||"not pinned"),l.status,l.status==="draft"?'<button class="small-btn" data-publish-listing="'+esc(l.id)+'">Publish catalogue listing</button>':'<span class="muted">Catalogue only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
+    $("#catalog-list").querySelectorAll("[data-publish-listing]").forEach(button=>button.addEventListener("click",()=>publishListing(button.dataset.publishListing,button)));
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
     const customerCurrent=customerAgentSelect.value;
@@ -179,6 +180,16 @@
     catch(error){toast(error.message);}
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
+  async function publishListing(id,button){
+    if(!window.confirm("Publish this reviewed version in the public catalogue? This does not enable checkout, payments, or customer delivery."))return;
+    button.disabled=true;button.textContent="Checking release…";
+    try{
+      const result=await api("/api/agent-factory/listings/"+encodeURIComponent(id)+"/publish",{method:"POST",body:"{}"});
+      await refresh();
+      toast(result.note||"Listing published in the public catalogue.");
+    }catch(error){toast(error.message||"Listing could not be published.");}
+    finally{button.disabled=false;button.textContent="Publish catalogue listing";}
+  }
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
 
   async function certifyAgent(id,button){
