@@ -34,10 +34,11 @@ test("a new request claims a key only for an active published credential below q
     }
   };
   const claim = await claimCustomerExecution({ db, token, pepper, agentId: "agent-1", idempotencyKey: key, requestHash });
-  assert.deepEqual(claim, { status: "claimed", id: calls[1].args[0], credentialId: "credential-1" });
-  assert.ok(calls[1].sql.includes("c.runs_used<c.max_runs"));
-  assert.ok(calls[1].sql.includes("l.status='published'"));
-  assert.ok(calls[1].sql.includes("ON CONFLICT(credential_id,idempotency_key) DO NOTHING"));
+  const insert = calls.find(call => call.sql.startsWith("INSERT INTO af_customer_execution_idempotency"));
+  assert.deepEqual(claim, { status: "claimed", id: insert.args[0], credentialId: "credential-1" });
+  assert.ok(insert.sql.includes("c.runs_used<c.max_runs"));
+  assert.ok(insert.sql.includes("l.status='published'"));
+  assert.ok(insert.sql.includes("ON CONFLICT(credential_id,idempotency_key) DO NOTHING"));
 });
 
 test("same key and same request replays a completed response without a new claim", async () => {
