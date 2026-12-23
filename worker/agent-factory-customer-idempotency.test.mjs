@@ -63,15 +63,36 @@ test("same key with different input conflicts and a running request is not execu
   assert.deepEqual(running, { status: "in_progress" });
 });
 
-test("quota consumption is bound to the unique running claim", async () => {
-  let captured;
-  const db = { prepare(sql) { return { bind(...args) { captured = { sql, args }; return { async first() { return { id: "credential-1", runs_used: 2, max_runs: 10 }; }}; }}; }};
-  const result = await consumeClaimedCustomerCredential({ db, claim: { id: "claim-1", credentialId: "credential-1" } });
+test("quota consumption atomically reserves a claim once before incrementing usage", async () => {
+  const calls = [];
+  let claimStatus = "running";
+  let runsUsed = 1;
+  const db = { prepare(sql) { return { bind(...args) {
+    calls.push({ sql, args });
+    return { async first() {
+      if (sql.includes("UPDATE af_customer_execution_idempotency SET status='executing'")) {
+        if (claimStatus !== "running") return null;
+        claimStatus = "executing";
+        return { id: args[0], credential_id: args[1] };
+      }
+      if (sql.includes("UPDATE af_customer_access_credentials")) {
+        if (claimStatus !== "executing") return null;
+        runsUsed++;
+        return { id: "credential-1", runs_used: runsUsed, max_runs: 10 };
+      }
+      throw new Error("Unexpected query");
+    }};
+  }}; }};
+  const claim = { id: "claim-1", credentialId: "credential-1" };
+  const result = await consumeClaimedCustomerCredential({ db, claim });
   assert.equal(result.runs_used, 2);
-  assert.ok(captured.sql.includes("i.id=?"));
-  assert.ok(captured.sql.includes("i.status='running'"));
-  assert.ok(captured.sql.includes("runs_used<max_runs"));
-  assert.deepEqual(captured.args, ["credential-1", "claim-1"]);
+  assert.ok(calls[0].sql.includes("status='running'"));
+  assert.ok(calls[1].sql.includes("i.status='executing'"));
+  assert.ok(calls[1].sql.includes("runs_used<max_runs"));
+  assert.deepEqual(calls[0].args, ["claim-1", "credential-1"]);
+  assert.deepEqual(calls[1].args, ["credential-1", "claim-1"]);
+  assert.equal(await consumeClaimedCustomerCredential({ db, claim }), null);
+  assert.equal(runsUsed, 2);
 });
 
 test("completion caches only bounded responses and valid terminal statuses", async () => {
