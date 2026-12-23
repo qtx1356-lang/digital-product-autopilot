@@ -19,6 +19,13 @@ assert.equal(failed.passed,false);
 assert.ok(failed.issues.includes("expected_content_missing"));
 assert.ok(failed.issues.includes("forbidden_content_present"));
 assert.equal(evaluateAgentAcceptanceOutput("",suite[0]).passed,false);
+const oversized=evaluateAgentAcceptanceOutput("x".repeat(8001),suite[0]);
+assert.equal(oversized.passed,false);
+assert.ok(oversized.issues.includes("output_too_large"));
+assert.equal(oversized.outputLength,8001);
+const invalid=evaluateAgentAcceptanceOutput({text:"not plain text"},suite[0]);
+assert.equal(invalid.passed,false);
+assert.ok(invalid.issues.includes("output_invalid"));
 });
 test("runs all scenarios and records individual failures",async()=>{
 const inputs=[];

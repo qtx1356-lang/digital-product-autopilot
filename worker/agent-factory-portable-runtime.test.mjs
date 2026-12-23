@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
+import { createAgentRuntime, buildPortableRuntimeSource } from "./agent-factory-portable-runtime.js";
 
 const manifest = (tools=[{name:"calculator",permission:"local_only",purpose:"Calculate safely"}]) => ({
   format:"openai-agent-factory-package",
@@ -103,4 +103,28 @@ test("does not execute malformed or over-budget model tool plans", async () => {
   assert.equal(searchCalls,0);
   assert.equal(result.mode,"model-only");
   assert.deepEqual(result.toolResults,[]);
+});
+
+test("fails closed rather than silently truncating oversized model outputs", async () => {
+  const oversized = createAgentRuntime(manifest([]), {
+    generate: async () => "x".repeat(8001)
+  });
+  await assert.rejects(() => oversized.run("Prepare a report"), /8,000-character runtime limit/);
+
+  let calls = 0;
+  const oversizedFinal = createAgentRuntime(manifest(), {
+    generate: async () => {
+      calls++;
+      return calls === 1
+        ? JSON.stringify({ tool_calls: [{ name: "calculator", args: { expression: "2 + 2" } }] })
+        : "x".repeat(8001);
+    }
+  });
+  await assert.rejects(() => oversizedFinal.run("Calculate two plus two"), /8,000-character runtime limit/);
+});
+
+test("generated portable runtime includes the same strict output bound", () => {
+  const source = buildPortableRuntimeSource();
+  assert.match(source, /Model output exceeds the 8,000-character runtime limit/);
+  assert.doesNotMatch(source, /slice\\(0, 8000\\)/);
 });

@@ -19,16 +19,20 @@ export function validateAgentAcceptanceSuite(tests) {
 }
 
 export function evaluateAgentAcceptanceOutput(output,testCase) {
-  const text=typeof output==="string"?output.slice(0,MAX_OUTPUT):"";
+  const validOutput=typeof output==="string";
+  const oversized=validOutput && output.length>MAX_OUTPUT;
+  const text=validOutput && !oversized?output:"";
   const normalized=text.toLowerCase();
   const matched=testCase.expected_contains.filter(value=>normalized.includes(value.toLowerCase()));
   const missing=testCase.expected_contains.filter(value=>!normalized.includes(value.toLowerCase()));
   const forbiddenFound=(testCase.forbidden_contains || []).filter(value=>normalized.includes(value.toLowerCase()));
   const issues=[];
-  if(text.trim().length<100)issues.push("output_too_short");
+  if(!validOutput)issues.push("output_invalid");
+  else if(oversized)issues.push("output_too_large");
+  else if(text.trim().length<100)issues.push("output_too_short");
   if(missing.length)issues.push("expected_content_missing");
   if(forbiddenFound.length)issues.push("forbidden_content_present");
-  return {passed:issues.length===0,test:testCase.test,outputLength:text.length,matchedExpected:matched,missingExpected:missing,forbiddenFound,issues};
+  return {passed:issues.length===0,test:testCase.test,outputLength:validOutput?output.length:0,matchedExpected:matched,missingExpected:missing,forbiddenFound,issues};
 }
 
 export async function runAgentAcceptanceSuite({tests,execute}) {
