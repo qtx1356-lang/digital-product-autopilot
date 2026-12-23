@@ -34,8 +34,8 @@ async function main() {
     execution,
     new Promise((_, reject) => setTimeout(() => reject(new Error("Agent execution timed out.")), 9000))
   ]);
-  const output = typeof result === "string" ? result : result && typeof result.output === "string" ? result.output : "";
-  if (!output.trim()) throw new Error("Agent must return a non-empty string or { output }.");
+  const output = typeof result === "string" ? result : "";
+  if (!output.trim()) throw new Error("Agent must return a non-empty string.");
   const response = JSON.stringify({ output: output.slice(0, MAX_OUTPUT_BYTES) });
   if (new TextEncoder().encode(response).byteLength > MAX_OUTPUT_BYTES) throw new Error("Agent output exceeds 32 KiB.");
   process.stdout.write(response);
