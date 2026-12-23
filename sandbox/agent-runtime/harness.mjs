@@ -31,10 +31,16 @@ async function main() {
     Object.assign(context, { inputValue: task.input }),
     { timeout: 8000, contextCodeGeneration: { strings: false, wasm: false } }
   );
-  const result = await Promise.race([
-    execution,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("Agent execution timed out.")), 9000))
-  ]);
+  let timer;
+  let result;
+  try {
+    result = await Promise.race([
+      execution,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Agent execution timed out.")), 9000); })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   const output = typeof result === "string" ? result : "";
   if (!output.trim()) throw new Error("Agent must return a non-empty string.");
   const response = JSON.stringify({ output: output.slice(0, MAX_OUTPUT_BYTES) });
