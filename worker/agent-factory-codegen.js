@@ -23,7 +23,7 @@ export function buildDeterministicAgentCode(packageData) {
     name: boundedText(manifest.agent.name, 160, "Agent name", true),
     version: boundedText(manifest.agent.version, 32, "Agent version", true)
   };
-  if (!ID.test(agent.id) || !/^\\d+\\.\\d+\\.\\d+$/.test(agent.version)) throw new Error("Agent identity or version is invalid.");
+  if (!ID.test(agent.id) || !/^\d+\.\d+\.\d+$/.test(agent.version)) throw new Error("Agent identity or version is invalid.");
   const specification = manifest.specification;
   if (!specification || typeof specification !== "object" || Array.isArray(specification)) {
     throw new Error("The package specification is missing.");
@@ -50,7 +50,7 @@ export function buildDeterministicAgentCode(packageData) {
   };
   // This is compiled from the reviewed declarative manifest, never from model-authored source.
   // The sandbox receives only task text and this fixed plan; no host APIs or credentials are exposed.
-  const source = "const plan = " + JSON.stringify(plan) + ";\\n" +
+  const source = "const plan = " + JSON.stringify(plan) + ";\n" +
     "return JSON.stringify({ schema_version: 1, agent: plan.agent, task: input, required_inputs: plan.required_inputs, execution_plan: plan.workflow_steps });";
   if (source.length < 1 || source.length > MAX_SOURCE_CHARS) throw new Error("Compiled agent source exceeds the 16 KiB execution-artifact limit.");
   return source;
