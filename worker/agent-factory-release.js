@@ -9,8 +9,13 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
   if (!testResult || Number(testResult.passed) < 1 || Number(testResult.failed) !== 0 || testResult.certification_status !== "passed" || Number(testResult.certification_passed) !== 3 || Number(testResult.certification_failed) !== 0) {
     throw new Error("A passing specification review and all three acceptance tests are required before creating a release version.");
   }
-  if (!packageData || packageData.note !== "Specification package only; not a standalone executable agent.") {
-    throw new Error("A valid reviewed agent package is required.");
+  if (!packageData || packageData.format !== "openai-agent-factory-package" || packageData.schema_version !== 2 ||
+      !packageData.files || typeof packageData.files !== "object" || Array.isArray(packageData.files) ||
+      !packageData.files["agent.json"] || typeof packageData.files["agent.json"] !== "object" ||
+      typeof packageData.files["runtime.js"] !== "string" || !packageData.files["runtime.js"] ||
+      typeof packageData.files["README.md"] !== "string" || !packageData.files["README.md"] ||
+      packageData.files["agent.json"].agent?.id !== agent.id) {
+    throw new Error("A valid reviewed package matching this agent is required.");
   }
   let certificationReport = {};
   try { certificationReport = JSON.parse(String(testResult.certification_report_json || "{}")); } catch {}
@@ -18,6 +23,16 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
     throw new Error("A complete passing acceptance certification report is required before creating a release version.");
   }
   const version = nextAgentVersion(agent.version);
+  const releasePackage = {
+    ...packageData,
+    files: {
+      ...packageData.files,
+      "agent.json": {
+        ...packageData.files["agent.json"],
+        agent: { ...packageData.files["agent.json"].agent, version }
+      }
+    }
+  };
   const snapshot = {
     schema_version: 1,
     agent: {
@@ -28,7 +43,7 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
     workflow_json: String(agent.workflow_json || "{}"),
     tools_json: String(agent.tools_json || "[]"),
     safety_json: String(agent.safety_json || "{}"),
-    package: packageData
+    package: releasePackage
   };
   return { id, agent_id: agent.id, version, snapshot_json: JSON.stringify(snapshot), quality_report_json: JSON.stringify({ specification: (() => { try { return JSON.parse(String(testResult.report_json || "{}")); } catch { return {}; } })(), acceptance: certificationReport }) };
 }
