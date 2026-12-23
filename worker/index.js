@@ -13,6 +13,7 @@ import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
+import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2729,10 +2730,22 @@ export default {
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
     if (url.pathname === "/api/agent-marketplace/listings" && request.method === "GET") {
       try {
-        const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,a.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id WHERE l.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
+        const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,v.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE l.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
         return withCors(json(rows.results || []), origin, allowedOrigins);
       } catch (error) {
         return withCors(json({ error: "Marketplace catalogue is not ready yet." }, 503), origin, allowedOrigins);
+      }
+    }
+
+    const publicProductMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)$/i);
+    if (publicProductMatch && request.method === "GET") {
+      try {
+        const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE a.slug=? AND l.status='published' ORDER BY l.published_at DESC LIMIT 1").bind(publicProductMatch[1]).first();
+        if (!listing) return withCors(json({ error: "This published agent is not available." },404),origin,allowedOrigins);
+        const product = resolvePublishedAgentProduct({ listing, version:{id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json} });
+        return withCors(json(product),origin,allowedOrigins);
+      } catch (error) {
+        return withCors(json({ error: "Product details are temporarily unavailable." },503),origin,allowedOrigins);
       }
     }
 
