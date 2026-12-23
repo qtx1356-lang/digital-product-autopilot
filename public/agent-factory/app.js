@@ -16,7 +16,7 @@
   }
   function auth(show){$("#auth-overlay").classList.toggle("visible",show);$("#logout").hidden=show;}
   async function refresh(){
-    const [overview,opportunities,agents,listings,promotions,runs]=await Promise.all([
+    const [overview,opportunities,agents,listings,promotions,runs,interests]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
       api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
     ]);
