@@ -72,6 +72,8 @@ on:
       - "worker/agent-factory-package.js"
       - "worker/agent-factory-artifacts.js"
       - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/agent-factory-sandbox-bridge.js"
+      - "worker/agent-factory-sandbox-bridge.test.mjs"
       - "worker/agent-factory-sandbox-policy.js"
       - "worker/agent-factory-sandbox-policy.test.mjs"
       - "worker/migrations/0024_agent_factory_artifacts.sql"
@@ -135,6 +137,8 @@ on:
       - "worker/agent-factory-package.js"
       - "worker/agent-factory-artifacts.js"
       - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/agent-factory-sandbox-bridge.js"
+      - "worker/agent-factory-sandbox-bridge.test.mjs"
       - "worker/agent-factory-sandbox-policy.js"
       - "worker/agent-factory-sandbox-policy.test.mjs"
       - "worker/migrations/0024_agent_factory_artifacts.sql"
@@ -205,6 +209,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-package.test.mjs
           node --check worker/agent-factory-artifacts.js
           node --experimental-default-type=module --test worker/agent-factory-artifacts.test.mjs
+          node --check worker/agent-factory-sandbox-bridge.js
+          node --experimental-default-type=module --test worker/agent-factory-sandbox-bridge.test.mjs
           node --check worker/agent-factory-sandbox-policy.js
           node --experimental-default-type=module --test worker/agent-factory-sandbox-policy.test.mjs
           node --check worker/agent-factory-portable-runtime.js

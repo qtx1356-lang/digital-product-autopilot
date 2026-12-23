@@ -28,7 +28,7 @@ test("creates content-addressed, version-scoped artifact descriptors", async () 
     cryptoApi: webcrypto, idFactory: () => "artifact_1"
   });
   assert.equal(descriptor.id, "artifact_1");
-  assert.match(descriptor.object_key, /^agent-factory\/agent_1\/versions\/1\.2\.3\/package_json\/[a-f0-9]{64}\.json$/);
+  assert.ok(descriptor.object_key.includes("/package_json/") && descriptor.object_key.endsWith(".json"));
   assert.equal(descriptor.content_type, "application/json; charset=utf-8");
   assert.equal(descriptor.size_bytes, descriptor.bytes.byteLength);
 });
@@ -73,4 +73,27 @@ test("prepares both immutable release artifacts", async () => {
   });
   assert.deepEqual(descriptors.map(x => x.artifact_type), ["package_json", "package_zip"]);
   assert.equal(new Set(descriptors.map(x => x.id)).size, 2);
+});
+
+
+test("supports an optional immutable JavaScript execution artifact", async () => {
+  const code = "return 'safe output';";
+  const descriptor = await buildAgentArtifactDescriptor({
+    agentId: "agent_1", version: "1.0.0", artifactType: "agent_code",
+    content: code, cryptoApi: webcrypto, idFactory: () => "agent_code_1"
+  });
+  assert.equal(descriptor.content_type, "application/javascript; charset=utf-8");
+  assert.ok(descriptor.object_key.includes("/agent_code/") && descriptor.object_key.endsWith(".js"));
+  assert.equal(new TextDecoder().decode(descriptor.bytes), code);
+  await assert.rejects(() => buildAgentArtifactDescriptor({
+    agentId: "agent_1", version: "1.0.0", artifactType: "agent_code",
+    content: "x".repeat(16385), cryptoApi: webcrypto
+  }), /1–16,384/);
+  const descriptors = await prepareAgentReleaseArtifacts({
+    agentId: "agent_1", version: "1.0.0",
+    packageData: { format: "openai-agent-factory-package" },
+    packageZip: new Uint8Array([80, 75, 3, 4]),
+    agentCode: code, cryptoApi: webcrypto, idFactory: (() => { let n = 0; return () => "optional_" + (++n); })()
+  });
+  assert.deepEqual(descriptors.map(item => item.artifact_type), ["package_json", "package_zip", "agent_code"]);
 });

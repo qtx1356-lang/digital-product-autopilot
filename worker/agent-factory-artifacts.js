@@ -1,6 +1,7 @@
 const ARTIFACT_TYPES = Object.freeze({
   package_json: { extension: "json", contentType: "application/json; charset=utf-8" },
-  package_zip: { extension: "zip", contentType: "application/zip" }
+  package_zip: { extension: "zip", contentType: "application/zip" },
+  agent_code: { extension: "js", contentType: "application/javascript; charset=utf-8" }
 });
 export const MAX_AGENT_ARTIFACT_BYTES = 8 * 1024 * 1024;
 
@@ -28,6 +29,8 @@ export async function buildAgentArtifactDescriptor({ agentId, version, artifactT
   if (!type) throw new Error("Unsupported agent artifact type.");
   const bytes = toBytes(content);
   if (!bytes.byteLength || bytes.byteLength > MAX_AGENT_ARTIFACT_BYTES) throw new Error("Agent artifact must be between 1 byte and 8 MiB.");
+  if (artifactType === "agent_code" && typeof content !== "string") throw new Error("Agent code artifact must be UTF-8 source text.");
+  if (artifactType === "agent_code" && (content.length < 1 || content.length > 16384)) throw new Error("Agent code artifact must contain 1–16,384 characters.");
   if (artifactType === "package_json") {
     try { JSON.parse(new TextDecoder().decode(bytes)); }
     catch { throw new Error("Package JSON artifact must contain valid UTF-8 JSON."); }
@@ -90,12 +93,16 @@ export async function readAgentArtifact(bucket, row, { cryptoApi = globalThis.cr
   return { bytes, contentType: ARTIFACT_TYPES[row.artifact_type].contentType, etag: String(object.httpEtag || object.etag || "") };
 }
 
-export async function prepareAgentReleaseArtifacts({ agentId, version, packageData, packageZip, cryptoApi = globalThis.crypto, idFactory } = {}) {
+export async function prepareAgentReleaseArtifacts({ agentId, version, packageData, packageZip, agentCode, cryptoApi = globalThis.crypto, idFactory } = {}) {
   const id = typeof idFactory === "function" ? idFactory : () => cryptoApi.randomUUID();
   const json = JSON.stringify(packageData);
   const [jsonDescriptor, zipDescriptor] = await Promise.all([
     buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_json", content: json, cryptoApi, idFactory: id }),
     buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: packageZip, cryptoApi, idFactory: id })
   ]);
-  return [jsonDescriptor, zipDescriptor];
+  const descriptors = [jsonDescriptor, zipDescriptor];
+  if (agentCode !== undefined && agentCode !== null) {
+    descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: agentCode, cryptoApi, idFactory: id }));
+  }
+  return descriptors;
 }

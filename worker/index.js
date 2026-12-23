@@ -20,6 +20,7 @@ import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft } from "./agent-factory-promotion.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
+import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2978,13 +2979,38 @@ export default {
       }
       const runId=crypto.randomUUID();
       try {
-        const result=await executeCustomerAgentVersion({
-          snapshotJson:versionRow.snapshot_json,
-          agentId:access.agent_id,
-          input:task,
-          generate:async ({system,user})=>getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}})),
-          publicWebSearch:async ({query})=>runAgentFactoryTool("public_web_search",{query})
-        });
+        let snapshotMode = "portable";
+        try {
+          const pinnedSnapshot = JSON.parse(versionRow.snapshot_json);
+          snapshotMode = pinnedSnapshot?.execution_mode || "portable";
+        } catch {
+          throw new Error("Pinned version snapshot is not valid JSON.");
+        }
+        let result;
+        if (snapshotMode === "sandbox-code") {
+          result = await executePinnedSandboxArtifact({
+            db: env.DB,
+            bucket: env.AGENT_ARTIFACTS,
+            sandboxService: env.AGENT_SANDBOX,
+            runnerToken: env.AGENT_SANDBOX_TOKEN,
+            agentId: access.agent_id,
+            agentVersionId: access.agent_version_id,
+            tenantId: access.tenant_id,
+            runId,
+            version: versionRow.version,
+            input: task
+          });
+        } else if (snapshotMode === "portable") {
+          result = await executeCustomerAgentVersion({
+            snapshotJson:versionRow.snapshot_json,
+            agentId:access.agent_id,
+            input:task,
+            generate:async ({system,user})=>getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}})),
+            publicWebSearch:async ({query})=>runAgentFactoryTool("public_web_search",{query})
+          });
+        } else {
+          throw new Error("Pinned version declares an unsupported execution mode.");
+        }
         const output=String(result.output || "").slice(0,8000);
         const responseBody={runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."};
         await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:result.mode,toolResults:result.toolResults || []})).run();
