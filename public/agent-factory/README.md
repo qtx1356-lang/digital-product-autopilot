@@ -5,11 +5,12 @@ AI Agent Factory is deployed as a separate workspace and customer marketplace wi
 ## Live components
 
 - Owner workspace at /agent-factory/: authenticated opportunity research, agent specification creation, build queue, prototype previews, listing preparation and promotional drafts.
-- Public marketplace at /agent-marketplace/: read-only catalogue of explicitly published agents, search and category filters.
+- Public marketplace at /agent-marketplace/: read-only catalogue of explicitly published agents, search and category filters, plus individual product detail pages at /agent-marketplace/product.html?slug=... .
+- Product detail APIs resolve the listing's exact immutable version snapshot and expose bounded workflow, required-input, declared-tool, limitation and safety information. Version-specific demo links run against that same pinned release.
 - Scheduled opportunity research runs on the existing two-hour cron schedule; source snippets are leads for validation, not proof of demand.
 - Scheduled specification queue processes at most one queued specification per 15-minute run.
 - Research-derived drafts: up to two new internal specification drafts per UTC day when scoring thresholds are met. They remain private until reviewed.
-- Public product demos: published agents can expose a limited AI demonstration from their marketplace card. The endpoint permits up to five requests per IP hash per hour, stores only a salted hash rather than a raw IP address, and does not store demo prompts.
+- Public product demos: published agents can expose a limited AI demonstration from their marketplace card or version-specific product detail page. The endpoint permits up to five requests per IP hash per hour, stores only a salted hash rather than a raw IP address, and does not store demo prompts.
 - Automated checks and deployments: GitHub Actions validates Worker/frontend syntax, regression tests, Cloudflare configuration and Pages/Worker smoke tests.
 
 ## Current runtime and safety boundaries
