@@ -16,7 +16,7 @@ test("sitemap includes canonical marketplace pages and published product URLs", 
   assert.doesNotMatch(xml, /not%20a%20safe%20slug|\.\.\/private/);
 });
 
-test("XML values are escaped and custom HTTPS origins are supported", () => {
+test("custom HTTPS origins are supported", () => {
   const xml = buildAgentMarketplaceSitemap([{ slug: "agent" }], { siteOrigin: "https://example.com" });
   assert.match(xml, /https:\/\/example\.com\/agent-marketplace\/product\.html/);
   assert.match(xml, /<loc>https:\/\/example\\.com/);
