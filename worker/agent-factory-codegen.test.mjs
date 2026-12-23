@@ -27,8 +27,8 @@ function packageFixture(overrides = {}) {
 
 test("compiles a deterministic, bounded source artifact from the reviewed manifest", () => {
   const pkg = packageFixture();
-  const source = buildDeterministicAgentCode(pkg);
-  assert.equal(source, buildDeterministicAgentCode(pkg));
+  const source = buildDeterministicAgentCode(pkg, { version: "1.2.3" });
+  assert.equal(source, buildDeterministicAgentCode(pkg, { version: "1.2.3" }));
   assert.ok(source.length <= 16 * 1024);
   assert.equal(assertDeterministicAgentCode(source, pkg, { version: "1.2.3" }), true);
   const context = Object.create(null);
@@ -62,7 +62,7 @@ test("rejects unsupported package shapes, invalid identity, oversized workflows,
   badId.files["agent.json"].agent.id = "../tenant";
   assert.throws(() => buildDeterministicAgentCode(badId), /identity/);
   const tooMany = packageFixture();
-  tooMany.files["agent.json"].specification.workflow_steps = Array.from({ length: 21 }, () => ({
+  tooMany.files["agent.json"].specification.workflow_steps = Array.from({ length: 31 }, () => ({
     step: "step", action: "action"
   }));
   assert.throws(() => buildDeterministicAgentCode(tooMany), /1–30/);
