@@ -1,4 +1,4 @@
--- Immutable, checksummed package artifacts stored in R2; D1 stores ownership and integrity metadata only.
+-- Immutable, checksummed package artifacts stored in R2; D1 stores only ownership and integrity metadata.
 CREATE TABLE IF NOT EXISTS af_agent_artifacts (
   id TEXT PRIMARY KEY,
   agent_id TEXT NOT NULL REFERENCES af_agents(id),
