@@ -33,7 +33,7 @@ test("compiles a deterministic, bounded source artifact from the reviewed manife
   assert.equal(assertDeterministicAgentCode(source, pkg), true);
   const context = Object.create(null);
   context.inputValue = "Audit example.com";
-  const result = new vm.Script("(async function(input, context) { 'use strict';\\n" + source + "\\n})(inputValue, Object.freeze({}))")
+  const result = new vm.Script("(async function(input, context) { 'use strict';\n" + source + "\n})(inputValue, Object.freeze({}))")
     .runInNewContext(context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
   return result.then(value => {
     const parsed = JSON.parse(value);
@@ -50,7 +50,7 @@ test("safely serializes adversarial specification strings as data, not executabl
   const source = buildDeterministicAgentCode(pkg);
   const context = Object.create(null);
   context.inputValue = "normal task";
-  const value = await new vm.Script("(async function(input, context) { 'use strict';\\n" + source + "\\n})(inputValue, Object.freeze({}))")
+  const value = await new vm.Script("(async function(input, context) { 'use strict';\n" + source + "\n})(inputValue, Object.freeze({}))")
     .runInNewContext(context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
   assert.equal(JSON.parse(value).execution_plan[0].action, "'); throw new Error('injected'); //");
 });
@@ -68,6 +68,7 @@ test("rejects unsupported package shapes, invalid identity, oversized workflows,
   const tooLarge = packageFixture();
   tooLarge.files["agent.json"].specification.workflow_steps[0].action = "x".repeat(160);
   tooLarge.files["agent.json"].specification.workflow_steps[1].action = "y".repeat(160);
+  tooLarge.files["agent.json"].specification.required_inputs = Array.from({ length: 20 }, () => "r".repeat(120));
   tooLarge.files["agent.json"].specification.workflow_steps = Array.from({ length: 20 }, (_, i) => ({
     step: "s".repeat(100), input: "i".repeat(160), action: "a".repeat(160), output: "o".repeat(100)
   }));
@@ -77,5 +78,5 @@ test("rejects unsupported package shapes, invalid identity, oversized workflows,
 test("rejects source that is not the compiler output for the immutable manifest", () => {
   const pkg = packageFixture();
   const source = buildDeterministicAgentCode(pkg);
-  assert.throws(() => assertDeterministicAgentCode(source + "\\n// changed", pkg), /does not match/);
+  assert.throws(() => assertDeterministicAgentCode(source + "\n// changed", pkg), /does not match/);
 });
