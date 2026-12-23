@@ -2176,6 +2176,15 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const interest=await env.DB.prepare("SELECT i.id,i.listing_id,i.agent_id,i.email,i.status,i.consent_scope,l.title AS listing_title,a.slug AS agent_slug FROM af_marketplace_interest i JOIN af_listings l ON l.id=i.listing_id JOIN af_agents a ON a.id=i.agent_id WHERE i.id=? LIMIT 1").bind(interestDraftMatch[1]).first();
       if(!interest) return withCors(json({error:"Launch-interest request not found."},404),origin,allowedOrigins);
       if(interest.status!=="pending" || interest.consent_scope!=="single_product_launch_notice") return withCors(json({error:"Only an active, pending single-product launch request can receive a draft."},409),origin,allowedOrigins);
+      const previous=await env.DB.prepare("SELECT details FROM activity_log WHERE event_type='agent_factory_notification_draft' AND entity_id=? ORDER BY created_at DESC LIMIT 1").bind(interest.id).first();
+      if(previous?.details) {
+        try {
+          const saved=JSON.parse(previous.details);
+          if(saved?.status==="draft" && saved?.sent===false && typeof saved.subject==="string" && typeof saved.text==="string") {
+            return withCors(json({draft:{subject:saved.subject,text:saved.text,productSlug:saved.productSlug,consentScope:saved.consentScope,status:"draft"},recipient:interest.email,interestId:interest.id,note:"Existing unsent draft returned; no duplicate audit entry was created."}),origin,allowedOrigins);
+          }
+        } catch {}
+      }
       let draft; try { draft=buildMarketplaceLaunchNoticeDraft({listingTitle:interest.listing_title,agentSlug:interest.agent_slug}); }
       catch(error) { return withCors(json({error:error.message},400),origin,allowedOrigins); }
       await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('agent_factory_notification_draft','agent_factory_interest',?,'Product-specific launch email draft prepared',?)")
