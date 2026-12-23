@@ -70,6 +70,9 @@ on:
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
+      - "worker/agent-factory-artifacts.js"
+      - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/migrations/0024_agent_factory_artifacts.sql"
       - "worker/agent-factory-portable-runtime.test.mjs"
       - "worker/agent-factory-portable-runtime.js"
   pull_request:
@@ -127,6 +130,9 @@ on:
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
+      - "worker/agent-factory-artifacts.js"
+      - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/migrations/0024_agent_factory_artifacts.sql"
       - "worker/agent-factory-portable-runtime.test.mjs"
       - "worker/agent-factory-portable-runtime.js"
 permissions:
@@ -191,6 +197,8 @@ jobs:
           node --check worker/agent-factory-executors.js
           node --experimental-default-type=module --test worker/agent-factory-executors.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-package.test.mjs
+          node --check worker/agent-factory-artifacts.js
+          node --experimental-default-type=module --test worker/agent-factory-artifacts.test.mjs
           node --check worker/agent-factory-portable-runtime.js
           node --experimental-default-type=module --test worker/agent-factory-portable-runtime.test.mjs
           node --check worker/agent-factory-deliverable.js
