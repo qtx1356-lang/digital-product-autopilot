@@ -33,11 +33,19 @@ test("creates immutable snapshot only after review and passing tests", () => {
   assert.throws(() => createAgentVersionSnapshot(agent,{...passing,current_specification_fingerprint:"changed-spec"},pkg), /complete passing acceptance certification report/);
 });
 test("publishes only a listing linked to its own reviewed version", () => {
-  const version = { id:"v1", agent_id:"a1", version:"0.2.0" };
-  const listing = { id:"l1", agent_id:"a1", title:"Research Helper", summary:"Research workflow", status:"draft" };
-  assert.equal(assertAgentListingCanPublish({agent,version,listing}),true);
-  assert.throws(() => assertAgentListingCanPublish({agent,version:null,listing}), /immutable/);
-  assert.throws(() => assertAgentListingCanPublish({agent,version,listing:{...listing,status:"published"}}), /already published/);
+  const quality_report_json = JSON.stringify({acceptance:{specificationFingerprint:"spec-hash"}});
+  const version = { id:"v1", agent_id:"a1", version:"0.2.0", quality_report_json };
+  const latestVersion = { id:"v1", agent_id:"a1", version:"0.2.0" };
+  const listing = { id:"l1", agent_id:"a1", title:"Research Helper", summary:"Research workflow", one_time_price_minor:99900, monthly_price_minor:29900, status:"draft" };
+  const valid = {agent,version,latestVersion,listing,currentSpecificationFingerprint:"spec-hash"};
+  assert.equal(assertAgentListingCanPublish(valid),true);
+  assert.throws(() => assertAgentListingCanPublish({...valid,version:null}), /immutable/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,listing:{...listing,status:"published"}}), /already published/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,latestVersion:{id:"v2",agent_id:"a1",version:"0.3.0"}}), /latest immutable/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,agent:{...agent,version:"0.1.0"}}), /latest immutable/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,currentSpecificationFingerprint:"changed"}), /stale or incomplete/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,listing:{...listing,one_time_price_minor:0,monthly_price_minor:0}}), /non-zero price/);
+  assert.throws(() => assertAgentListingCanPublish({...valid,listing:{...listing,title:" "}}), /title and summary/);
 });
 
 
