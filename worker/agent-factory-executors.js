@@ -47,8 +47,46 @@ export function buildAgentFactoryExecutionContract(agent = {}, spec = {}) {
 }
 
 
+import { isSafePublicSourceUrl } from "./agent-factory-source.js";
+
 function normalizeHeading(value) {
   return String(value || "").toLowerCase().replace(/^\s{0,3}#{1,6}\s*/, "").replace(/^\s*\d+[.)]\s*/, "").replace(/[&]/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function extractHttpUrls(value, limit = 30) {
+  const matches = String(value || "").match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  const urls = [];
+  let invalidCount = 0;
+  for (const raw of matches.slice(0, limit * 2)) {
+    const candidate = raw.replace(/[),.;\]}]+$/, "");
+    try {
+      const parsed = new URL(candidate);
+      if (!isSafePublicSourceUrl(parsed)) {
+        invalidCount++;
+        continue;
+      }
+      parsed.hash = "";
+      urls.push(parsed.href);
+    } catch {
+      invalidCount++;
+    }
+    if (urls.length >= limit) break;
+  }
+  return { urls: [...new Set(urls)].slice(0, limit), invalidCount };
+}
+
+function collectToolSourceUrls(toolResults) {
+  const urls = [];
+  let invalidCount = 0;
+  for (const item of (Array.isArray(toolResults) ? toolResults.slice(0, 8) : [])) {
+    let serialized = "";
+    try { serialized = JSON.stringify(item?.result ?? item ?? {}); } catch { continue; }
+    const extracted = extractHttpUrls(serialized, Math.max(1, 30 - urls.length));
+    urls.push(...extracted.urls);
+    invalidCount += extracted.invalidCount;
+    if (urls.length >= 30) break;
+  }
+  return { urls: [...new Set(urls)].slice(0, 30), invalidCount };
 }
 
 export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
@@ -72,18 +110,19 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     const expected = normalizeHeading(section);
     return headings.filter(item => item.normalized === expected || item.normalized.startsWith(expected + " ")).length > 1;
   });
-  const sourceUrls = [];
-  for (const item of (Array.isArray(toolResults) ? toolResults.slice(0, 2) : [])) {
-    const serialized = JSON.stringify(item?.result ?? {});
-    for (const url of (serialized.match(/https?:\/\/[^\s"'<>]+/g) || [])) {
-      if (sourceUrls.length >= 20) break;
-      try {
-        const parsed = new URL(url.replace(/[),.;]+$/, ""));
-        if (parsed.protocol === "https:" || parsed.protocol === "http:") sourceUrls.push(parsed.href);
-      } catch {}
-    }
-  }
-  const uniqueSources = [...new Set(sourceUrls)].slice(0, 20);
+
+  const outputSources = extractHttpUrls(text);
+  const toolSources = collectToolSourceUrls(toolResults);
+  const toolSourceSet = new Set(toolSources.urls);
+  const verifiedSourceUrls = outputSources.urls.filter(url => toolSourceSet.has(url));
+  const unmatchedOutputSourceUrls = outputSources.urls.filter(url => !toolSourceSet.has(url));
+  const evidenceRequired = ["seo-aeo-audit", "website-conversion-audit", "business-research"].includes(contract?.templateId);
+  const sourceEvidenceStatus = !evidenceRequired
+    ? "not_required_for_template"
+    : verifiedSourceUrls.length > 0
+      ? "matched_tool_evidence"
+      : "missing_or_unmatched_tool_evidence";
+
   const issues = [];
   if (!text) issues.push("empty_output");
   if (text.length > 8000) issues.push("output_exceeds_limit");
@@ -92,6 +131,8 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
   if (outOfOrderSections.length) issues.push("required_sections_out_of_order");
   if (duplicateSections.length) issues.push("duplicate_required_sections");
   if (text && /\b(i have|i've) (published|deployed|sent|purchased|modified|logged in)\b/i.test(text)) issues.push("potential_unsupported_action_claim");
+  if (evidenceRequired && verifiedSourceUrls.length === 0) issues.push("source_evidence_missing_or_unmatched");
+  if (outputSources.invalidCount > 0) issues.push("unsafe_or_malformed_output_source_url");
   return {
     status: issues.length ? "needs_review" : "structure_passed",
     structuralOnly: true,
@@ -101,9 +142,16 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     missingSections,
     outOfOrderSections,
     duplicateSections,
-    sourceUrls: uniqueSources,
-    sourceCount: uniqueSources.length,
+    sourceUrls: toolSources.urls,
+    sourceCount: toolSources.urls.length,
+    outputSourceUrls: outputSources.urls,
+    verifiedSourceUrls,
+    unmatchedOutputSourceUrls,
+    invalidOutputSourceUrlCount: outputSources.invalidCount,
+    invalidToolSourceUrlCount: toolSources.invalidCount,
+    evidenceRequired,
+    sourceEvidenceStatus,
     issues,
-    note: "This gate checks section presence and order, duplicate headings, source URLs returned by tools, and obvious unsupported-action phrasing. It does not verify factual accuracy, source validity, task success, or professional quality."
+    note: "This gate checks section presence and order, duplicate headings, safe public source URL syntax, and whether cited URLs exactly match URLs returned by tools in this run. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
   };
 }
