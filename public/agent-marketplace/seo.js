@@ -1,7 +1,7 @@
 const DEFAULT_ORIGIN = "https://businessfix-ai-preview.pages.dev";
 
 function clean(value, limit) {
-  return String(value ?? "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, limit);
+  return String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
 function absoluteCanonicalUrl(slug, origin = DEFAULT_ORIGIN) {
@@ -44,5 +44,5 @@ export function buildAgentSeoMetadata(product, { origin = DEFAULT_ORIGIN } = {})
       software
     ]
   };
-  return { title, description, canonicalUrl, jsonLd: JSON.stringify(graph).replace(/</g, "\\u003c").replace(/\\u2028/g, "\\\\u2028").replace(/\\u2029/g, "\\\\u2029") };
+  return { title, description, canonicalUrl, jsonLd: JSON.stringify(graph).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029") };
 }
