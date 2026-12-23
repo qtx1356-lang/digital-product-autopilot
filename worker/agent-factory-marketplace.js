@@ -22,7 +22,7 @@ export function resolvePublishedAgentProduct({ listing, version }) {
     : [];
   return {
     id: String(listing.id),
-    slug: String(resolved.agent.id ? listing.slug || "" : ""),
+    slug: String(listing.slug || ""),
     title: String(listing.title || resolved.agent.name).slice(0, 120),
     summary: String(listing.summary || "").slice(0, 1800),
     category: String(resolved.workflow.category || resolved.agent.category || listing.category || "General").slice(0, 80),
@@ -30,8 +30,8 @@ export function resolvePublishedAgentProduct({ listing, version }) {
     version_id: resolved.versionId,
     published_at: String(listing.published_at || ""),
     currency: String(listing.currency || "INR").slice(0, 8),
-    one_time_price_minor: Math.max(0, Number(listing.one_time_price_minor) || 0),
-    monthly_price_minor: Math.max(0, Number(listing.monthly_price_minor) || 0),
+    one_time_price_minor: Number.isSafeInteger(Number(listing.one_time_price_minor)) && Number(listing.one_time_price_minor) > 0 ? Number(listing.one_time_price_minor) : 0,
+    monthly_price_minor: Number.isSafeInteger(Number(listing.monthly_price_minor)) && Number(listing.monthly_price_minor) > 0 ? Number(listing.monthly_price_minor) : 0,
     description: resolved.agent.description,
     target_customer: resolved.agent.target_customer,
     product_summary: String(workflow.product_summary || "").slice(0, 1800),
