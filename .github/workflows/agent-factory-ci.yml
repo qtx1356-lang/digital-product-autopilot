@@ -41,6 +41,9 @@ on:
       - "worker/migrations/0016_agent_public_demo_usage.sql"
       - ".github/workflows/agent-factory-ci.yml"
       - "public/agent-factory/app.js"
+      - "public/agent-factory/customer.html"
+      - "public/agent-factory/customer.js"
+      - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
       - "worker/agent-factory-portable-runtime.test.mjs"
@@ -76,6 +79,9 @@ on:
       - "worker/migrations/0018_agent_run_recovery.sql"
 
       - "public/agent-factory/app.js"
+      - "public/agent-factory/customer.html"
+      - "public/agent-factory/customer.js"
+      - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
       - "worker/agent-factory-portable-runtime.test.mjs"
@@ -95,6 +101,7 @@ jobs:
         run: |
           node --check worker/index.js
           node --check public/agent-factory/app.js
+          node --check public/agent-factory/customer.js
           node --check worker/public-search-results.js
           node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
