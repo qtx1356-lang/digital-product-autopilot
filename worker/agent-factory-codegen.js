@@ -34,13 +34,13 @@ export function buildDeterministicAgentCode(packageData, { version } = {}) {
   }
   const workflow = specification.workflow_steps.map((step, index) => ({
     number: index + 1,
-    step: boundedText(step?.step, 60, "Workflow step " + (index + 1), true),
-    input: boundedText(step?.input || "", 80, "Workflow input " + (index + 1)),
-    action: boundedText(step?.action, 80, "Workflow action " + (index + 1), true),
-    output: boundedText(step?.output || "", 60, "Workflow output " + (index + 1))
+    step: boundedText(step?.step, 160, "Workflow step " + (index + 1), true),
+    input: boundedText(step?.input || "", 500, "Workflow input " + (index + 1)),
+    action: boundedText(step?.action, 700, "Workflow action " + (index + 1), true),
+    output: boundedText(step?.output || "", 500, "Workflow output " + (index + 1))
   }));
   const requiredInputs = Array.isArray(specification.required_inputs)
-    ? specification.required_inputs.slice(0, 20).map((value, index) => boundedText(value, 80, "Required input " + (index + 1), true))
+    ? specification.required_inputs.slice(0, 20).map((value, index) => boundedText(value, 500, "Required input " + (index + 1), true))
     : [];
   const plan = {
     schema_version: 1,
