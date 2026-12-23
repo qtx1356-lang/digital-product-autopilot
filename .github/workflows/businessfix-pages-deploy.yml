@@ -23,6 +23,11 @@ jobs:
       - name: Check out selected BusinessFix source
         uses: actions/checkout@v5
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
       - name: Validate dashboard assets
         run: |
           test -s public/index.html
@@ -45,11 +50,6 @@ jobs:
           grep -qi 'Agent Factory' public/agent-factory/index.html
           grep -qi "BusinessFix AI" public/freelancing.html
           echo "BusinessFix dashboard entry point and required assets are present."
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
 
       - name: Generate sitemap from published marketplace listings
         run: node scripts/generate-agent-marketplace-sitemap.mjs
