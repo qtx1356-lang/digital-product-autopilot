@@ -89,7 +89,7 @@ test("supports an optional immutable JavaScript execution artifact", async () =>
     agentId: "agent_1", version: "1.0.0", artifactType: "agent_code",
     content: "x".repeat(16385), cryptoApi: webcrypto
   }), /1–16,384/);
-  const descriptors = await prepareAgentReleaseArtifacts({
+  await assert.rejects(() => prepareAgentReleaseArtifacts({
     agentId: "agent_1", version: "1.0.0",
     packageData: { format: "openai-agent-factory-package" },
     packageZip: new Uint8Array([80, 75, 3, 4]),
