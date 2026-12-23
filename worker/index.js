@@ -2717,8 +2717,8 @@ export default {
       if (!env.DB || !env.AI || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer runtime is not configured."},503),origin,allowedOrigins);
       let body={}; try { body=await request.json(); } catch { return withCors(json({error:"Send valid JSON."},400),origin,allowedOrigins); }
       const task=String(body?.input || "");
-      if(!task.trim() || task.length>4000 || /[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(task)) return withCors(json({error:"Input must be plain text of at most 4,000 characters."},400),origin,allowedOrigins);
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      if(!task.trim() || task.length>4000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(task)) return withCors(json({error:"Input must be plain text of at most 4,000 characters."},400),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       let access;
       try { access=await consumeCustomerCredential({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER}); } catch { return withCors(json({error:"Invalid customer credential."},401),origin,allowedOrigins); }
       if(!access || access.agent_id!==customerRuntimeMatch[1]) return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
