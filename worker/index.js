@@ -2002,7 +2002,7 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
       tests:suite.tests,
       execute:async input=>{
         const result=await runtime.run(input);
-        return {output:String(result.output || "").slice(0,8000)};
+        return {output:result.output};
       }
     });
     report.specificationFingerprint=await fingerprintAgentFactorySpecification(spec);
