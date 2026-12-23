@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS af_customer_execution_idempotency (
   credential_id TEXT NOT NULL REFERENCES af_customer_access_credentials(id),
   idempotency_key TEXT NOT NULL CHECK(length(idempotency_key) BETWEEN 16 AND 128),
   request_hash TEXT NOT NULL CHECK(length(request_hash)=64),
-  status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','completed','failed')),
+  status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','executing','completed','failed')),
   response_status INTEGER CHECK(response_status BETWEEN 200 AND 599),
   response_json TEXT CHECK(response_json IS NULL OR length(response_json)<=12000),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
