@@ -59,7 +59,7 @@ export async function consumeCustomerCredential({ db, token, pepper, agentId = n
   const row = await db.prepare(
     "UPDATE af_customer_access_credentials SET runs_used=runs_used+1,last_used_at=CURRENT_TIMESTAMP " +
     "WHERE token_hash=? AND (? IS NULL OR agent_id=?) AND status='active' AND revoked_at IS NULL " +
-    "AND (expires_at IS NULL OR julianday(expires_at) > julianday('now')) AND runs_used < max_runs AND EXISTS (SELECT 1 FROM af_listings l JOIN af_agents a ON a.id=l.agent_id WHERE l.agent_id=af_customer_access_credentials.agent_id AND l.agent_version_id=af_customer_access_credentials.agent_version_id AND l.status='published') " +
+    "AND (expires_at IS NULL OR julianday(expires_at) > julianday('now')) AND runs_used < max_runs AND EXISTS (SELECT 1 FROM af_agent_versions v JOIN af_agents a ON a.id=v.agent_id JOIN af_listings l ON l.agent_id=a.id AND l.agent_version_id=v.id WHERE v.id=af_customer_access_credentials.agent_version_id AND v.agent_id=af_customer_access_credentials.agent_id AND l.status='published') " +
     "RETURNING id,tenant_id,agent_id,agent_version_id,runs_used,max_runs"
   ).bind(tokenHash, agentId, agentId).first();
   return row || null;
