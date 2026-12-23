@@ -56,8 +56,8 @@ export function buildDeterministicAgentCode(packageData, { version } = {}) {
   return source;
 }
 
-export function assertDeterministicAgentCode(source, packageData) {
-  if (typeof source !== "string" || source !== buildDeterministicAgentCode(packageData)) {
+export function assertDeterministicAgentCode(source, packageData, options = {}) {
+  if (typeof source !== "string" || source !== buildDeterministicAgentCode(packageData, options)) {
     throw new Error("Agent code does not match the deterministic compiler output for this package.");
   }
   return true;
