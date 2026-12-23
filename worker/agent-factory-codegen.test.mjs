@@ -68,9 +68,9 @@ test("rejects unsupported package shapes, invalid identity, oversized workflows,
   const tooLarge = packageFixture();
   tooLarge.files["agent.json"].specification.workflow_steps[0].action = "x".repeat(160);
   tooLarge.files["agent.json"].specification.workflow_steps[1].action = "y".repeat(160);
-  tooLarge.files["agent.json"].specification.required_inputs = Array.from({ length: 20 }, () => "r".repeat(120));
+  tooLarge.files["agent.json"].specification.required_inputs = Array.from({ length: 20 }, () => '"' .repeat(120));
   tooLarge.files["agent.json"].specification.workflow_steps = Array.from({ length: 20 }, (_, i) => ({
-    step: "s".repeat(100), input: "i".repeat(160), action: "a".repeat(160), output: "o".repeat(100)
+    step: '"' .repeat(100), input: '"' .repeat(160), action: '"' .repeat(160), output: '"' .repeat(100)
   }));
   assert.throws(() => buildDeterministicAgentCode(tooLarge), /16 KiB/);
 });
