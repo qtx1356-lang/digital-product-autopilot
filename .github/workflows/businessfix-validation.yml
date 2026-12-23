@@ -25,8 +25,13 @@ jobs:
           node --check worker/business-discovery.js
           node --check worker/agent-factory-research.js
           node --check worker/agent-factory-relevance.js
+          node --check worker/agent-factory-artifacts.js
           node --check public/freelancing.js
       - name: Run business discovery and Agent Factory regression tests
         run: node --experimental-default-type=module --test worker/business-discovery.test.mjs worker/agent-factory-relevance.test.mjs
+      - name: Test immutable Agent Factory artifact storage
+        run: |
+          node --experimental-default-type=module --test worker/agent-factory-artifacts.test.mjs
+          test -s worker/migrations/0024_agent_factory_artifacts.sql
       - name: Validate Wrangler configuration and bundle without deploying
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir=/tmp/businessfix-worker-build
