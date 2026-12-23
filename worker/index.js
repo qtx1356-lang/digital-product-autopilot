@@ -14,7 +14,7 @@ import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { issueCustomerCredential, consumeCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
-import { executeCustomerAgentVersion, validateCustomerTaskInput } from "./agent-factory-customer-runtime.js";
+import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2715,7 +2715,10 @@ export default {
     const customerRuntimeMatch = url.pathname.match(/^\/api\/agent-runtime\/([A-Za-z0-9_-]+)\/run$/);
     if (customerRuntimeMatch && request.method === "POST") {
       if (!env.DB || !env.AI || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer runtime is not configured."},503),origin,allowedOrigins);
-      let body={}; try { body=await request.json(); } catch { return withCors(json({error:"Send valid JSON."},400),origin,allowedOrigins); }
+      let body={};
+      try { body=await readBoundedCustomerJson(request); }
+      catch(error) { const status=Number(error?.status)||400; return withCors(json({error:String(error?.message || "Send valid JSON.")},status),origin,allowedOrigins); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) return withCors(json({error:"JSON request body must be an object."},400),origin,allowedOrigins);
       let task;
       try { task=validateCustomerTaskInput(body?.input); }
       catch(error) { return withCors(json({error:String(error?.message || error)},400),origin,allowedOrigins); }
