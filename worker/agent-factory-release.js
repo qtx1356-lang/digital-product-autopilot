@@ -66,6 +66,7 @@ export function createAgentFactoryReleaseCandidate({
   try { certificationReport = JSON.parse(String(certificationTest?.report_json || "{}")); } catch {}
   const current = Boolean(currentSpecificationFingerprint) &&
     certificationReport.specificationFingerprint === currentSpecificationFingerprint;
+  if (!current) throw new Error("A current passing acceptance certification is required before release preparation.");
   return createAgentVersionSnapshot(agent, {
     ...specificationTest,
     certification_status: current ? certificationReport.status : "stale",
