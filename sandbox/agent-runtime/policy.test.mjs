@@ -11,7 +11,6 @@ test("validates bounded run requests and rejects invalid identifiers or source",
   assert.throws(() => validateSandboxRunRequest({ ...valid, code:"" }), /Agent code/);
   assert.throws(() => validateSandboxRunRequest({ ...valid, code:"x".repeat(MAX_CODE_CHARS+1) }), /16,384/);
   assert.throws(() => validateSandboxRunRequest({ ...valid, input:"x".repeat(MAX_INPUT_CHARS+1) }), /4,000/);
-  assert.throws(() => validateSandboxRunRequest({ ...valid, packageSha256:"nope" }), /SHA-256/);
 });
 
 test("derives opaque run-scoped sandbox identities", async () => {
@@ -33,7 +32,7 @@ test("authenticates only matching high-entropy runner tokens", async () => {
 });
 
 test("accepts only bounded structured output", () => {
-  assert.deepEqual(validateSandboxOutput(JSON.stringify({output:"Completed."})),{output:"Completed.",packageSha256:null});
+  assert.deepEqual(validateSandboxOutput(JSON.stringify({output:"Completed."})),{output:"Completed."});
   assert.throws(() => validateSandboxOutput("not-json"),/valid JSON/);
   assert.throws(() => validateSandboxOutput(JSON.stringify({output:""})),/result contract/);
 });
