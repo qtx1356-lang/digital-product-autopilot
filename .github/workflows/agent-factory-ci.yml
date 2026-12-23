@@ -77,6 +77,7 @@ on:
       - "worker/migrations/0024_agent_factory_artifacts.sql"
       - "worker/agent-factory-portable-runtime.test.mjs"
       - "worker/agent-factory-portable-runtime.js"
+      - "sandbox/agent-runtime/**"
   pull_request:
     branches: [main]
     paths:
@@ -139,6 +140,7 @@ on:
       - "worker/migrations/0024_agent_factory_artifacts.sql"
       - "worker/agent-factory-portable-runtime.test.mjs"
       - "worker/agent-factory-portable-runtime.js"
+      - "sandbox/agent-runtime/**"
 permissions:
   contents: read
 
@@ -207,6 +209,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-sandbox-policy.test.mjs
           node --check worker/agent-factory-portable-runtime.js
           node --experimental-default-type=module --test worker/agent-factory-portable-runtime.test.mjs
+          node --check sandbox/agent-runtime/worker.js
+          node --experimental-default-type=module --test sandbox/agent-runtime/policy.test.mjs sandbox/agent-runtime/harness.test.mjs
           node --check worker/agent-factory-deliverable.js
           node --experimental-default-type=module --test worker/agent-factory-deliverable.test.mjs
           node --check worker/agent-factory-release.js
