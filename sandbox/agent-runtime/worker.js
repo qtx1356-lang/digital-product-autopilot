@@ -1,8 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, verifyAgentCodeDigest, MAX_REQUEST_BYTES } from "./policy.js";
+import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, verifyAgentCodeDigest, getSandboxRunReplay, MAX_REQUEST_BYTES } from "./policy.js";
 
 const BOOTSTRAP = "const fs=require('node:fs');fs.mkdirSync('/workspace',{recursive:true});fs.writeFileSync('/workspace/agent-code.js',Buffer.from(process.argv[1],'base64'));fs.writeFileSync('/workspace/task-input.json',Buffer.from(process.argv[2],'base64'));";
 function toBase64(value) { const bytes = new TextEncoder().encode(value); let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
+async function sha256Hex(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 
 async function readJsonBounded(request) {
   const contentType = String(request.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
@@ -41,8 +45,12 @@ export class AgentSandbox extends DurableObject {
     if (!this.container) throw new Error("Agent sandbox container is not configured.");
   }
 
-  async execute({ code, input }) {
+  async execute({ code, codeSha256, input }) {
     return this.ctx.blockConcurrencyWhile(async () => {
+      const inputSha256 = await sha256Hex(input);
+      const cached = await this.ctx.storage.get("agent-factory-run-result");
+      const replay = getSandboxRunReplay(cached, codeSha256, inputSha256);
+      if (replay) return replay;
       try {
         if (!this.container.running) {
           await this.container.start({
@@ -65,7 +73,9 @@ export class AgentSandbox extends DurableObject {
           const detail = new TextDecoder().decode(result.stderr).slice(0, 1000);
           throw new Error(detail || "Sandbox agent process failed.");
         }
-        return validateSandboxOutput(new TextDecoder().decode(result.stdout));
+        const safeResult = validateSandboxOutput(new TextDecoder().decode(result.stdout));
+        await this.ctx.storage.put("agent-factory-run-result", { codeSha256, inputSha256, result: safeResult });
+        return safeResult;
       } finally {
         if (this.container.running) await this.container.destroy();
       }
@@ -87,7 +97,7 @@ export default {
       const sandboxName = await deriveSandboxName(payload);
       const id = env.SANDBOX.idFromName(sandboxName);
       const stub = env.SANDBOX.get(id);
-      const result = await stub.execute({ code: payload.code, input: payload.input });
+      const result = await stub.execute({ code: payload.code, codeSha256: payload.codeSha256, input: payload.input });
       return Response.json({ ok: true, runId: payload.runId, agentVersionId: payload.agentVersionId, codeSha256: payload.codeSha256, ...result });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 400;
