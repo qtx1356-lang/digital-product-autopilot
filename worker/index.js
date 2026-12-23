@@ -15,6 +15,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-f
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
+import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2162,6 +2163,22 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
   };
 
   try {
+    if(path==="/marketplace-interest" && request.method==="GET") {
+      const status=String(url.searchParams.get("status")||"").trim();
+      if(status && !["pending","notified","unsubscribed"].includes(status)) return withCors(json({error:"Unsupported interest filter."},400),origin,allowedOrigins);
+      const limit=Math.max(1,Math.min(200,Number(url.searchParams.get("limit"))||100));
+      const rows=await env.DB.prepare("SELECT i.id,i.listing_id,i.agent_id,i.email,i.email_normalized,i.consent_scope,i.consented_at,i.status,i.notified_at,i.created_at,l.title AS listing_title,a.slug AS agent_slug FROM af_marketplace_interest i JOIN af_listings l ON l.id=i.listing_id JOIN af_agents a ON a.id=i.agent_id WHERE (?='' OR i.status=?) ORDER BY CASE i.status WHEN 'pending' THEN 0 WHEN 'notified' THEN 1 ELSE 2 END,i.created_at DESC LIMIT ?").bind(status,status,limit).all();
+      return withCors(json(rows.results||[]),origin,allowedOrigins);
+    }
+    if(path==="/marketplace-interest" && request.method==="PATCH") {
+      const body=await jsonBody();
+      if(!body||typeof body.id!=="string"||!/^[A-Za-z0-9_-]{8,80}$/.test(body.id)) return withCors(json({error:"A valid interest record ID is required."},400),origin,allowedOrigins);
+      let status; try{status=normalizeMarketplaceInterestStatus(body.status);}catch(error){return withCors(json({error:error.message},400),origin,allowedOrigins);}
+      const result=await env.DB.prepare("UPDATE af_marketplace_interest SET status=?,notified_at=CASE WHEN ?='notified' THEN CURRENT_TIMESTAMP ELSE notified_at END WHERE id=?").bind(status,status,body.id).run();
+      if(!Number(result.meta?.changes||0)) return withCors(json({error:"Interest record not found or unchanged."},404),origin,allowedOrigins);
+      return withCors(json({ok:true,status,note:status==="notified"?"Marked notified. This records a manual email action; it does not send email.":"Marked unsubscribed; no future launch notice should be sent."}),origin,allowedOrigins);
+    }
+
     const credentialsMatch=path.match(/^\/agents\/([A-Za-z0-9_-]+)\/customer-credentials$/);
     const credentialMatch=path.match(/^\/customer-credentials\/([A-Za-z0-9_-]+)$/);
     if(credentialsMatch && request.method==="GET") {

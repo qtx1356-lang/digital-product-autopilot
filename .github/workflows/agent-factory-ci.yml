@@ -19,6 +19,8 @@ on:
       - "worker/agent-factory-marketplace.test.mjs"
       - "worker/agent-factory-interest.js"
       - "worker/agent-factory-interest.test.mjs"
+      - "worker/agent-factory-interest-admin.js"
+      - "worker/agent-factory-interest-admin.test.mjs"
       - "worker/migrations/0023_agent_marketplace_interest.sql"
       - "public/agent-marketplace/product.html"
       - "public/agent-marketplace/product.js"
@@ -151,6 +153,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
           node --check worker/agent-factory-interest.js
           node --experimental-default-type=module --test worker/agent-factory-interest.test.mjs
+          node --check worker/agent-factory-interest-admin.js
+          node --experimental-default-type=module --test worker/agent-factory-interest-admin.test.mjs
           test -s worker/migrations/0023_agent_marketplace_interest.sql
           node --check public/agent-marketplace/app.js
           node --check public/agent-marketplace/product.js

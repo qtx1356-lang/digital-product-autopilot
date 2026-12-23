@@ -2,7 +2,7 @@
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const TOKEN_KEY = "agent-factory.session";
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
-  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], runs:[] };
+  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], runs:[], interests:[] };
   const $ = (selector, root=document) => root.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let toastTimer;
@@ -18,9 +18,9 @@
   async function refresh(){
     const [overview,opportunities,agents,listings,promotions,runs]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
-      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs")
+      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
     ]);
-    db={overview,opportunities,agents,listings,promotions,runs};
+    db={overview,opportunities,agents,listings,promotions,runs,interests};
     render();
     auth(false);
     $("#mode-pill")?.classList.add("connected");
@@ -62,6 +62,18 @@
     $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started")+(a.certification_passed!==null&&a.certification_passed!==undefined?" · certification "+a.certification_passed+"/3":" · not certified"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-certify="'+esc(a.id)+'">Run 3 tests</button> <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
     $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l)+" · version "+(l.agent_version_id||"not pinned"),l.status,l.status==="draft"?'<button class="small-btn" data-publish-listing="'+esc(l.id)+'">Publish catalogue listing</button>':'<span class="muted">Catalogue only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
     $("#catalog-list").querySelectorAll("[data-publish-listing]").forEach(button=>button.addEventListener("click",()=>publishListing(button.dataset.publishListing,button)));
+    const interestFilter=$("#interest-filter")?.value||"";
+    const visibleInterests=db.interests.filter(item=>!interestFilter||item.status===interestFilter);
+    $("#interest-count").textContent=db.interests.filter(item=>item.status==="pending").length+" pending · "+db.interests.length+" total loaded";
+    $("#interest-list").innerHTML=visibleInterests.length?visibleInterests.map(item=>row(item.email,item.listing_title+" · consented "+new Date(String(item.consented_at).replace(" ","T")+"Z").toLocaleString(),item.status,
+      '<button class="small-btn" data-copy-interest="'+esc(item.email)+'">Copy email</button>'+
+      (item.status==="pending"?'<button class="small-btn" data-mark-interest="'+esc(item.id)+'">Mark notified</button>':'')+
+      (item.status!=="unsubscribed"?'<button class="small-btn" data-unsubscribe-interest="'+esc(item.id)+'">Unsubscribe</button>':'')
+    )).join(""):'<div class="empty">No launch-interest requests match this filter.</div>';
+    $("#interest-list").querySelectorAll("[data-copy-interest]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyInterest);toast("Email address copied.");}catch{toast("Clipboard unavailable.");}}));
+    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
+    $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
+
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
     const customerCurrent=customerAgentSelect.value;
@@ -180,6 +192,13 @@
     catch(error){toast(error.message);}
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
+  async function updateInterest(id,status){
+    const prompt=status==="notified"?"Confirm that you already sent this one-time launch email outside this dashboard. This only records the action; it will not send an email.":"Unsubscribe this address so it is excluded from future launch notices?";
+    if(!window.confirm(prompt))return;
+    try{await api("/api/agent-factory/marketplace-interest",{method:"PATCH",body:JSON.stringify({id,status})});db.interests=await api("/api/agent-factory/marketplace-interest");render();toast(status==="notified"?"Manual notification recorded.":"Address unsubscribed.");}
+    catch(error){toast(error.message||"Could not update launch interest.");}
+  }
+
   async function publishListing(id,button){
     if(!window.confirm("Publish this reviewed version in the public catalogue? This does not enable checkout, payments, or customer delivery."))return;
     button.disabled=true;button.textContent="Checking release…";
@@ -224,5 +243,6 @@
   async function previewAgent(id){const input=window.prompt("Describe a task to test this agent prototype:");if(!input)return;try{const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/preview",{method:"POST",body:JSON.stringify({input})});alert(result.output+"\\n\\n"+result.note);await refresh();}catch(error){toast(error.message);}}
   function showAgent(id){const a=db.agents.find(x=>x.id===id);if(!a)return;let spec={};try{spec=JSON.parse(a.workflow_json||"{}");}catch{};alert("AGENT SPECIFICATION\n\n"+a.name+"\nCategory: "+a.category+"\nStatus: "+a.status+"\nTarget: "+a.target_customer+"\n\n"+(spec.product_summary||a.description)+"\n\nWorkflow steps: "+(spec.workflow_steps||[]).map(x=>x.step).join(" → ")+"\n\nAcceptance tests: "+((spec.acceptance_tests||[]).length)+"\n\nThis is a generated product specification, not runnable software. Executable build and runtime tests are still pending.");}
   async function copyPromotion(id){const p=db.promotions.find(x=>x.id===id);if(!p)return;try{await navigator.clipboard.writeText(p.content);toast("Promotion draft copied.");}catch{toast("Clipboard unavailable. Open the draft details from the list.");}}
+  $("#interest-filter")?.addEventListener("change",()=>render());
   verifySession();
 })();
