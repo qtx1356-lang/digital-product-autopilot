@@ -42,8 +42,8 @@ Do not promise production execution, completed customer outcomes, subscriptions 
 ## Remaining launch work
 
 1. Confirm the first scheduled research run and inspect source quality, duplicate handling and commercial scoring.
-2. Add isolated execution for generated code, with strict CPU/time/memory/network limits and no production secrets.
-3. Add artifact storage, versioning, functional/security tests and a release gate.
+2. Enable and bind R2 only after owner approval, then apply migration 0024 and verify package artifact writes/reads.
+3. Integrate Cloudflare Sandbox using the current 1.0 architecture on a separate staging Worker, with per-run tenant isolation, Internet egress disabled, no secrets in the sandbox, bounded outputs and security tests.
 4. Integrate Razorpay checkout, signature-verified webhooks, subscription state, idempotent entitlements and customer delivery.
 5. Add authorized platform integrations with platform-specific permissions and approval controls.
 6. Add usage budgets, cost tracking, alerts, refunds, audit trails and end-to-end purchase tests.
