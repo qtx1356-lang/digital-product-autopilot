@@ -15,6 +15,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-f
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { issueCustomerCredential, consumeCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
+import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2712,22 +2713,50 @@ export default {
     }
 
 
-    const customerRuntimeMatch = url.pathname.match(/^\/api\/agent-runtime\/([A-Za-z0-9_-]+)\/run$/);
+    const customerRuntimeMatch = url.pathname.match(/^\\/api\\/agent-runtime\\/([A-Za-z0-9_-]+)\\/run$/);
     if (customerRuntimeMatch && request.method === "POST") {
       if (!env.DB || !env.AI || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer runtime is not configured."},503),origin,allowedOrigins);
       let body={};
       try { body=await readBoundedCustomerJson(request); }
       catch(error) { const status=Number(error?.status)||400; return withCors(json({error:String(error?.message || "Send valid JSON.")},status),origin,allowedOrigins); }
       if (!body || typeof body !== "object" || Array.isArray(body)) return withCors(json({error:"JSON request body must be an object."},400),origin,allowedOrigins);
-      let task;
-      try { task=validateCustomerTaskInput(body?.input); }
-      catch(error) { return withCors(json({error:String(error?.message || error)},400),origin,allowedOrigins); }
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      let task, idempotencyKey;
+      try {
+        task=validateCustomerTaskInput(body?.input);
+        idempotencyKey=validateCustomerIdempotencyKey(request.headers.get("Idempotency-Key"));
+      } catch(error) { return withCors(json({error:String(error?.message || error)},Number(error?.status)||400),origin,allowedOrigins); }
+
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      let claim;
+      try {
+        const requestHash=await hashCustomerRequest(task);
+        claim=await claimCustomerExecution({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER,agentId:customerRuntimeMatch[1],idempotencyKey,requestHash});
+      } catch(error) {
+        return withCors(json({error:String(error?.message || "Invalid customer credential.").slice(0,180)},Number(error?.status)||401),origin,allowedOrigins);
+      }
+      if(claim.status==="conflict") return withCors(json({error:"This Idempotency-Key was already used with different task input. Submit a new key for a new task."},409),origin,allowedOrigins);
+      if(claim.status==="in_progress") return withCors(json({error:"This task is already running. Retry the same request with the same Idempotency-Key to retrieve its result."},409),origin,allowedOrigins);
+      if(claim.status==="replay") return withCors(json(claim.response || {error:"The prior request result is unavailable."},claim.httpStatus),origin,allowedOrigins);
+      if(claim.status!=="claimed") return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
+
       let access;
-      try { access=await consumeCustomerCredential({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER,agentId:customerRuntimeMatch[1]}); } catch { return withCors(json({error:"Invalid customer credential."},401),origin,allowedOrigins); }
-      if(!access || access.agent_id!==customerRuntimeMatch[1]) return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
+      try { access=await consumeClaimedCustomerCredential({db:env.DB,claim}); }
+      catch {
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:503,response:{error:"Customer execution could not reserve quota. Retry with a new Idempotency-Key."}}).catch(()=>{});
+        return withCors(json({error:"Customer execution could not reserve quota."},503),origin,allowedOrigins);
+      }
+      if(!access || access.agent_id!==customerRuntimeMatch[1]) {
+        const responseBody={error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."};
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:401,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,401),origin,allowedOrigins);
+      }
+
       const versionRow=await env.DB.prepare("SELECT snapshot_json,version FROM af_agent_versions WHERE id=? AND agent_id=? LIMIT 1").bind(access.agent_version_id,access.agent_id).first();
-      if(!versionRow) return withCors(json({error:"The credential's pinned version is unavailable."},409),origin,allowedOrigins);
+      if(!versionRow) {
+        const responseBody={error:"The credential's pinned version is unavailable."};
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:409,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,409),origin,allowedOrigins);
+      }
       const runId=crypto.randomUUID();
       try {
         const result=await executeCustomerAgentVersion({
@@ -2738,11 +2767,15 @@ export default {
           publicWebSearch:async ({query})=>runAgentFactoryTool("public_web_search",{query})
         });
         const output=String(result.output || "").slice(0,8000);
+        const responseBody={runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."};
         await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:result.mode,toolResults:result.toolResults || []})).run();
-        return withCors(json({runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."}),origin,allowedOrigins);
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"completed",httpStatus:200,response:responseBody});
+        return withCors(json(responseBody),origin,allowedOrigins);
       } catch(error) {
+        const responseBody={error:"Agent execution failed: "+String(error?.message || error).slice(0,160),runId};
         await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,String(error?.message || error).slice(0,240)).run().catch(()=>{});
-        return withCors(json({error:"Agent execution failed: "+String(error?.message || error).slice(0,160),runId},502),origin,allowedOrigins);
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:502,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,502),origin,allowedOrigins);
       }
     }
 
