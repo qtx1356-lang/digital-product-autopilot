@@ -1,3 +1,5 @@
+const MAX_OUTPUT_CHARS = 8000;
+
 export function safeCalculate(expression) {
   const source = String(expression || "").trim();
   if (!source || source.length > 120) throw new Error("Invalid calculator expression.");
