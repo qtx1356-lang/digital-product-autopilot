@@ -2474,7 +2474,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       } catch {}
       try { assertAgentListingCanPublish({agent,version,latestVersion,listing,currentSpecificationFingerprint}); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
-      const published = await env.DB.prepare("UPDATE af_listings SET status='published',agent_version_id=?,approved_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='published' RETURNING *").bind(version.id,listing.id).first();
+      const published = await env.DB.prepare("UPDATE af_listings SET status='published',agent_version_id=?,approved_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='draft' AND agent_version_id=? AND EXISTS (SELECT 1 FROM af_agents a WHERE a.id=af_listings.agent_id AND a.status='ready_for_review' AND a.version=?) RETURNING *").bind(version.id,listing.id,version.id,version.version).first();
       if (!published) return withCors(json({ error: "Listing could not be published; refresh and retry." },409),origin,allowedOrigins);
       return withCors(json({ ...published, agent_version:version.version, note:"Listing published in the marketplace catalogue. Checkout, executable hosting and customer delivery remain disabled." }),origin,allowedOrigins);
     }
