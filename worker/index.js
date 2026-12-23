@@ -16,6 +16,7 @@ import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
+import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2169,6 +2170,17 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const limit=Math.max(1,Math.min(200,Number(url.searchParams.get("limit"))||100));
       const rows=await env.DB.prepare("SELECT i.id,i.listing_id,i.agent_id,i.email,i.email_normalized,i.consent_scope,i.consented_at,i.status,i.notified_at,i.created_at,l.title AS listing_title,a.slug AS agent_slug FROM af_marketplace_interest i JOIN af_listings l ON l.id=i.listing_id JOIN af_agents a ON a.id=i.agent_id WHERE (?='' OR i.status=?) ORDER BY CASE i.status WHEN 'pending' THEN 0 WHEN 'notified' THEN 1 ELSE 2 END,i.created_at DESC LIMIT ?").bind(status,status,limit).all();
       return withCors(json(rows.results||[]),origin,allowedOrigins);
+    }
+    const interestDraftMatch=path.match(/^\/marketplace-interest\/([A-Za-z0-9_-]+)\/draft$/);
+    if(interestDraftMatch && request.method==="POST") {
+      const interest=await env.DB.prepare("SELECT i.id,i.listing_id,i.agent_id,i.email,i.status,i.consent_scope,l.title AS listing_title,a.slug AS agent_slug FROM af_marketplace_interest i JOIN af_listings l ON l.id=i.listing_id JOIN af_agents a ON a.id=i.agent_id WHERE i.id=? LIMIT 1").bind(interestDraftMatch[1]).first();
+      if(!interest) return withCors(json({error:"Launch-interest request not found."},404),origin,allowedOrigins);
+      if(interest.status!=="pending" || interest.consent_scope!=="single_product_launch_notice") return withCors(json({error:"Only an active, pending single-product launch request can receive a draft."},409),origin,allowedOrigins);
+      let draft; try { draft=buildMarketplaceLaunchNoticeDraft({listingTitle:interest.listing_title,agentSlug:interest.agent_slug}); }
+      catch(error) { return withCors(json({error:error.message},400),origin,allowedOrigins); }
+      await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,entity_id,summary,details) VALUES ('agent_factory_notification_draft','agent_factory_interest',?,'Product-specific launch email draft prepared',?)")
+        .bind(interest.id,JSON.stringify({listingId:interest.listing_id,agentId:interest.agent_id,productSlug:draft.productSlug,consentScope:draft.consentScope,subject:draft.subject,text:draft.text,status:"draft",sent:false})).run();
+      return withCors(json({draft,recipient:interest.email,interestId:interest.id,note:"Draft prepared and audit-logged. Nothing was sent."}),origin,allowedOrigins);
     }
     if(path==="/marketplace-interest" && request.method==="PATCH") {
       const body=await jsonBody();
