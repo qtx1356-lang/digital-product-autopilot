@@ -102,7 +102,7 @@ test("completion caches only bounded responses and valid terminal statuses", asy
   const db = { prepare(sql) { return { bind(...args) { captured = { sql, args }; return { async first() { return { id: args[3], status: args[0] }; }}; }}; }};
   const result = await finishCustomerExecutionClaim({ db, claimId: "claim-1", status: "completed", httpStatus: 200, response: { runId: "run-1" } });
   assert.deepEqual(result, { id: "claim-1", status: "completed" });
-  assert.ok(captured.sql.includes("WHERE id=? AND status='running'"));
+  assert.ok(captured.sql.includes("WHERE id=? AND status IN ('running','executing')"));
   assert.deepEqual(JSON.parse(captured.args[2]), { runId: "run-1" });
   await assert.rejects(() => finishCustomerExecutionClaim({ db, claimId: "claim-1", status: "running", httpStatus: 200, response: {} }), /status/);
   await assert.rejects(() => finishCustomerExecutionClaim({ db, claimId: "claim-1", status: "completed", httpStatus: 200, response: { output: "x".repeat(13000) } }), /storage limit/);
