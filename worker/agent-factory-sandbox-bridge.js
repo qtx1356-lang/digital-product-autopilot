@@ -3,6 +3,32 @@ import { readAgentArtifact } from "./agent-factory-artifacts.js";
 const SAFE_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const MAX_RESPONSE_BYTES = 40 * 1024;
 
+async function readBoundedResponseText(response) {
+  if (!response.body) throw new Error("Isolated sandbox returned an empty response.");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new Error("Isolated sandbox response exceeded its size limit.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { throw new Error("Isolated sandbox response is not valid UTF-8."); }
+}
+
 function assertId(value, label) {
   if (typeof value !== "string" || !SAFE_ID.test(value)) throw new Error("Invalid " + label + ".");
 }
@@ -46,10 +72,10 @@ export async function executePinnedSandboxArtifact({
       "content-type": "application/json",
       authorization: "Bearer " + runnerToken
     },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000)
   }));
-  const bodyText = await response.text();
-  if (new TextEncoder().encode(bodyText).byteLength > MAX_RESPONSE_BYTES) throw new Error("Isolated sandbox response exceeded its size limit.");
+  const bodyText = await readBoundedResponseText(response);
   let body;
   try { body = JSON.parse(bodyText); }
   catch { throw new Error("Isolated sandbox returned an invalid response."); }
