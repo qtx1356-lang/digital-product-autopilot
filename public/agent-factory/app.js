@@ -90,7 +90,9 @@
   }
   async function loadCustomerAccess(agentId){
     const credentials=$("#customer-credentials"), executions=$("#customer-executions");
-    if(!agentId){credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    if(!agentId){const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    const runnerLink=$("#customer-runner-link");
+    if(runnerLink){const target=new URL("customer.html",window.location.href);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
     credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
     try{
       const [versions,keys,runs]=await Promise.all([
