@@ -41,7 +41,7 @@ export async function executePinnedSandboxArtifact({
   assertId(agentVersionId, "agent version ID");
   assertId(tenantId, "tenant ID");
   assertId(runId, "run ID");
-  if (typeof version !== "string" || !/^\\d+\\.\\d+\\.\\d+$/.test(version)) throw new Error("Invalid pinned agent version.");
+  if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid pinned agent version.");
   if (typeof input !== "string" || !input.trim() || input.length > 4000) throw new Error("Sandbox task input must contain 1–4,000 characters.");
   if (!db || typeof db.prepare !== "function") throw new Error("Agent release database is unavailable.");
   if (!bucket || typeof bucket.get !== "function") throw new Error("Verified agent artifact storage is unavailable.");
