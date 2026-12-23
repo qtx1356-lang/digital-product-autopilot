@@ -114,8 +114,9 @@ export function createAgentRuntime(manifest, adapters = {}) {
       ].join("\n");
       const first = await adapters.generate({ system, user: input.trim() });
       const firstText = typeof first === "string" ? first : String(first && first.text || "");
+      if (firstText.length > 8000) throw new Error("Model output exceeds the 8,000-character runtime limit.");
       const calls = parsePlan(firstText);
-      if (!calls) return { output: firstText.slice(0, 8000), mode: "model-only", toolResults: [], note: "Host-adapted prototype run; no external side effects." };
+      if (!calls) return { output: firstText, mode: "model-only", toolResults: [], note: "Host-adapted prototype run; no external side effects." };
       const results = [];
       for (const call of calls) {
         const name = call.name, args = call.args;
@@ -143,13 +144,14 @@ export function createAgentRuntime(manifest, adapters = {}) {
         user: "Task: " + input.trim() + "\nTool results: " + JSON.stringify(results).slice(0, 6000) + "\nReturn the final answer."
       });
       const output = typeof final === "string" ? final : String(final && final.text || "");
-      return { output: output.slice(0, 8000), mode: "tool-assisted", toolResults: results, note: "Host-adapted prototype run; public search is read-only and calculator is local." };
+      if (output.length > 8000) throw new Error("Model output exceeds the 8,000-character runtime limit.");
+      return { output, mode: "tool-assisted", toolResults: results, note: "Host-adapted prototype run; public search is read-only and calculator is local." };
     }
   };
 }
 
 export function buildPortableRuntimeSource() {
-  return [safeCalculate, parsePlan, validateManifest, createAgentRuntime]
-    .map(fn => "export " + fn.toString())
+  return ["const MAX_OUTPUT_CHARS = 8000;", safeCalculate, parsePlan, validateManifest, createAgentRuntime]
+    .map(fn => typeof fn === "string" ? fn : "export " + fn.toString())
     .join("\n\n") + "\n";
 }
