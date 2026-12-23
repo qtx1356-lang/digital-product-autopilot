@@ -173,7 +173,7 @@ jobs:
           node --experimental-default-type=module --check public/agent-marketplace/seo.js
           node --experimental-default-type=module --test public/agent-marketplace/seo.test.mjs
           node --test scripts/generate-agent-marketplace-sitemap.test.mjs
-          node --check public/agent-marketplace/product.js
+          node --experimental-default-type=module --check public/agent-marketplace/product.js
           test -s worker/migrations/0019_agent_demo_version_usage.sql
           node --check worker/agent-factory-runtime.js
           node --check worker/agent-factory-runtime.test.mjs
