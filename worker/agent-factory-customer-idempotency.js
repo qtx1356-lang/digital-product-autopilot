@@ -50,6 +50,7 @@ async function recoverStaleCustomerExecution(db, tokenHash, agentId, key) {
 }
 
 async function findExisting(db, tokenHash, agentId, key, requestHash) {
+  await recoverStaleCustomerExecution(db, tokenHash, agentId, key);
   const row = await db.prepare(
     "SELECT i.id,i.request_hash,i.status,i.response_status,i.response_json " +
     "FROM af_customer_execution_idempotency i " +
