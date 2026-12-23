@@ -94,6 +94,5 @@ test("supports an optional immutable JavaScript execution artifact", async () =>
     packageData: { format: "openai-agent-factory-package" },
     packageZip: new Uint8Array([80, 75, 3, 4]),
     agentCode: code, cryptoApi: webcrypto, idFactory: (() => { let n = 0; return () => "optional_" + (++n); })()
-  });
-  assert.deepEqual(descriptors.map(item => item.artifact_type), ["package_json", "package_zip", "agent_code"]);
+  }), /compiled from the reviewed package/);
 });
