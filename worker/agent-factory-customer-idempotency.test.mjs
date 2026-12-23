@@ -60,7 +60,9 @@ test("same key with different input conflicts and a running request is not execu
   const mismatch = await claimCustomerExecution({ db: makeDb("completed"), token, pepper, agentId: "agent-1", idempotencyKey: key, requestHash: "b".repeat(64) });
   assert.deepEqual(mismatch, { status: "conflict" });
   const running = await claimCustomerExecution({ db: makeDb("running"), token, pepper, agentId: "agent-1", idempotencyKey: key, requestHash });
+  const executing = await claimCustomerExecution({ db: makeDb("executing"), token, pepper, agentId: "agent-1", idempotencyKey: key, requestHash });
   assert.deepEqual(running, { status: "in_progress" });
+  assert.deepEqual(executing, { status: "in_progress" });
 });
 
 test("quota consumption atomically reserves a claim once before incrementing usage", async () => {
