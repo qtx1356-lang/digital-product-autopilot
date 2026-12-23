@@ -2464,9 +2464,15 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (!listing) return withCors(json({ error: "Listing not found." },404),origin,allowedOrigins);
       const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(listing.agent_id).first();
       const version = listing.agent_version_id
-        ? await env.DB.prepare("SELECT id,agent_id,version FROM af_agent_versions WHERE id=? LIMIT 1").bind(listing.agent_version_id).first()
-        : await env.DB.prepare("SELECT id,agent_id,version FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 1").bind(listing.agent_id).first();
-      try { assertAgentListingCanPublish({agent,version,listing}); }
+        ? await env.DB.prepare("SELECT id,agent_id,version,quality_report_json FROM af_agent_versions WHERE id=? LIMIT 1").bind(listing.agent_version_id).first()
+        : null;
+      const latestVersion = await env.DB.prepare("SELECT id,agent_id,version FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 1").bind(listing.agent_id).first();
+      let currentSpecificationFingerprint = "";
+      try {
+        const currentSpec = JSON.parse(agent?.workflow_json || "{}");
+        currentSpecificationFingerprint = await fingerprintAgentFactorySpecification(currentSpec);
+      } catch {}
+      try { assertAgentListingCanPublish({agent,version,latestVersion,listing,currentSpecificationFingerprint}); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       const published = await env.DB.prepare("UPDATE af_listings SET status='published',agent_version_id=?,approved_at=CURRENT_TIMESTAMP,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='published' RETURNING *").bind(version.id,listing.id).first();
       if (!published) return withCors(json({ error: "Listing could not be published; refresh and retry." },409),origin,allowedOrigins);
