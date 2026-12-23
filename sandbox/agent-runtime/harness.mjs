@@ -24,7 +24,7 @@ async function main() {
   const context = Object.create(null);
   context.console = boundedConsole();
   const script = new vm.Script(
-    "(async function(input, context) { 'use strict';\\n" + source + "\\n})(inputValue, Object.freeze({}))",
+    "(async function(input, context) { 'use strict';\n" + source + "\n})(inputValue, Object.freeze({}))",
     { filename: "agent-code.js" }
   );
   const execution = script.runInNewContext(
