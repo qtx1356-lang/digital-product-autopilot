@@ -11,6 +11,8 @@ AI Agent Factory is deployed as a separate workspace and customer marketplace wi
 - Scheduled specification queue processes at most one queued specification per 15-minute run.
 - Research-derived drafts: up to two new internal specification drafts per UTC day when scoring thresholds are met. They remain private until reviewed.
 - Public product demos: published agents can expose a limited AI demonstration from their marketplace card or version-specific product detail page. The endpoint permits up to five requests per IP hash per hour, stores only a salted hash rather than a raw IP address, and does not store demo prompts.
+- Marketplace discoverability: product pages add canonical URLs, bounded descriptions, social-sharing metadata and factual SoftwareApplication/WebPage JSON-LD. The Pages deployment workflow generates a sitemap from the current published catalogue and smoke-tests sitemap/robots responses.
+- Promotion drafts: channel-aware drafts require a real audience question/use case. Quora and Reddit guidance requires a complete helpful contribution, affiliation disclosure and compliance with community rules. Published, version-pinned listings receive a single optional UTM-tagged product URL; drafts never receive a public product link. All promotion remains manual-review copy—no auto-posting, mass messaging or scheduled social publication.
 - Automated checks and deployments: GitHub Actions validates Worker/frontend syntax, regression tests, Cloudflare configuration and Pages/Worker smoke tests.
 
 ## Current runtime and safety boundaries
