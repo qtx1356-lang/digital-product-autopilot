@@ -116,3 +116,14 @@ test("requires configured isolated service, secret, and bounded task input", asy
   await assert.rejects(() => executePinnedSandboxArtifact({ ...args(state), runnerToken: "short" }), /authentication is not configured/);
   await assert.rejects(() => executePinnedSandboxArtifact({ ...args(state), input: "x".repeat(4001) }), /1–4,000/);
 });
+
+
+test("bounds streamed responses before parsing", async () => {
+  const state = setup();
+  await installCodeArtifact(state);
+  await assert.rejects(() => executePinnedSandboxArtifact({
+    ...args(state), sandboxService: { async fetch() {
+      return new Response("x".repeat(40 * 1024 + 1), { status: 200 });
+    } }
+  }), /response exceeded its size limit/);
+});
