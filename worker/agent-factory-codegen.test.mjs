@@ -30,14 +30,14 @@ test("compiles a deterministic, bounded source artifact from the reviewed manife
   const source = buildDeterministicAgentCode(pkg);
   assert.equal(source, buildDeterministicAgentCode(pkg));
   assert.ok(source.length <= 16 * 1024);
-  assert.equal(assertDeterministicAgentCode(source, pkg), true);
+  assert.equal(assertDeterministicAgentCode(source, pkg, { version: "1.2.3" }), true);
   const context = Object.create(null);
   context.inputValue = "Audit example.com";
   const result = new vm.Script("(async function(input, context) { 'use strict';\n" + source + "\n})(inputValue, Object.freeze({}))")
     .runInNewContext(context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
   return result.then(value => {
     const parsed = JSON.parse(value);
-    assert.equal(parsed.agent.id, "agent_1");
+    assert.equal(parsed.agent.id, "agent_1");\n    assert.equal(parsed.agent.version, "1.2.3");
     assert.equal(parsed.task, "Audit example.com");
     assert.equal(parsed.execution_plan.length, 2);
     assert.deepEqual(parsed.required_inputs, ["Website URL", "Business type"]);
@@ -64,7 +64,7 @@ test("rejects unsupported package shapes, invalid identity, oversized workflows,
   tooMany.files["agent.json"].specification.workflow_steps = Array.from({ length: 21 }, () => ({
     step: "step", action: "action"
   }));
-  assert.throws(() => buildDeterministicAgentCode(tooMany), /1–20/);
+  assert.throws(() => buildDeterministicAgentCode(tooMany), /1–30/);
   const tooLarge = packageFixture();
   tooLarge.files["agent.json"].specification.workflow_steps[0].action = "x".repeat(160);
   tooLarge.files["agent.json"].specification.workflow_steps[1].action = "y".repeat(160);
