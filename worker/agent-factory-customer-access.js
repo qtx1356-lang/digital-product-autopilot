@@ -53,15 +53,15 @@ export async function issueCustomerCredential({ db, agentId, versionId, label, m
   return { id, tenantId, agentId, versionId, label: policy.label, maxRuns: policy.maxRuns, expiresAt: policy.expiresAt, token };
 }
 
-export async function consumeCustomerCredential({ db, token, pepper }) {
+export async function consumeCustomerCredential({ db, token, pepper, agentId = null }) {
   if (!db || typeof db.prepare !== "function") throw new Error("A database binding is required.");
   const tokenHash = await hashCustomerCredential(token, pepper);
   const row = await db.prepare(
     "UPDATE af_customer_access_credentials SET runs_used=runs_used+1,last_used_at=CURRENT_TIMESTAMP " +
-    "WHERE token_hash=? AND status='active' AND revoked_at IS NULL " +
+    "WHERE token_hash=? AND (? IS NULL OR agent_id=?) AND status='active' AND revoked_at IS NULL " +
     "AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP) AND runs_used < max_runs " +
     "RETURNING id,tenant_id,agent_id,agent_version_id,runs_used,max_runs"
-  ).bind(tokenHash).first();
+  ).bind(tokenHash, agentId, agentId).first();
   return row || null;
 }
 
