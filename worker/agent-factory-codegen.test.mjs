@@ -37,7 +37,8 @@ test("compiles a deterministic, bounded source artifact from the reviewed manife
     .runInNewContext(context, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } });
   return result.then(value => {
     const parsed = JSON.parse(value);
-    assert.equal(parsed.agent.id, "agent_1");\n    assert.equal(parsed.agent.version, "1.2.3");
+    assert.equal(parsed.agent.id, "agent_1");
+    assert.equal(parsed.agent.version, "1.2.3");
     assert.equal(parsed.task, "Audit example.com");
     assert.equal(parsed.execution_plan.length, 2);
     assert.deepEqual(parsed.required_inputs, ["Website URL", "Business type"]);
