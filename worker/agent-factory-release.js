@@ -48,12 +48,26 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
   return { id, agent_id: agent.id, version, snapshot_json: JSON.stringify(snapshot), quality_report_json: JSON.stringify({ specification: (() => { try { return JSON.parse(String(testResult.report_json || "{}")); } catch { return {}; } })(), acceptance: certificationReport }) };
 }
 
-export function assertAgentListingCanPublish({ agent, version, listing }) {
+export function assertAgentListingCanPublish({ agent, version, latestVersion, listing, currentSpecificationFingerprint }) {
   if (!agent || agent.status !== "ready_for_review") throw new Error("Agent must pass its specification review before publication.");
   if (!version || version.agent_id !== agent.id) throw new Error("Create a reviewed immutable agent version before publication.");
+  if (!latestVersion || latestVersion.agent_id !== agent.id || version.id !== latestVersion.id || version.version !== latestVersion.version || agent.version !== latestVersion.version) {
+    throw new Error("Listing must point to the latest immutable agent version. Prepare a fresh release candidate before publication.");
+  }
   if (!listing || listing.agent_id !== agent.id) throw new Error("Listing does not belong to this agent.");
   if (listing.status === "published") throw new Error("Listing is already published.");
   if (!String(listing.title || "").trim() || !String(listing.summary || "").trim()) throw new Error("Listing title and summary are required.");
+  const oneTime = Number(listing.one_time_price_minor);
+  const monthly = Number(listing.monthly_price_minor);
+  if (!Number.isSafeInteger(oneTime) || oneTime < 0 || !Number.isSafeInteger(monthly) || monthly < 0 || (oneTime === 0 && monthly === 0)) {
+    throw new Error("Set at least one valid non-zero price before publishing this sales listing.");
+  }
+  let quality = {};
+  try { quality = JSON.parse(String(version.quality_report_json || "{}")); } catch {}
+  const certifiedFingerprint = quality.acceptance?.specificationFingerprint;
+  if (!currentSpecificationFingerprint || !certifiedFingerprint || certifiedFingerprint !== currentSpecificationFingerprint) {
+    throw new Error("The release certification is stale or incomplete. Rebuild and certify the current specification before publication.");
+  }
   return true;
 }
 
