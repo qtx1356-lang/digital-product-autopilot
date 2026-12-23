@@ -56,3 +56,22 @@ export function assertAgentListingCanPublish({ agent, version, listing }) {
   if (!String(listing.title || "").trim() || !String(listing.summary || "").trim()) throw new Error("Listing title and summary are required.");
   return true;
 }
+
+
+export function createAgentFactoryReleaseCandidate({
+  agent, specificationTest, certificationTest, packageData, currentSpecificationFingerprint, id
+}) {
+  if (!specificationTest) throw new Error("A completed specification review is required.");
+  let certificationReport = {};
+  try { certificationReport = JSON.parse(String(certificationTest?.report_json || "{}")); } catch {}
+  const current = Boolean(currentSpecificationFingerprint) &&
+    certificationReport.specificationFingerprint === currentSpecificationFingerprint;
+  return createAgentVersionSnapshot(agent, {
+    ...specificationTest,
+    certification_status: current ? certificationReport.status : "stale",
+    certification_passed: Number(certificationTest?.passed || 0),
+    certification_failed: Number(certificationTest?.failed ?? 3),
+    certification_report_json: certificationTest?.report_json || "{}",
+    current_specification_fingerprint: currentSpecificationFingerprint
+  }, packageData, id);
+}
