@@ -14,6 +14,9 @@ on:
       - "worker/agent-factory-source.test.mjs"
       - "worker/agent-factory-certification.js"
       - "worker/agent-factory-certification.test.mjs"
+      - "worker/agent-factory-public-demo.js"
+      - "worker/agent-factory-public-demo.test.mjs"
+      - "worker/migrations/0019_agent_demo_version_usage.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-templates.js"
@@ -93,6 +96,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --check worker/agent-factory-certification.js
           node --experimental-default-type=module --test worker/agent-factory-certification.test.mjs
+          node --check worker/agent-factory-public-demo.js
+          node --experimental-default-type=module --test worker/agent-factory-public-demo.test.mjs
+          test -s worker/migrations/0019_agent_demo_version_usage.sql
           node --check worker/agent-factory-runtime.js
           node --check worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
