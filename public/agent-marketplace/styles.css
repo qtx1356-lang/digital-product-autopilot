@@ -9,3 +9,5 @@
 .demo-run:disabled{opacity:.6;cursor:wait}
 .demo-note{font-size:9px!important;color:#8796ae!important;margin-top:9px!important}
 .demo-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;margin:10px 0 0;padding:10px;background:#0a1323;border:1px solid #2e3a52;border-radius:7px;color:#dbe4f5;font:10px/1.6 'DM Sans'}
+
+.product-title-link{color:var(--text);text-decoration:none}.product-title-link:hover{color:#b9afff;text-decoration:underline}.product .bottom{margin-bottom:2px}.product .product-detail-link{display:inline-block;margin-top:11px;color:#b8afff;text-decoration:none;font-size:10px;font-weight:700}.product .product-detail-link:hover{text-decoration:underline}
