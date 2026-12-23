@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { executeCustomerAgentVersion } from "./agent-factory-customer-runtime.js";
+import { executeCustomerAgentVersion, validateCustomerTaskInput } from "./agent-factory-customer-runtime.js";
 
 function snapshot({ agentId = "agent-1", tools = [] } = {}) {
   return JSON.stringify({
@@ -86,4 +86,13 @@ test("fails closed when a declared search tool has no trusted host adapter", asy
   });
   assert.equal(result.mode, "tool-assisted");
   assert.match(result.toolResults[0].error, /adapter is unavailable/);
+});
+
+test("customer task input must be bounded plain text", () => {
+  assert.equal(validateCustomerTaskInput("  Research this\\nplease  "), "  Research this\\nplease  ");
+  assert.throws(() => validateCustomerTaskInput(undefined), /plain text/);
+  assert.throws(() => validateCustomerTaskInput({ task: "hello" }), /plain text/);
+  assert.throws(() => validateCustomerTaskInput("   "), /empty/);
+  assert.throws(() => validateCustomerTaskInput("x".repeat(4001)), /4,000/);
+  assert.throws(() => validateCustomerTaskInput("bad\\u0001input"), /control characters/);
 });
