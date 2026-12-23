@@ -1,3 +1,5 @@
+import { buildDeterministicAgentCode } from "./agent-factory-codegen.js";
+
 const ARTIFACT_TYPES = Object.freeze({
   package_json: { extension: "json", contentType: "application/json; charset=utf-8" },
   package_zip: { extension: "zip", contentType: "application/zip" },
@@ -101,8 +103,11 @@ export async function prepareAgentReleaseArtifacts({ agentId, version, packageDa
     buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: packageZip, cryptoApi, idFactory: id })
   ]);
   const descriptors = [jsonDescriptor, zipDescriptor];
-  if (agentCode !== undefined && agentCode !== null) {
-    descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: agentCode, cryptoApi, idFactory: id }));
+  const compiledCode = agentCode !== undefined && agentCode !== null
+    ? agentCode
+    : packageData?.files?.["agent.json"] ? buildDeterministicAgentCode(packageData) : undefined;
+  if (compiledCode !== undefined && compiledCode !== null) {
+    descriptors.push(await buildAgentArtifactDescriptor({ agentId, version, artifactType: "agent_code", content: compiledCode, cryptoApi, idFactory: id }));
   }
   return descriptors;
 }
