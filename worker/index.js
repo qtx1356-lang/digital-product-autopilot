@@ -18,6 +18,7 @@ import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext } from "./agent-factory-promotion.js";
+import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2308,35 +2309,80 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let release;
       try { release = createAgentVersionSnapshot(agent, testResult ? { ...testResult, certification_status: certificationIsCurrent ? certificationReport.status : "stale", certification_passed: Number(certification?.passed || 0), certification_failed: Number(certification?.failed ?? 3), certification_report_json: certification?.report_json || "{}", current_specification_fingerprint: currentSpecFingerprint } : null, packageData); }
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
+      let artifactRows = [];
+      let storedArtifacts = [];
+      if (env.AGENT_ARTIFACTS) {
+        try {
+          const descriptors = await prepareAgentReleaseArtifacts({
+            agentId: agent.id, version: release.version, packageData, packageZip: buildAgentPackageZip(packageData)
+          });
+          for (const descriptor of descriptors) storedArtifacts.push(await storeAgentArtifact(env.AGENT_ARTIFACTS, descriptor));
+          artifactRows = storedArtifacts;
+        } catch (error) {
+          if (storedArtifacts.length && typeof env.AGENT_ARTIFACTS.delete === "function") {
+            try { await env.AGENT_ARTIFACTS.delete(storedArtifacts.map(item => item.object_key)); } catch {}
+          }
+          console.error("agent_factory_artifact_write_failed", String(error?.message || error).slice(0,180));
+          return withCors(json({ error: "Release artifacts could not be stored safely; no release was created. Check the R2 binding and retry." },503),origin,allowedOrigins);
+        }
+      }
       try {
-        await env.DB.batch([
+        const statements = [
           env.DB.prepare("INSERT INTO af_agent_versions (id,agent_id,version,snapshot_json,quality_report_json) VALUES (?,?,?,?,?)").bind(release.id,release.agent_id,release.version,release.snapshot_json,release.quality_report_json),
           env.DB.prepare("UPDATE af_agents SET version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(release.version,agent.id)
-        ]);
+        ];
+        for (const artifact of artifactRows) {
+          statements.push(env.DB.prepare("INSERT INTO af_agent_artifacts (id,agent_id,agent_version_id,version,artifact_type,object_key,content_type,size_bytes,sha256,etag) VALUES (?,?,?,?,?,?,?,?,?,?)")
+            .bind(artifact.id,artifact.agent_id,release.id,artifact.version,artifact.artifact_type,artifact.object_key,artifact.content_type,artifact.size_bytes,artifact.sha256,artifact.etag || null));
+        }
+        await env.DB.batch(statements);
       } catch (error) {
-        return withCors(json({ error: "Release version could not be saved. Refresh versions and retry." },409),origin,allowedOrigins);
+        if (storedArtifacts.length && typeof env.AGENT_ARTIFACTS?.delete === "function") {
+          try { await env.AGENT_ARTIFACTS.delete(storedArtifacts.map(item => item.object_key)); } catch {}
+        }
+        console.error("agent_factory_release_commit_failed", String(error?.message || error).slice(0,180));
+        return withCors(json({ error: "Release version and artifact metadata could not be committed. Refresh versions and retry." },409),origin,allowedOrigins);
       }
-      return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,note:"Immutable reviewed specification release created; this is not a standalone executable agent." },201),origin,allowedOrigins);
+      return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,artifactStorage:env.AGENT_ARTIFACTS ? "r2_verified" : "inline_snapshot_fallback",artifactTypes:artifactRows.map(item => item.artifact_type),note:"Immutable reviewed specification release created; this is not a standalone executable agent." },201),origin,allowedOrigins);
     }
     const versionPackageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package\.zip$/);
     if (versionPackageZipMatch && request.method === "GET") {
-      const row = await env.DB.prepare("SELECT snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageZipMatch[1],versionPackageZipMatch[2]).first();
+      const row = await env.DB.prepare("SELECT id,snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageZipMatch[1],versionPackageZipMatch[2]).first();
       if (!row) return withCors(json({ error: "Agent version not found." },404),origin,allowedOrigins);
       try {
+        if (env.AGENT_ARTIFACTS) {
+          const artifactRow = await env.DB.prepare("SELECT agent_id,version,artifact_type,object_key,size_bytes,sha256 FROM af_agent_artifacts WHERE agent_version_id=? AND artifact_type='package_zip' LIMIT 1").bind(row.id).first();
+          if (artifactRow) {
+            const artifact = await readAgentArtifact(env.AGENT_ARTIFACTS, artifactRow);
+            return withCors(new Response(artifact.bytes, { headers: { "content-type":"application/zip", "content-disposition":'attachment; filename="agent-'+versionPackageZipMatch[1]+'-'+versionPackageZipMatch[2]+'.zip"', "cache-control":"private, no-store", "etag":artifact.etag } }),origin,allowedOrigins);
+          }
+        }
         const snapshot = JSON.parse(row.snapshot_json);
         const archive = buildAgentPackageZip(snapshot.package);
         return withCors(new Response(archive, { headers: { "content-type":"application/zip", "content-disposition":'attachment; filename="agent-'+versionPackageZipMatch[1]+'-'+versionPackageZipMatch[2]+'.zip"', "cache-control":"private, no-store" } }),origin,allowedOrigins);
       } catch (error) {
-        return withCors(json({ error: String(error?.message || error).slice(0,240) },500),origin,allowedOrigins);
+        console.error("agent_factory_artifact_read_failed", String(error?.message || error).slice(0,180));
+        return withCors(json({ error: "Stored package artifact could not be verified. Contact the workspace owner." },503),origin,allowedOrigins);
       }
     }
     const versionPackageMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package$/);
     if (versionPackageMatch && request.method === "GET") {
-      const row = await env.DB.prepare("SELECT snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageMatch[1],versionPackageMatch[2]).first();
+      const row = await env.DB.prepare("SELECT id,snapshot_json FROM af_agent_versions WHERE agent_id=? AND version=? LIMIT 1").bind(versionPackageMatch[1],versionPackageMatch[2]).first();
       if (!row) return withCors(json({ error: "Agent version not found." },404),origin,allowedOrigins);
-      let snapshot;
-      try { snapshot = JSON.parse(row.snapshot_json); } catch { return withCors(json({ error: "Stored version snapshot is invalid." },500),origin,allowedOrigins); }
-      return withCors(json(snapshot.package || { error:"Package missing from release snapshot." }),origin,allowedOrigins);
+      try {
+        if (env.AGENT_ARTIFACTS) {
+          const artifactRow = await env.DB.prepare("SELECT agent_id,version,artifact_type,object_key,size_bytes,sha256 FROM af_agent_artifacts WHERE agent_version_id=? AND artifact_type='package_json' LIMIT 1").bind(row.id).first();
+          if (artifactRow) {
+            const artifact = await readAgentArtifact(env.AGENT_ARTIFACTS, artifactRow);
+            return withCors(new Response(new TextDecoder().decode(artifact.bytes), { headers: { "content-type":"application/json; charset=utf-8", "cache-control":"private, no-store", "etag":artifact.etag } }),origin,allowedOrigins);
+          }
+        }
+        const snapshot = JSON.parse(row.snapshot_json);
+        return withCors(json(snapshot.package || { error:"Package missing from release snapshot." }),origin,allowedOrigins);
+      } catch (error) {
+        console.error("agent_factory_artifact_read_failed", String(error?.message || error).slice(0,180));
+        return withCors(json({ error: "Stored package artifact could not be verified. Contact the workspace owner." },503),origin,allowedOrigins);
+      }
     }
     const packageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/package\.zip$/);
     if (packageZipMatch && request.method === "GET") {
