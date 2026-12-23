@@ -71,7 +71,8 @@
       (item.status!=="unsubscribed"?'<button class="small-btn" data-unsubscribe-interest="'+esc(item.id)+'">Unsubscribe</button>':'')
     )).join(""):'<div class="empty">No launch-interest requests match this filter.</div>';
     $("#interest-list").querySelectorAll("[data-copy-interest]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyInterest);toast("Email address copied.");}catch{toast("Clipboard unavailable.");}}));
-    $("#interest-list").querySelectorAll("[data-draft-interest]").forEach(button=>button.addEventListener("click",()=>prepareInterestDraft(button.dataset.draftInterest,button)));\n    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
+    $("#interest-list").querySelectorAll("[data-draft-interest]").forEach(button=>button.addEventListener("click",()=>prepareInterestDraft(button.dataset.draftInterest,button)));
+    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
