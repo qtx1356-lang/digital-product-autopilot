@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, MAX_REQUEST_BYTES } from "./policy.js";
+import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, verifyAgentCodeDigest, MAX_REQUEST_BYTES } from "./policy.js";
 
 const BOOTSTRAP = "const fs=require('node:fs');fs.mkdirSync('/workspace',{recursive:true});fs.writeFileSync('/workspace/agent-code.js',Buffer.from(process.argv[1],'base64'));fs.writeFileSync('/workspace/task-input.json',Buffer.from(process.argv[2],'base64'));";
 function toBase64(value) { const bytes = new TextEncoder().encode(value); let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
@@ -83,11 +83,12 @@ export default {
     if (!await verifyRunnerToken(env.AGENT_SANDBOX_TOKEN, supplied)) return Response.json({ error: "Unauthorized." }, { status: 401 });
     try {
       const payload = validateSandboxRunRequest(await readJsonBounded(request));
+      if (!await verifyAgentCodeDigest(payload.code, payload.codeSha256)) throw new Error("Agent code checksum verification failed.");
       const sandboxName = await deriveSandboxName(payload);
       const id = env.SANDBOX.idFromName(sandboxName);
       const stub = env.SANDBOX.get(id);
       const result = await stub.execute({ code: payload.code, input: payload.input });
-      return Response.json({ ok: true, runId: payload.runId, agentVersionId: payload.agentVersionId, ...result });
+      return Response.json({ ok: true, runId: payload.runId, agentVersionId: payload.agentVersionId, codeSha256: payload.codeSha256, ...result });
     } catch (error) {
       const status = Number.isInteger(error?.status) ? error.status : 400;
       return Response.json({ error: String(error?.message || "Sandbox execution failed.").slice(0, 1000) }, { status });
