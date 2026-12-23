@@ -13,6 +13,7 @@ export function validateSandboxRunRequest(value) {
   if (typeof value.code !== "string" || !value.code.trim() || value.code.length > MAX_CODE_CHARS) {
     throw new Error("Agent code must contain 1–16,384 characters.");
   }
+  if (typeof value.codeSha256 !== "string" || !SHA.test(value.codeSha256)) throw new Error("A code SHA-256 digest is required.");
   if (typeof value.input !== "string" || !value.input.trim() || value.input.length > MAX_INPUT_CHARS) {
     throw new Error("Task input must contain 1–4,000 characters.");
   }
@@ -21,8 +22,16 @@ export function validateSandboxRunRequest(value) {
     runId: value.runId,
     agentVersionId: value.agentVersionId,
     code: value.code,
+    codeSha256: value.codeSha256,
     input: value.input
   };
+}
+
+export async function verifyAgentCodeDigest(code, expected, cryptoApi = globalThis.crypto) {
+  if (typeof code !== "string" || typeof expected !== "string" || !SHA.test(expected)) return false;
+  const digest = await cryptoApi.subtle.digest("SHA-256", new TextEncoder().encode(code));
+  const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  return actual === expected;
 }
 
 export async function deriveSandboxName({ tenantId, runId, agentVersionId }, cryptoApi = globalThis.crypto) {
