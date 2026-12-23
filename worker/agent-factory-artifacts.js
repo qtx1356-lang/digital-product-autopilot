@@ -1,0 +1,101 @@
+const ARTIFACT_TYPES = Object.freeze({
+  package_json: { extension: "json", contentType: "application/json; charset=utf-8" },
+  package_zip: { extension: "zip", contentType: "application/zip" }
+});
+export const MAX_AGENT_ARTIFACT_BYTES = 8 * 1024 * 1024;
+
+function validIdentifier(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(value);
+}
+function validVersion(value) {
+  return typeof value === "string" && /^\d+\.\d+\.\d+$/.test(value);
+}
+function toBytes(value) {
+  if (typeof value === "string") return new TextEncoder().encode(value);
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  throw new Error("Artifact content must be UTF-8 text or bytes.");
+}
+async function sha256Hex(bytes, cryptoApi = globalThis.crypto) {
+  if (!cryptoApi?.subtle?.digest) throw new Error("Web Crypto SHA-256 is unavailable.");
+  const digest = await cryptoApi.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export async function buildAgentArtifactDescriptor({ agentId, version, artifactType, content, cryptoApi = globalThis.crypto, idFactory = () => cryptoApi.randomUUID() } = {}) {
+  if (!validIdentifier(agentId) || !validVersion(version)) throw new Error("A valid agent ID and semantic version are required.");
+  const type = ARTIFACT_TYPES[artifactType];
+  if (!type) throw new Error("Unsupported agent artifact type.");
+  const bytes = toBytes(content);
+  if (!bytes.byteLength || bytes.byteLength > MAX_AGENT_ARTIFACT_BYTES) throw new Error("Agent artifact must be between 1 byte and 8 MiB.");
+  if (artifactType === "package_json") {
+    try { JSON.parse(new TextDecoder().decode(bytes)); }
+    catch { throw new Error("Package JSON artifact must contain valid UTF-8 JSON."); }
+  }
+  const sha256 = await sha256Hex(bytes, cryptoApi);
+  return {
+    id: idFactory(),
+    agent_id: agentId,
+    version,
+    artifact_type: artifactType,
+    object_key: "agent-factory/" + agentId + "/versions/" + version + "/" + artifactType + "/" + sha256 + "." + type.extension,
+    content_type: type.contentType,
+    size_bytes: bytes.byteLength,
+    sha256,
+    bytes
+  };
+}
+
+export async function storeAgentArtifact(bucket, descriptor) {
+  if (!bucket || typeof bucket.put !== "function") throw new Error("Agent artifact R2 binding is unavailable.");
+  if (!descriptor || !validIdentifier(descriptor.agent_id) || !validVersion(descriptor.version) || !ARTIFACT_TYPES[descriptor.artifact_type]) {
+    throw new Error("Agent artifact descriptor is invalid.");
+  }
+  const bytes = toBytes(descriptor.bytes);
+  if (bytes.byteLength !== descriptor.size_bytes || bytes.byteLength > MAX_AGENT_ARTIFACT_BYTES) throw new Error("Agent artifact size does not match its descriptor.");
+  const digest = await sha256Hex(bytes);
+  if (digest !== descriptor.sha256) throw new Error("Agent artifact checksum does not match its descriptor.");
+  const stored = await bucket.put(descriptor.object_key, bytes, {
+    httpMetadata: { contentType: descriptor.content_type, cacheControl: "private, no-store" },
+    customMetadata: {
+      agent_id: descriptor.agent_id,
+      version: descriptor.version,
+      artifact_type: descriptor.artifact_type,
+      sha256: descriptor.sha256,
+      schema_version: "1"
+    }
+  });
+  if (!stored) throw new Error("R2 did not confirm the artifact write.");
+  return { ...descriptor, bytes: undefined, etag: String(stored.httpEtag || stored.etag || "") };
+}
+
+export async function readAgentArtifact(bucket, row, { cryptoApi = globalThis.crypto } = {}) {
+  if (!bucket || typeof bucket.get !== "function") throw new Error("Agent artifact R2 binding is unavailable.");
+  if (!row || !validIdentifier(row.agent_id) || !validVersion(row.version) || !ARTIFACT_TYPES[row.artifact_type] ||
+      typeof row.object_key !== "string" || !row.object_key.startsWith("agent-factory/" + row.agent_id + "/versions/" + row.version + "/") ||
+      !/^[a-f0-9]{64}$/.test(String(row.sha256 || "")) ||
+      !Number.isSafeInteger(Number(row.size_bytes)) || Number(row.size_bytes) < 1 || Number(row.size_bytes) > MAX_AGENT_ARTIFACT_BYTES) {
+    throw new Error("Stored agent artifact metadata is invalid.");
+  }
+  const object = await bucket.get(row.object_key);
+  if (!object || typeof object.arrayBuffer !== "function") throw new Error("Stored agent artifact object is missing.");
+  const bytes = new Uint8Array(await object.arrayBuffer());
+  if (bytes.byteLength !== Number(row.size_bytes)) throw new Error("Stored agent artifact size verification failed.");
+  const metadata = object.customMetadata || {};
+  if (metadata.agent_id !== row.agent_id || metadata.version !== row.version ||
+      metadata.artifact_type !== row.artifact_type || metadata.sha256 !== row.sha256) {
+    throw new Error("Stored agent artifact ownership metadata verification failed.");
+  }
+  if (await sha256Hex(bytes, cryptoApi) !== row.sha256) throw new Error("Stored agent artifact checksum verification failed.");
+  return { bytes, contentType: ARTIFACT_TYPES[row.artifact_type].contentType, etag: String(object.httpEtag || object.etag || "") };
+}
+
+export async function prepareAgentReleaseArtifacts({ agentId, version, packageData, packageZip, cryptoApi = globalThis.crypto, idFactory } = {}) {
+  const id = typeof idFactory === "function" ? idFactory : () => cryptoApi.randomUUID();
+  const json = JSON.stringify(packageData);
+  const [jsonDescriptor, zipDescriptor] = await Promise.all([
+    buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_json", content: json, cryptoApi, idFactory: id }),
+    buildAgentArtifactDescriptor({ agentId, version, artifactType: "package_zip", content: packageZip, cryptoApi, idFactory: id })
+  ]);
+  return [jsonDescriptor, zipDescriptor];
+}
