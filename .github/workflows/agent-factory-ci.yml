@@ -18,11 +18,7 @@ on:
       - "worker/agent-factory-public-demo.test.mjs"
       - "worker/agent-factory-customer-access.js"
       - "worker/agent-factory-customer-access.test.mjs"
-      - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/migrations/0019_agent_demo_version_usage.sql"
-      - "worker/agent-factory-customer-access.js"
-      - "worker/agent-factory-customer-access.test.mjs"
-      - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
       - "worker/agent-factory-templates.js"
@@ -35,6 +31,8 @@ on:
       - "worker/agent-factory-release.test.mjs"
       - "worker/migrations/0017_agent_versions_and_publication.sql"
       - "worker/migrations/0018_agent_run_recovery.sql"
+      - "worker/migrations/0020_agent_customer_access.sql"
+      - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -53,6 +51,7 @@ on:
       - "worker/agent-factory-customer-access.js"
       - "worker/agent-factory-customer-access.test.mjs"
       - "worker/migrations/0020_agent_customer_access.sql"
+      - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/index.js"
       - "worker/agent-factory-certification.js"
       - "worker/agent-factory-certification.test.mjs"
@@ -108,6 +107,7 @@ jobs:
           node --check worker/agent-factory-customer-access.js
           node --experimental-default-type=module --test worker/agent-factory-customer-access.test.mjs
           test -s worker/migrations/0020_agent_customer_access.sql
+          test -s worker/migrations/0021_agent_customer_execution_runs.sql
           node --check worker/agent-factory-public-demo.js
           node --experimental-default-type=module --test worker/agent-factory-public-demo.test.mjs
           test -s worker/migrations/0019_agent_demo_version_usage.sql
