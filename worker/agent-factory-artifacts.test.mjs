@@ -28,7 +28,7 @@ test("creates content-addressed, version-scoped artifact descriptors", async () 
     cryptoApi: webcrypto, idFactory: () => "artifact_1"
   });
   assert.equal(descriptor.id, "artifact_1");
-  assert.ok(descriptor.object_key.includes("/agent_code/") && descriptor.object_key.endsWith(".js"));
+  assert.ok(descriptor.object_key.includes("/package_json/") && descriptor.object_key.endsWith(".json"));
   assert.equal(descriptor.content_type, "application/json; charset=utf-8");
   assert.equal(descriptor.size_bytes, descriptor.bytes.byteLength);
 });
