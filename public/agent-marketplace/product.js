@@ -1,0 +1,104 @@
+import { buildAgentSeoMetadata } from "./seo.js";
+
+(() => {
+  const API="https://businessfix-ai-api.sanjivsinha06.workers.dev";
+  const $=id=>document.getElementById(id);
+  const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  let product=null;
+  function money(value){return "₹"+(Number(value||0)/100).toLocaleString("en-IN",{maximumFractionDigits:2});}
+  function setMeta(name,content,attribute="name"){
+    let node=document.head.querySelector("meta["+attribute+"='"+name+"']");
+    if(!node){node=document.createElement("meta");node.setAttribute(attribute,name);document.head.appendChild(node);}
+    node.setAttribute("content",String(content||""));
+  }
+  function applySeo(data){
+    const metadata=buildAgentSeoMetadata(data);
+    document.title=metadata.title;
+    setMeta("description",metadata.description);
+    setMeta("og:title",metadata.title,"property");
+    setMeta("og:description",metadata.description,"property");
+    setMeta("og:type","website","property");
+    setMeta("og:url",metadata.canonicalUrl,"property");
+    setMeta("twitter:card","summary");
+    setMeta("twitter:title",metadata.title);
+    setMeta("twitter:description",metadata.description);
+    let canonical=document.head.querySelector("link[rel='canonical']");
+    if(!canonical){canonical=document.createElement("link");canonical.rel="canonical";document.head.appendChild(canonical);}
+    canonical.href=metadata.canonicalUrl;
+    let jsonLd=document.getElementById("agent-product-jsonld");
+    if(!jsonLd){jsonLd=document.createElement("script");jsonLd.id="agent-product-jsonld";jsonLd.type="application/ld+json";document.head.appendChild(jsonLd);}
+    jsonLd.textContent=metadata.jsonLd;
+  }
+  function list(id,items,emptyText){
+    const node=$(id),values=Array.isArray(items)?items:[];
+    node.innerHTML=values.length?values.map(item=>"<li>"+esc(item)+"</li>").join(""):"<li>"+esc(emptyText)+"</li>";
+  }
+  function render(data){
+    product=data;
+    applySeo(data);
+    $("product-loading").hidden=true;
+    $("product-content").hidden=false;
+    $("crumb-title").textContent=data.title;
+    $("product-category").textContent=data.category||"AI Agent";
+    $("product-title").textContent=data.title||"AI Agent";
+    $("product-summary").textContent=data.summary||"";
+    $("product-version").textContent="Published version "+data.version;
+    $("product-published").textContent=data.published_at?"Published "+new Date(data.published_at).toLocaleDateString("en-IN"):"Published release";
+    $("product-version-id").textContent="Release ID: "+String(data.version_id||"").slice(0,12);
+    $("product-price").textContent=[data.one_time_price_minor?money(data.one_time_price_minor)+" one-time":"",data.monthly_price_minor?money(data.monthly_price_minor)+"/month":""].filter(Boolean).join(" · ")||"Price not set";
+    $("product-price-note").textContent=data.currency==="INR"?"Prices shown in Indian rupees.":"Currency: "+(data.currency||"INR");
+    $("product-description").textContent=data.description||"A focused AI workflow.";
+    $("product-purpose").textContent=data.product_summary||"";
+    $("product-customer").textContent=data.target_customer?"Designed for: "+data.target_customer:"";
+    list("workflow-steps",(data.workflow_steps||[]).map(step=>step.step+(step.purpose?" — "+step.purpose:"")),"Workflow details are not available.");
+    list("required-inputs",data.required_inputs,"No required inputs were specified.");
+    list("allowed-tools",(data.allowed_tools||[]).map(tool=>tool.name+" — "+tool.purpose+" ("+tool.permission+")"),"No external tools are declared.");
+    list("limitations",data.limitations,"No additional limitations were listed. The demo remains informational only.");
+    list("safety-boundaries",[...(data.forbidden_actions||[]),...(data.human_approval_points||[]).map(x=>"Approval required: "+x),...(data.data_handling||[]).map(x=>"Data handling: "+x)],"No additional safety notes were provided.");
+  }
+  async function load(){
+    const slug=new URLSearchParams(location.search).get("slug")||"";
+    if(!/^[a-z0-9-]{1,100}$/i.test(slug)){showError("A valid product link is required.");return;}
+    try{
+      const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(slug));
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Product not found.");
+      render(data);
+    }catch(error){showError(error.message||"Product details could not be loaded.");}
+  }
+  function showError(message){
+    $("product-loading").hidden=true;$("product-error").hidden=false;$("error-message").textContent=message;
+    setMeta("robots","noindex,nofollow");
+  }
+  $("demo-run").addEventListener("click",async()=>{
+    const task=$("demo-input").value.trim(),output=$("demo-output"),button=$("demo-run");
+    if(task.length<3){output.textContent="Enter a task of at least 3 characters.";return;}
+    if(!product?.demo_endpoint){output.textContent="This published version does not have a demo endpoint.";return;}
+    button.disabled=true;button.textContent="Running…";output.textContent="Preparing the exact published version…";
+    try{
+      const response=await fetch(API+product.demo_endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({input:task})});
+      const data=await response.json();if(!response.ok)throw new Error(data.error||"Demo request failed.");
+      output.textContent=data.output+"\n\n"+(data.note||"");
+    }catch(error){output.textContent=error.message||"The demo could not be completed.";}
+    finally{button.disabled=false;button.textContent="Run version-specific demo";}
+  });
+  $("interest-form")?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const form=event.currentTarget,button=$("interest-submit"),status=$("interest-status");
+    const email=$("interest-email").value.trim(),consent=$("interest-consent").checked;
+    if(!email||!consent){status.textContent="Enter your email and confirm the one-time launch notice.";return;}
+    button.disabled=true;button.textContent="Submitting…";status.textContent="Recording your request…";
+    try{
+      const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(new URLSearchParams(location.search).get("slug")||"")+"/interest",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({email,consent,website:form.elements.website.value})
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Could not record your request.");
+      status.textContent=data.message||"Your request has been recorded.";
+      form.reset();
+    }catch(error){status.textContent=error.message||"Could not record your request. Please retry.";}
+    finally{button.disabled=false;button.textContent="Notify me at launch";}
+  });
+  load();
+})();

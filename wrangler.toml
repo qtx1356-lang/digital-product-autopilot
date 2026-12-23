@@ -1,4 +1,4 @@
-name = "freelancepilot-api"
+name = "businessfix-ai-api"
 main = "worker/index.js"
 compatibility_date = "2026-11-30"
 workers_dev = true
@@ -6,12 +6,12 @@ preview_urls = true
 
 [vars]
 ENVIRONMENT = "production"
-ALLOWED_ORIGIN = "https://digital-product-autopilot.pages.dev"
+ALLOWED_ORIGIN = "https://businessfix-ai-preview.pages.dev"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "freelancepilot-db"
-database_id = "29fa9eed-63ad-4079-bcb6-38c2543ae17d"
+database_name = "businessfix-ai-db"
+database_id = "b74e1ea4-5970-4e9f-85c8-980281c6ab9e"
 migrations_dir = "worker/migrations"
 
 [assets]

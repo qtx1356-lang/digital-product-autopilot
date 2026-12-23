@@ -2,7 +2,7 @@
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const TOKEN_KEY = "agent-factory.session";
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
-  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], runs:[] };
+  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], runs:[], interests:[] };
   const $ = (selector, root=document) => root.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let toastTimer;
@@ -16,11 +16,11 @@
   }
   function auth(show){$("#auth-overlay").classList.toggle("visible",show);$("#logout").hidden=show;}
   async function refresh(){
-    const [overview,opportunities,agents,listings,promotions,runs]=await Promise.all([
+    const [overview,opportunities,agents,listings,promotions,runs,interests]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
-      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs")
+      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
     ]);
-    db={overview,opportunities,agents,listings,promotions,runs};
+    db={overview,opportunities,agents,listings,promotions,runs,interests};
     render();
     auth(false);
     $("#mode-pill")?.classList.add("connected");
@@ -43,7 +43,7 @@
     }catch(error){help.textContent=error.message||"Could not sign in.";help.dataset.state="error";}
     finally{button.disabled=false;button.textContent="Sign in securely";}
   });
-  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],runs:[]};render();auth(true);toast("Signed out.");});
+  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],runs:[],interests:[]};render();auth(true);toast("Signed out.");});
   function navigate(view){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+view));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("#crumb").textContent=({overview:"Overview",research:"Opportunity research",factory:"Agent factory",catalog:"Agent marketplace",marketing:"Marketing studio",settings:"Automation settings"})[view]||"Overview";window.scrollTo({top:0,behavior:"smooth"});}
   document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.view)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));
@@ -58,20 +58,95 @@
     $("#stat-revenue").textContent="₹"+(Number(o.revenue_minor||0)/100).toLocaleString("en-IN",{maximumFractionDigits:0});
     $("#research-last-run").textContent=o.last_research_at?"Last automated run: "+new Date(String(o.last_research_at).replace(" ","T")+"Z").toLocaleString():"No scheduled research run recorded yet.";
     $("#recent-agents").innerHTML=db.agents.length?db.agents.slice(0,4).map(a=>row(a.name,a.category+" · "+a.target_customer,a.status,'<button class="small-btn" data-detail="'+a.id+'">Details</button>')).join(""):'<div class="empty">No agent briefs yet. Create the first agent specification.</div>';
-    $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status)).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
-    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started"),'<button class="small-btn" data-detail="'+a.id+'">Details</button> <button class="small-btn" data-preview="'+a.id+'">Run prototype</button> <button class="small-btn" data-listing="'+a.id+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+a.id+'">Rebuild spec</button>')).join(""):'<div class="empty">No agent specifications yet.</div>';
-    $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l),l.status,'<span class="muted">Draft only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
+    $("#recent-runs").innerHTML=db.runs.length?db.runs.slice(0,6).map(r=>row(r.agent_name,r.stage+" · "+(r.error_text||r.created_at),r.status,r.status==="completed"?'<button class="small-btn" data-export-run="'+esc(r.id)+'">Download deliverable</button>':"")).join(""):'<div class="empty">No runs recorded yet. Scheduled research and build jobs will appear here.</div>';
+    $("#factory-list").innerHTML=db.agents.length?db.agents.map(a=>row(a.name,a.description,a.status+" · build "+(a.latest_run_status||"not started")+(a.certification_passed!==null&&a.certification_passed!==undefined?" · certification "+a.certification_passed+"/3":" · not certified"),'<button class="small-btn" data-detail="'+esc(a.id)+'">Details</button> <button class="small-btn" data-preview="'+esc(a.id)+'">Run prototype</button> <button class="small-btn" data-listing="'+esc(a.id)+'">Prepare listing</button> <button class="small-btn" data-rebuild="'+esc(a.id)+'">Rebuild spec</button>'+(a.status==="ready_for_review"?' <button class="small-btn" data-certify="'+esc(a.id)+'">Run 3 tests</button> <button class="small-btn" data-export-package="'+esc(a.id)+'">Download ZIP</button>':''))).join(''):'<div class="empty">No agent specifications yet.</div>';
+    $("#catalog-list").innerHTML=db.listings.length?db.listings.map(l=>row(l.title,l.summary+" · "+priceText(l)+" · version "+(l.agent_version_id||"not pinned"),l.status,l.status==="draft"?'<button class="small-btn" data-publish-listing="'+esc(l.id)+'">Publish catalogue listing</button>':'<span class="muted">Catalogue only</span>')).join(""):'<div class="empty">No listings yet. Create an agent and prepare a draft listing.</div>';
+    $("#catalog-list").querySelectorAll("[data-publish-listing]").forEach(button=>button.addEventListener("click",()=>publishListing(button.dataset.publishListing,button)));
+    const interestFilter=$("#interest-filter")?.value||"";
+    const visibleInterests=db.interests.filter(item=>!interestFilter||item.status===interestFilter);
+    $("#interest-count").textContent=db.interests.filter(item=>item.status==="pending").length+" pending · "+db.interests.length+" total loaded";
+    $("#interest-list").innerHTML=visibleInterests.length?visibleInterests.map(item=>row(item.email,item.listing_title+" · consented "+new Date(String(item.consented_at).replace(" ","T")+"Z").toLocaleString(),item.status,
+      '<button class="small-btn" data-copy-interest="'+esc(item.email)+'">Copy email</button>'+
+      (item.status==="pending"?'<button class="small-btn" data-draft-interest="'+esc(item.id)+'">Prepare email draft</button><button class="small-btn" data-mark-interest="'+esc(item.id)+'">Mark notified</button>':'')+
+      (item.status!=="unsubscribed"?'<button class="small-btn" data-unsubscribe-interest="'+esc(item.id)+'">Unsubscribe</button>':'')
+    )).join(""):'<div class="empty">No launch-interest requests match this filter.</div>';
+    $("#interest-list").querySelectorAll("[data-copy-interest]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyInterest);toast("Email address copied.");}catch{toast("Clipboard unavailable.");}}));
+    $("#interest-list").querySelectorAll("[data-draft-interest]").forEach(button=>button.addEventListener("click",()=>prepareInterestDraft(button.dataset.draftInterest,button)));
+    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
+    $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
+
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
+    const customerCurrent=customerAgentSelect.value;
+    customerAgentSelect.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
+    if(db.agents.some(a=>a.id===customerCurrent))customerAgentSelect.value=customerCurrent;
+    if(customerAgentSelect.value!==customerCurrent)loadCustomerAccess(customerAgentSelect.value);
     const select=$("#promo-agent"), current=select.value;
     select.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+a.id+'">'+esc(a.name)+'</option>').join("");
     if(db.agents.some(a=>a.id===current))select.value=current;
     $("#recent-agents").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     $("#factory-list").querySelectorAll("[data-detail]").forEach(b=>b.addEventListener("click",()=>showAgent(b.dataset.detail)));
     document.querySelectorAll("[data-rebuild]").forEach(b=>b.addEventListener("click",()=>rebuild(b.dataset.rebuild)));
+    document.querySelectorAll("[data-export-package]").forEach(b=>b.addEventListener("click",()=>downloadAgentPackage(b.dataset.exportPackage)));
+    document.querySelectorAll("[data-certify]").forEach(b=>b.addEventListener("click",()=>certifyAgent(b.dataset.certify,b)));
     document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
+    document.querySelectorAll("[data-export-run]").forEach(b=>b.addEventListener("click",()=>downloadRun(b.dataset.exportRun)));
+  }
+
+  const customerAgentSelect=$("#customer-agent");
+  const customerVersionSelect=$("#customer-version");
+  let issuedCustomerToken="";
+  let customerVersions=[];
+  function publishedVersionIds(agentId){
+    return new Set(db.listings.filter(l=>l.agent_id===agentId&&l.status==="published"&&l.agent_version_id).map(l=>l.agent_version_id));
+  }
+  async function loadCustomerAccess(agentId){
+    const credentials=$("#customer-credentials"), executions=$("#customer-executions");
+    if(!agentId){const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    const runnerLink=$("#customer-runner-link");
+    if(runnerLink){const target=new URL("/agent-factory/customer.html",window.location.origin);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
+    credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
+    try{
+      const [versions,keys,runs]=await Promise.all([
+        api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
+        api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials"),
+        api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30")
+      ]);
+      const allowed=publishedVersionIds(agentId);
+      customerVersions=versions.filter(v=>allowed.has(v.id));
+      customerVersionSelect.innerHTML='<option value="">Select a published version</option>'+customerVersions.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.version)+' · '+esc(v.created_at||"")+'</option>').join("");
+      if(!customerVersions.length)customerVersionSelect.innerHTML='<option value="">No published version available</option>';
+      credentials.innerHTML=keys.length?keys.map(k=>row(k.label||"Customer credential","Version "+(customerVersions.find(v=>v.id===k.agent_version_id)?.version||k.agent_version_id)+" · "+Number(k.runs_used||0)+"/"+Number(k.max_runs||0)+" runs · "+(k.expires_at?"Expires "+k.expires_at:"No expiry"),k.status+(k.revoked_at?" · revoked":"")+(k.last_used_at?" · last used "+k.last_used_at:""),k.status==="active"?'<button class="small-btn" data-revoke-key="'+esc(k.id)+'">Revoke</button>':"")).join(""):'<div class="empty">No customer credentials issued for this agent.</div>';
+      credentials.querySelectorAll("[data-revoke-key]").forEach(b=>b.addEventListener("click",()=>revokeCustomerCredential(b.dataset.revokeKey,b)));
+      executions.innerHTML=runs.length?runs.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"") ,r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+    }catch(error){credentials.textContent="Could not load customer access: "+error.message;executions.textContent="Execution history unavailable.";customerVersionSelect.innerHTML='<option value="">Versions unavailable</option>';}
+  }
+  customerAgentSelect.addEventListener("change",()=>{issuedCustomerToken="";$("#customer-token-panel").hidden=true;loadCustomerAccess(customerAgentSelect.value);});
+  $("#customer-credential-form").addEventListener("submit",async e=>{
+    e.preventDefault();const agentId=customerAgentSelect.value;if(!agentId){toast("Select an agent first.");return;}
+    const f=new FormData(e.currentTarget),expires=String(f.get("expiresAt")||"");
+    const button=$("#issue-customer-credential");button.disabled=true;button.textContent="Issuing…";
+    try{
+      const result=await api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials",{method:"POST",body:JSON.stringify({versionId:f.get("versionId"),label:f.get("label"),maxRuns:Number(f.get("maxRuns")),expiresAt:expires?new Date(expires+"T23:59:59.000Z").toISOString():null})});
+      issuedCustomerToken=String(result.credential?.token||"");
+      if(!issuedCustomerToken)throw new Error("The server did not return a credential token.");
+      $("#customer-token").textContent=issuedCustomerToken;$("#customer-token-note").textContent=result.note||"Copy this token now. It will not be shown again.";$("#customer-token-panel").hidden=false;
+      await loadCustomerAccess(agentId);toast("Customer credential issued. Copy it before leaving this page.");
+    }catch(error){toast(error.message||"Credential could not be issued.");}
+    finally{button.disabled=false;button.textContent="Issue customer credential";}
+  });
+  $("#copy-customer-token").addEventListener("click",async()=>{
+    if(!issuedCustomerToken)return;
+    try{await navigator.clipboard.writeText(issuedCustomerToken);toast("Credential copied.");}
+    catch{toast("Clipboard unavailable. Select and copy the credential shown above.");}
+  });
+  async function revokeCustomerCredential(id,button){
+    if(!window.confirm("Revoke this customer credential? Existing access will stop immediately."))return;
+    button.disabled=true;
+    try{const result=await api("/api/agent-factory/customer-credentials/"+encodeURIComponent(id),{method:"DELETE"});if(!result.revoked)throw new Error("Credential was not revoked.");await loadCustomerAccess(customerAgentSelect.value);toast("Customer credential revoked.");}
+    catch(error){toast(error.message||"Could not revoke credential.");button.disabled=false;}
   }
   function priceText(l){const values=[];if(l.one_time_price_minor)values.push("₹"+(l.one_time_price_minor/100).toFixed(0)+" one-time");if(l.monthly_price_minor)values.push("₹"+(l.monthly_price_minor/100).toFixed(0)+"/month");return values.join(" · ")||"Pricing to be set";}
   $("#research-search-form").addEventListener("submit",async e=>{
@@ -118,9 +193,68 @@
     catch(error){toast(error.message);}
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
+  async function prepareInterestDraft(id,button){
+    button.disabled=true;button.textContent="Preparing…";
+    try{
+      const result=await api("/api/agent-factory/marketplace-interest/"+encodeURIComponent(id)+"/draft",{method:"POST",body:"{}"});
+      const preview=$("#interest-draft-preview");preview.hidden=false;
+      preview.innerHTML='<h3>Unsent launch email draft</h3><p class="muted">Recipient: '+esc(result.recipient)+' · '+esc(result.note)+'</p><label>Subject<input readonly value="'+esc(result.draft.subject)+'"></label><label>Message<textarea readonly rows="10">'+esc(result.draft.text)+'</textarea></label><button class="small-btn" id="copy-interest-draft">Copy complete email</button>';
+      $("#copy-interest-draft").addEventListener("click",async()=>{try{await navigator.clipboard.writeText("To: "+result.recipient+"\\nSubject: "+result.draft.subject+"\\n\\n"+result.draft.text);toast("Email draft copied. It has not been sent.");}catch{toast("Clipboard unavailable.");}});
+      toast("Unsent draft prepared and audit-logged.");
+    }catch(error){toast(error.message||"Could not prepare draft.");}
+    finally{button.disabled=false;button.textContent="Prepare email draft";}
+  }
+  async function updateInterest(id,status){
+    const prompt=status==="notified"?"Confirm that you already sent this one-time launch email outside this dashboard. This only records the action; it will not send an email.":"Unsubscribe this address so it is excluded from future launch notices?";
+    if(!window.confirm(prompt))return;
+    try{await api("/api/agent-factory/marketplace-interest",{method:"PATCH",body:JSON.stringify({id,status})});db.interests=await api("/api/agent-factory/marketplace-interest");render();toast(status==="notified"?"Manual notification recorded.":"Address unsubscribed.");}
+    catch(error){toast(error.message||"Could not update launch interest.");}
+  }
+
+  async function publishListing(id,button){
+    if(!window.confirm("Publish this reviewed version in the public catalogue? This does not enable checkout, payments, or customer delivery."))return;
+    button.disabled=true;button.textContent="Checking release…";
+    try{
+      const result=await api("/api/agent-factory/listings/"+encodeURIComponent(id)+"/publish",{method:"POST",body:"{}"});
+      await refresh();
+      toast(result.note||"Listing published in the public catalogue.");
+    }catch(error){toast(error.message||"Listing could not be published.");}
+    finally{button.disabled=false;button.textContent="Publish catalogue listing";}
+  }
   async function rebuild(id){try{await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/build",{method:"POST",body:"{}"});await refresh();toast("Specification rebuild queued.");}catch(error){toast(error.message);}}
+
+  async function certifyAgent(id,button){
+    if(button){button.disabled=true;button.textContent="Testing…";}
+    try{
+      const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/certify",{method:"POST",body:JSON.stringify({})});
+      alert("Acceptance certification: "+result.status.toUpperCase()+"\nPassed: "+result.passed+"/3\nFailed: "+result.failed+"\n\n"+result.results.map(item=>(item.passed?"PASS":"FAIL")+" · "+item.test+(item.issues.length?" ("+item.issues.join(", ")+")":"")).join("\n")+"\n\n"+result.note);
+      await refresh();
+    }catch(error){toast(error.message||"Certification failed.");}
+    finally{if(button){button.disabled=false;button.textContent="Run 3 tests";}}
+  }
+  async function downloadAgentPackage(id){
+    try{
+      const response=await fetch(API_BASE+"/api/agent-factory/agents/"+encodeURIComponent(id)+"/package.zip",{headers:token?{authorization:"Bearer "+token}:{}});
+      if(!response.ok){let message="Could not export this agent package.";try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+      const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+      const disposition=response.headers.get("content-disposition")||"",match=disposition.match(/filename="([^"]+)"/i);
+      link.href=url;link.download=match?match[1]:"agent-package.zip";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      toast("Reviewed agent package ZIP downloaded.");
+    }catch(error){toast(error.message||"Package export failed.");}
+  }
+  async function downloadRun(id){
+    try{
+      const response=await fetch(API_BASE+"/api/agent-factory/runs/"+encodeURIComponent(id)+"/markdown",{headers:token?{authorization:"Bearer "+token}:{}});
+      if(!response.ok){let message="Could not export this run.";try{message=(await response.json()).error||message;}catch{}throw new Error(message);}
+      const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement("a");
+      const disposition=response.headers.get("content-disposition")||"",match=disposition.match(/filename="([^"]+)"/i);
+      link.href=url;link.download=match?match[1]:"agent-deliverable.md";document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+      toast("Deliverable downloaded.");
+    }catch(error){toast(error.message||"Export failed.");}
+  }
   async function previewAgent(id){const input=window.prompt("Describe a task to test this agent prototype:");if(!input)return;try{const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/preview",{method:"POST",body:JSON.stringify({input})});alert(result.output+"\\n\\n"+result.note);await refresh();}catch(error){toast(error.message);}}
   function showAgent(id){const a=db.agents.find(x=>x.id===id);if(!a)return;let spec={};try{spec=JSON.parse(a.workflow_json||"{}");}catch{};alert("AGENT SPECIFICATION\n\n"+a.name+"\nCategory: "+a.category+"\nStatus: "+a.status+"\nTarget: "+a.target_customer+"\n\n"+(spec.product_summary||a.description)+"\n\nWorkflow steps: "+(spec.workflow_steps||[]).map(x=>x.step).join(" → ")+"\n\nAcceptance tests: "+((spec.acceptance_tests||[]).length)+"\n\nThis is a generated product specification, not runnable software. Executable build and runtime tests are still pending.");}
   async function copyPromotion(id){const p=db.promotions.find(x=>x.id===id);if(!p)return;try{await navigator.clipboard.writeText(p.content);toast("Promotion draft copied.");}catch{toast("Clipboard unavailable. Open the draft details from the list.");}}
+  $("#interest-filter")?.addEventListener("change",()=>render());
   verifySession();
 })();

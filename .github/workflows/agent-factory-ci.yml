@@ -12,8 +12,50 @@ on:
       - "worker/agent-factory-relevance.test.mjs"
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
+      - "worker/agent-factory-certification.js"
+      - "worker/agent-factory-certification.test.mjs"
+      - "worker/agent-factory-public-demo.js"
+      - "worker/agent-factory-marketplace.js"
+      - "worker/agent-factory-marketplace.test.mjs"
+      - "worker/agent-factory-interest.js"
+      - "worker/agent-factory-interest.test.mjs"
+      - "worker/agent-factory-interest-admin.js"
+      - "worker/agent-factory-interest-admin.test.mjs"
+      - "worker/agent-factory-notification-draft.js"
+      - "worker/agent-factory-notification-draft.test.mjs"
+      - "worker/agent-factory-promotion.js"
+      - "worker/agent-factory-promotion.test.mjs"
+      - "worker/migrations/0023_agent_marketplace_interest.sql"
+      - "public/agent-marketplace/product.html"
+      - "public/agent-marketplace/seo.js"
+      - "public/agent-marketplace/seo.test.mjs"
+      - "scripts/generate-agent-marketplace-sitemap.mjs"
+      - "scripts/generate-agent-marketplace-sitemap.test.mjs"
+      - "public/agent-marketplace/product.js"
+      - "worker/agent-factory-public-demo.test.mjs"
+      - "worker/agent-factory-customer-access.js"
+      - "worker/agent-factory-customer-access.test.mjs"
+      - "worker/agent-factory-customer-runtime.js"
+      - "worker/agent-factory-customer-runtime.test.mjs"
+      - "worker/agent-factory-customer-idempotency.js"
+      - "worker/agent-factory-customer-idempotency.test.mjs"
+      - "worker/migrations/0022_agent_customer_execution_idempotency.sql"
+      - "worker/migrations/0019_agent_demo_version_usage.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
+      - "worker/agent-factory-templates.js"
+      - "worker/agent-factory-templates.test.mjs"
+      - "worker/agent-factory-executors.js"
+      - "worker/agent-factory-executors.test.mjs"
+      - "worker/agent-factory-deliverable.js"
+      - "worker/agent-factory-deliverable.test.mjs"
+      - "worker/agent-factory-release.js"
+      - "worker/agent-factory-release.test.mjs"
+      - "worker/migrations/0017_agent_versions_and_publication.sql"
+      - "worker/migrations/0018_agent_run_recovery.sql"
+      - "worker/migrations/0020_agent_customer_access.sql"
+      - "worker/migrations/0021_agent_customer_execution_runs.sql"
+      - "worker/migrations/0022_agent_customer_execution_idempotency.sql"
       - "worker/agent-factory-research.test.mjs"
       - "worker/ai-model-config.test.mjs"
       - "wrangler.businessfix.toml"
@@ -21,12 +63,57 @@ on:
       - "public/agent-marketplace/styles.css"
       - "worker/migrations/0016_agent_public_demo_usage.sql"
       - ".github/workflows/agent-factory-ci.yml"
+      - "public/agent-factory/app.js"
+      - "public/agent-factory/index.html"
+      - "public/agent-factory/customer.html"
+      - "public/agent-factory/customer.js"
+      - "wrangler.toml"
+      - "worker/agent-factory-package.test.mjs"
+      - "worker/agent-factory-package.js"
+      - "worker/agent-factory-artifacts.js"
+      - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/agent-factory-sandbox-policy.js"
+      - "worker/agent-factory-sandbox-policy.test.mjs"
+      - "worker/migrations/0024_agent_factory_artifacts.sql"
+      - "worker/agent-factory-portable-runtime.test.mjs"
+      - "worker/agent-factory-portable-runtime.js"
+      - "sandbox/agent-runtime/**"
   pull_request:
     branches: [main]
     paths:
+      - "worker/agent-factory-customer-access.js"
+      - "worker/agent-factory-customer-access.test.mjs"
+      - "worker/agent-factory-customer-runtime.js"
+      - "worker/agent-factory-customer-runtime.test.mjs"
+      - "worker/agent-factory-customer-idempotency.js"
+      - "worker/agent-factory-customer-idempotency.test.mjs"
+      - "worker/migrations/0020_agent_customer_access.sql"
+      - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/index.js"
+      - "worker/agent-factory-public-demo.js"
+      - "worker/agent-factory-public-demo.test.mjs"
+      - "worker/agent-factory-marketplace.js"
+      - "worker/agent-factory-marketplace.test.mjs"
+      - "public/agent-marketplace/app.js"
+      - "public/agent-marketplace/styles.css"
+      - "public/agent-marketplace/product.html"
+      - "public/agent-marketplace/product.js"
+      - "public/agent-marketplace/seo.js"
+      - "public/agent-marketplace/seo.test.mjs"
+      - "scripts/generate-agent-marketplace-sitemap.mjs"
+      - "scripts/generate-agent-marketplace-sitemap.test.mjs"
+      - "worker/agent-factory-certification.js"
+      - "worker/agent-factory-certification.test.mjs"
+      - "worker/agent-factory-promotion.js"
+      - "worker/agent-factory-promotion.test.mjs"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
+      - "worker/agent-factory-templates.js"
+      - "worker/agent-factory-templates.test.mjs"
+      - "worker/agent-factory-executors.js"
+      - "worker/agent-factory-executors.test.mjs"
+      - "worker/agent-factory-deliverable.js"
+      - "worker/agent-factory-deliverable.test.mjs"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
@@ -34,7 +121,26 @@ on:
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
       - ".github/workflows/agent-factory-ci.yml"
+      - "worker/agent-factory-release.js"
+      - "worker/agent-factory-release.test.mjs"
+      - "worker/migrations/0017_agent_versions_and_publication.sql"
+      - "worker/migrations/0018_agent_run_recovery.sql"
 
+      - "public/agent-factory/app.js"
+      - "public/agent-factory/index.html"
+      - "public/agent-factory/customer.html"
+      - "public/agent-factory/customer.js"
+      - "wrangler.toml"
+      - "worker/agent-factory-package.test.mjs"
+      - "worker/agent-factory-package.js"
+      - "worker/agent-factory-artifacts.js"
+      - "worker/agent-factory-artifacts.test.mjs"
+      - "worker/agent-factory-sandbox-policy.js"
+      - "worker/agent-factory-sandbox-policy.test.mjs"
+      - "worker/migrations/0024_agent_factory_artifacts.sql"
+      - "worker/agent-factory-portable-runtime.test.mjs"
+      - "worker/agent-factory-portable-runtime.js"
+      - "sandbox/agent-runtime/**"
 permissions:
   contents: read
 
@@ -49,6 +155,8 @@ jobs:
       - name: Validate Worker syntax
         run: |
           node --check worker/index.js
+          node --check public/agent-factory/app.js
+          node --check public/agent-factory/customer.js
           node --check worker/public-search-results.js
           node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
@@ -56,11 +164,69 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
           node --check worker/agent-factory-source.js
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
+          node --check worker/agent-factory-certification.js
+          node --experimental-default-type=module --test worker/agent-factory-certification.test.mjs
+          node --check worker/agent-factory-customer-access.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-access.test.mjs
+          node --check worker/agent-factory-customer-runtime.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-runtime.test.mjs
+          node --check worker/agent-factory-customer-idempotency.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-idempotency.test.mjs
+          test -s worker/migrations/0020_agent_customer_access.sql
+          test -s worker/migrations/0021_agent_customer_execution_runs.sql
+          test -s worker/migrations/0022_agent_customer_execution_idempotency.sql
+          node --check worker/agent-factory-public-demo.js
+          node --experimental-default-type=module --test worker/agent-factory-public-demo.test.mjs
+          node --check worker/agent-factory-marketplace.js
+          node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
+          node --check worker/agent-factory-interest.js
+          node --experimental-default-type=module --test worker/agent-factory-interest.test.mjs
+          node --check worker/agent-factory-interest-admin.js
+          node --experimental-default-type=module --test worker/agent-factory-interest-admin.test.mjs
+          node --check worker/agent-factory-notification-draft.js
+          node --experimental-default-type=module --test worker/agent-factory-notification-draft.test.mjs
+          node --check worker/agent-factory-promotion.js
+          node --experimental-default-type=module --test worker/agent-factory-promotion.test.mjs
+          test -s worker/migrations/0023_agent_marketplace_interest.sql
+          node --check public/agent-marketplace/app.js
+          node --experimental-default-type=module --check public/agent-marketplace/product.js
+          node --experimental-default-type=module --check public/agent-marketplace/seo.js
+          node --experimental-default-type=module --test public/agent-marketplace/seo.test.mjs
+          node --test scripts/generate-agent-marketplace-sitemap.test.mjs
+          node --experimental-default-type=module --check public/agent-marketplace/product.js
+          test -s worker/migrations/0019_agent_demo_version_usage.sql
           node --check worker/agent-factory-runtime.js
+          node --check worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
+          node --check worker/agent-factory-templates.js
+          node --experimental-default-type=module --test worker/agent-factory-templates.test.mjs
+          node --check worker/agent-factory-executors.js
+          node --experimental-default-type=module --test worker/agent-factory-executors.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-package.test.mjs
+          node --check worker/agent-factory-artifacts.js
+          node --experimental-default-type=module --test worker/agent-factory-artifacts.test.mjs
+          node --check worker/agent-factory-sandbox-policy.js
+          node --experimental-default-type=module --test worker/agent-factory-sandbox-policy.test.mjs
+          node --check worker/agent-factory-portable-runtime.js
+          node --experimental-default-type=module --test worker/agent-factory-portable-runtime.test.mjs
+          node --check sandbox/agent-runtime/worker.js
+          node --experimental-default-type=module --test sandbox/agent-runtime/policy.test.mjs sandbox/agent-runtime/harness.test.mjs
+          node --check worker/agent-factory-deliverable.js
+          node --experimental-default-type=module --test worker/agent-factory-deliverable.test.mjs
+          node --check worker/agent-factory-release.js
+          node --experimental-default-type=module --test worker/agent-factory-release.test.mjs
+          test -s worker/migrations/0017_agent_versions_and_publication.sql
           node --experimental-default-type=module --test worker/ai-model-config.test.mjs
           node --check public/agent-marketplace/app.js
           test -s worker/migrations/0016_agent_public_demo_usage.sql
+          test -s worker/migrations/0018_agent_run_recovery.sql
+      - name: Build and smoke-test isolated sandbox container
+        run: |
+          docker build --pull -t agent-factory-sandbox-ci -f sandbox/agent-runtime/Dockerfile sandbox/agent-runtime
+          docker run --rm --network none --memory=256m --cpus=0.0625 --read-only \
+            --tmpfs /workspace:rw,nosuid,nodev,size=1m --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+            --entrypoint sh agent-factory-sandbox-ci -lc \
+            "printf '%s' \"return 'sandbox-smoke-ok';\" > /workspace/agent-code.js && printf '%s' '{\"input\":\"offline smoke test\"}' > /workspace/task-input.json && /usr/bin/timeout --signal=KILL 12s node --max-old-space-size=128 /opt/agent-factory/harness.mjs"
       - name: Test Agent Factory research rotation
         run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
       - name: Run existing business discovery regression tests

@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
+
+const manifest = (tools=[{name:"calculator",permission:"local_only",purpose:"Calculate safely"}]) => ({
+  format:"openai-agent-factory-package",
+  agent:{name:"Portable Report Agent",description:"Create a small report."},
+  specification:{
+    workflow_steps:[{step:"Calculate",input:"Numbers",action:"Calculate safely",output:"Total"}],
+    required_inputs:["Numbers"],limitations:["No external write actions"],allowed_tools:tools
+  }
+});
+
+test("runs a model-adapted agent and enforces the local calculator tool", async () => {
+  const prompts=[];
+  const runtime=createAgentRuntime(manifest(),{generate:async message=>{
+    prompts.push(message);
+    return prompts.length===1
+      ? JSON.stringify({tool_calls:[{name:"calculator",args:{expression:"6 * 7"}}]})
+      : "The calculated total is 42.";
+  }});
+  const result=await runtime.run("Calculate 6 times 7");
+  assert.equal(result.output,"The calculated total is 42.");
+  assert.equal(result.toolResults[0].result.value,42);
+  assert.equal(result.mode,"tool-assisted");
+});
+
+test("requires explicit host adapter for public search and blocks undeclared tools", async () => {
+  assert.throws(()=>createAgentRuntime(manifest([{name:"public_web_search",permission:"read_only",purpose:"Search public sources"}]),{generate:async()=>"ok"}),/adapter is required/);
+  const runtime=createAgentRuntime(manifest(),{generate:async()=>JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"example.com"}}]})});
+  const result=await runtime.run("Search example.com");
+  assert.match(result.toolResults[0].error,/not declared/);
+});
+
+test("rejects unsafe manifest permissions, malformed model plans and oversized input", async () => {
+  assert.throws(()=>createAgentRuntime(manifest([{name:"send_email",permission:"write"}]),{generate:async()=>"ok"}),/unsupported.*tool|unsupported, duplicate/i);
+  const runtime=createAgentRuntime(manifest(),{generate:async()=>"Here is a plain answer."});
+  assert.equal((await runtime.run("A safe task")).mode,"model-only");
+  await assert.rejects(()=>runtime.run("x".repeat(4001)),/4,000/);
+});
+
+test("rejects duplicate tools, malformed manifest records and missing required arrays", () => {
+  assert.throws(()=>createAgentRuntime(manifest([
+    {name:"calculator",permission:"local_only",purpose:"Calculate"},
+    {name:"calculator",permission:"local_only",purpose:"Duplicate"}
+  ]),{generate:async()=>"ok"}),/duplicate/);
+  const malformed=manifest();
+  malformed.specification.required_inputs=null;
+  assert.throws(()=>createAgentRuntime(malformed,{generate:async()=>"ok"}),/Invalid Agent Factory manifest/);
+  const malformedTool=manifest([{name:"calculator",permission:"local_only"}]);
+  malformedTool.specification.allowed_tools[0].purpose=42;
+  assert.throws(()=>createAgentRuntime(malformedTool,{generate:async()=>"ok"}),/unsupported/);
+});
+
+
+test("passes trusted host instructions to the model and adapts read-only search", async () => {
+  const prompts=[];
+  const searches=[];
+  const runtime=createAgentRuntime(manifest([
+    {name:"public_web_search",permission:"read_only",purpose:"Search public sources"}
+  ]),{
+    instructions:"Return a concise evidence-led report.",
+    generate:async message=>{
+      prompts.push(message);
+      return prompts.length===1
+        ? JSON.stringify({tool_calls:[{name:"public_web_search",args:{query:"customer support automation"}}]})
+        : "## Findings\nPublic evidence is limited.";
+    },
+    tools:{public_web_search:async ({query,limit})=>{
+      searches.push({query,limit});
+      return [{title:"Example source",url:"https://example.com/report",snippet:"Public evidence"}];
+    }}
+  });
+  const result=await runtime.run("Research customer support automation");
+  assert.equal(searches.length,1);
+  assert.equal(searches[0].query,"customer support automation");
+  assert.equal(searches[0].limit,4);
+  assert.match(prompts[0].system,/Trusted host execution contract/);
+  assert.equal(result.mode,"tool-assisted");
+  assert.equal(result.toolResults[0].result[0].url,"https://example.com/report");
+});
+
+test("rejects oversized trusted host instructions before execution", () => {
+  assert.throws(()=>createAgentRuntime(manifest(),{
+    instructions:"x".repeat(4001),
+    generate:async ()=>"unused"
+  }),/4,000 characters/);
+});
+
+
+test("does not execute malformed or over-budget model tool plans", async () => {
+  let searchCalls=0;
+  const runtime=createAgentRuntime(manifest([
+    {name:"public_web_search",permission:"read_only",purpose:"Search public sources"}
+  ]),{
+    generate:async ()=>JSON.stringify({tool_calls:[
+      {name:"public_web_search",args:{query:"automation buyer research"},unexpected:"blocked"},
+      {name:"public_web_search",args:{query:"another search"}}
+    ]}),
+    tools:{public_web_search:async ()=>{searchCalls++;return [];}}
+  });
+  const result=await runtime.run("Research automation buyers");
+  assert.equal(searchCalls,0);
+  assert.equal(result.mode,"model-only");
+  assert.deepEqual(result.toolResults,[]);
+});

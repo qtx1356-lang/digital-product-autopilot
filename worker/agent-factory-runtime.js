@@ -74,10 +74,11 @@ export function reviewAgentFactorySpecification(spec) {
     nonEmptyText(step.action, 500) &&
     nonEmptyText(step.output, 300)
   );
-  const testsValid = tests.length >= 3 && tests.length <= 12 && tests.every(test =>
-    test && typeof test === "object" &&
-    nonEmptyText(test.test, 300) &&
-    nonEmptyText(test.expected, 300)
+  const testsValid = tests.length === 3 && tests.every(test =>
+    test && typeof test === "object" && !Array.isArray(test) &&
+    nonEmptyText(test.test, 240) && nonEmptyText(test.input, 1000) &&
+    Array.isArray(test.expected_contains) && test.expected_contains.length >= 1 && test.expected_contains.length <= 3 && test.expected_contains.every(item => nonEmptyText(item, 100)) &&
+    (test.forbidden_contains === undefined || (Array.isArray(test.forbidden_contains) && test.forbidden_contains.length <= 3 && test.forbidden_contains.every(item => nonEmptyText(item, 100))))
   );
   const checks = [
     { name: "product summary", passed: nonEmptyText(value.product_summary, 1200) },
@@ -86,7 +87,7 @@ export function reviewAgentFactorySpecification(spec) {
     { name: "supported least-privilege tools", passed: tools.length <= 2 && supportedTools && uniqueTools },
     { name: "forbidden actions", passed: textArray(value.forbidden_actions, 3, 20) },
     { name: "human approval points", passed: textArray(value.human_approval_points, 1, 12) },
-    { name: "testable acceptance criteria", passed: testsValid },
+    { name: "three executable acceptance scenarios", passed: testsValid },
     { name: "data handling rules", passed: textArray(value.data_handling, 1, 12) },
     { name: "limitations", passed: textArray(value.limitations, 1, 12) },
     { name: "release checklist", passed: textArray(value.release_checklist, 2, 15) }
@@ -131,8 +132,102 @@ export function reviewAgentFactorySpecification(spec) {
     allowedTools: tools.filter(tool => tool && Object.hasOwn(TOOL_POLICIES, String(tool.name || "")) && nonEmptyText(tool.purpose, 300) && tool.permission === TOOL_POLICIES[tool.name]),
     report: {
       type: "agent_specification_and_runtime_safety_review",
-      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not execute narrative acceptance tests, prove overall task quality, test live web search, or certify production security.",
+      note: "This review validates specification structure, the built-in tool allowlist and deterministic local calculator safety checks where enabled. It executes only declared task-specific calculator runtime tests plus fixed calculator safety checks. It does not prove overall task quality, test live web search, or certify production security.",
       checks: checks.map(check => ({ ...check }))
     }
+  };
+}
+
+
+const AGENT_TOOL_ARGUMENTS = Object.freeze({
+  calculator: new Set(["expression"]),
+  public_web_search: new Set(["query"])
+});
+
+export async function executeAgentFactoryToolCalls({ calls, allowedTools, invokeTool, maxCalls = 2 } = {}) {
+  if (typeof invokeTool !== "function") throw new Error("A tool executor is required.");
+  const declared = new Set((Array.isArray(allowedTools) ? allowedTools : [])
+    .map(item => typeof item === "string" ? item : String(item?.name || ""))
+    .filter(name => Object.hasOwn(AGENT_TOOL_ARGUMENTS, name)));
+  const requested = Array.isArray(calls) ? calls : [];
+  const limit = Math.max(0, Math.min(2, Number.isFinite(maxCalls) ? Math.floor(maxCalls) : 2));
+  const results = [];
+  let rejected = 0;
+  for (const call of requested.slice(0, limit)) {
+    const name = String(call?.name || "");
+    const args = call?.args;
+    if (!declared.has(name) || !args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(key => !AGENT_TOOL_ARGUMENTS[name].has(key))) {
+      results.push({ name: name.slice(0, 80), error: "Tool is not enabled or its arguments are not permitted." });
+      rejected++;
+      continue;
+    }
+    const value = String(args[name === "calculator" ? "expression" : "query"] || "").trim();
+    const valid = name === "calculator" ? value.length > 0 && value.length <= 120 : value.length >= 4 && value.length <= 240;
+    if (!valid) {
+      results.push({ name, error: "Tool input is missing or outside the allowed length." });
+      rejected++;
+      continue;
+    }
+    try {
+      const result = await invokeTool(name, { [name === "calculator" ? "expression" : "query"]: value });
+      results.push({ name, result });
+    } catch (error) {
+      results.push({ name, error: String(error?.message || error).slice(0, 300) });
+    }
+  }
+  return { results, attempted: Math.min(requested.length, limit), rejected, truncated: requested.length > limit };
+}
+
+
+export function parseAgentToolPlan(text) {
+  if (typeof text !== "string" || text.length > 12000) return { valid:false, reason:"Model tool plan is missing or too large." };
+  const source = text.trim();
+  if (!source.startsWith("{") || !source.endsWith("}")) return { valid:false, reason:"Tool plan must be a single JSON object." };
+  let value;
+  try { value = JSON.parse(source); } catch { return { valid:false, reason:"Tool plan JSON is malformed." }; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { valid:false, reason:"Tool plan must be an object." };
+  const keys = Object.keys(value);
+  if (keys.some(key => !["tool_calls","message"].includes(key))) return { valid:false, reason:"Tool plan contains unsupported fields." };
+  if (!Array.isArray(value.tool_calls) || value.tool_calls.length > 2) return { valid:false, reason:"Tool plan exceeds the two-call limit or has no tool_calls array." };
+  if (value.message !== undefined && (typeof value.message !== "string" || value.message.length > 1000)) return { valid:false, reason:"Tool plan message is invalid." };
+  for (const call of value.tool_calls) {
+    if (!call || typeof call !== "object" || Array.isArray(call) ||
+        Object.keys(call).some(key => !["name","args"].includes(key)) ||
+        typeof call.name !== "string" || !call.args || typeof call.args !== "object" || Array.isArray(call.args)) {
+      return { valid:false, reason:"Tool call has an unsupported structure." };
+    }
+  }
+  return { valid:true, toolCalls:value.tool_calls, message:value.message || "" };
+}
+
+export function validateAgentExecutionInput(input) {
+  if (typeof input !== "string") return { valid: false, error: "Task input must be plain text." };
+  const value = input.trim();
+  if (!value) return { valid: false, error: "Enter a task or question to run this agent." };
+  if (value.length > 4000) return { valid: false, error: "Task input is too long. Maximum length is 4,000 characters." };
+  if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value)) return { valid: false, error: "Task input contains unsupported control characters." };
+  return { valid: true, value };
+}
+
+export function summarizeAgentRun(run) {
+  if (!run || typeof run !== "object") return null;
+  const safeJson = value => {
+    if (typeof value !== "string" || !value) return {};
+    try { const parsed = JSON.parse(value); return parsed && typeof parsed === "object" ? parsed : {}; }
+    catch { return {}; }
+  };
+  return {
+    id: String(run.id || ""),
+    agentId: String(run.agent_id || ""),
+    agentName: String(run.agent_name || ""),
+    stage: String(run.stage || ""),
+    status: String(run.status || ""),
+    input: safeJson(run.input_json),
+    output: safeJson(run.output_json),
+    error: String(run.error_text || "").slice(0,400),
+    createdAt: run.created_at || null,
+    startedAt: run.started_at || null,
+    finishedAt: run.finished_at || null,
+    attemptCount: Math.max(0, Number(run.attempt_count) || 0)
   };
 }

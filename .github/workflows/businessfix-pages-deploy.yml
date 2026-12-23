@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'public/**'
+      - 'scripts/generate-agent-marketplace-sitemap.mjs'
       - '.github/workflows/businessfix-pages-deploy.yml'
 
 permissions:
@@ -37,6 +38,10 @@ jobs:
           node --check public/freelancing.js
           node --check public/agent-factory/app.js
           node --check public/agent-marketplace/app.js
+          node --experimental-default-type=module --check public/agent-marketplace/product.js
+          node --experimental-default-type=module --check public/agent-marketplace/seo.js
+          node --experimental-default-type=module --test public/agent-marketplace/seo.test.mjs
+          node --test scripts/generate-agent-marketplace-sitemap.test.mjs
           grep -qi 'Agent Factory' public/agent-factory/index.html
           grep -qi "BusinessFix AI" public/freelancing.html
           echo "BusinessFix dashboard entry point and required assets are present."
@@ -45,6 +50,9 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
+
+      - name: Generate sitemap from published marketplace listings
+        run: node scripts/generate-agent-marketplace-sitemap.mjs
 
       - name: Check Cloudflare deployment secret
         env:
@@ -97,4 +105,6 @@ jobs:
           curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" | grep -q "Sign in to Agent Factory"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" | grep -q "Meet your next"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" | grep -q "api/agent-marketplace/listings"
+          curl --fail --silent --show-error "$DEPLOY_URL/robots.txt" | grep -q "sitemap.xml"
+          curl --fail --silent --show-error "$DEPLOY_URL/sitemap.xml" | grep -q "<urlset"
           echo "Agent Factory and public marketplace smoke tests passed."

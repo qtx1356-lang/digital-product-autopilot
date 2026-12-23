@@ -52,16 +52,32 @@
         <div class="form-foot"><span class="muted">Creates a reviewed specification and queues an AI-assisted design pass. It does not generate executable software or run production code.</span><button class="primary" type="submit">Create agent specification ↗</button></div>
       </form>
       <div class="panel"><div class="panel-head"><div><h2>Build queue</h2><p>Queued and reviewed agent specifications.</p></div><button class="secondary-btn" id="process-build-queue" type="button">Process next build now ↻</button></div><div id="factory-list" class="empty">No agent specifications yet.</div></div>
+      <div class="panel form" id="customer-access-panel">
+        <div class="panel-head"><div><h2>Customer access</h2><p>Issue limited credentials for published agent versions and review customer runs.</p></div><span class="tag">Owner controls</span></div>
+        <label>Agent<select id="customer-agent"><option value="">Select an agent</option></select></label>
+        <form id="customer-credential-form" class="form-grid">
+          <label>Published version<select id="customer-version" name="versionId" required><option value="">Select a published version</option></select></label>
+          <label>Credential label<input name="label" maxlength="80" placeholder="e.g. Client workspace"></label>
+          <label>Maximum runs<input name="maxRuns" type="number" min="1" max="10000" value="100" required></label>
+          <label>Expires on (optional)<input name="expiresAt" type="date"></label>
+          <div class="full"><button class="primary" id="issue-customer-credential" type="submit">Issue customer credential</button></div>
+        </form>
+        <div id="customer-token-panel" class="notice" hidden><b>Copy this credential now.</b><p id="customer-token-note">It will not be shown again.</p><code id="customer-token" style="display:block;overflow-wrap:anywhere"></code><button type="button" class="small-btn" id="copy-customer-token">Copy credential</button></div>
+        <p><a id="customer-runner-link" class="link-btn" href="customer.html" target="_blank" rel="noopener noreferrer" hidden>Open customer agent runner ↗</a></p>
+        <h3>Credentials</h3><div id="customer-credentials" class="empty">Select an agent to load its credentials.</div>
+        <h3>Recent customer executions</h3><div id="customer-executions" class="empty">Select an agent to load execution history.</div>
+      </div>
     </section>
     <section class="view" id="view-catalog">
       <div class="page-head"><div class="eyebrow">PRODUCTS · COMMERCE</div><h1>Agent marketplace</h1><p>Review product readiness and prepare listings for one-time or recurring sales.</p></div>
       <div class="notice">Publishing is disabled until product hosting, authentication, payment webhooks, licensing and customer delivery are configured. Draft listings are not purchasable products.</div>
       <div class="panel"><div class="panel-head"><div><h2>Agent catalog</h2><p>All specifications and their release state.</p></div></div><div id="catalog-list" class="empty">Your agent catalog is empty.</div></div>
+      <div class="panel"><div class="panel-head"><div><h2>Launch-interest inbox</h2><p>Visitors who explicitly requested one product-specific availability notice.</p><small id="interest-count" class="muted">Loading requests…</small></div><label class="interest-filter-label">Filter<select id="interest-filter"><option value="">All statuses</option><option value="pending">Pending</option><option value="notified">Notified manually</option><option value="unsubscribed">Unsubscribed</option></select></label></div><div class="notice">No email is sent from this inbox. Copy an address and send manually using your configured mail service. Mark “notified” only after the email has actually been sent.</div><div id="interest-list" class="empty">Loading launch-interest requests…</div><div id="interest-draft-preview" class="panel form" hidden></div></div>
     </section>
     <section class="view" id="view-marketing">
       <div class="page-head"><div class="eyebrow">GROWTH · DISTRIBUTION</div><h1>Marketing studio</h1><p>Prepare useful, platform-specific promotion that answers real questions instead of spamming communities.</p></div>
       <div class="notice">This release creates drafts only. It does not log into Quora, Reddit, LinkedIn or email accounts, and it never auto-posts. Channel APIs, account permissions and compliance checks must be configured first.</div>
-      <div class="two-col"><form class="panel form" id="promo-form"><h2>Create a promotion draft</h2><label>Agent product<select name="agent" id="promo-agent" required><option value="">Select an agent</option></select></label><label>Channel<select name="channel"><option>Quora answer outline</option><option>Reddit discussion contribution</option><option>LinkedIn post</option><option>SEO article brief</option><option>YouTube demo script</option><option>Email launch sequence</option></select></label><label>Audience question / angle<textarea name="angle" rows="3" placeholder="What genuine question or use case will this help with?"></textarea></label><button class="primary" type="submit">Create promotion draft</button></form><div class="panel"><div class="panel-head"><div><h2>Promotion drafts</h2><p>Review before publishing.</p></div></div><div id="promo-list" class="empty">No promotion drafts yet.</div></div></div>
+      <div class="two-col"><form class="panel form" id="promo-form"><h2>Create a promotion draft</h2><label>Agent product<select name="agent" id="promo-agent" required><option value="">Select an agent</option></select></label><label>Channel<select name="channel"><option>Quora answer outline</option><option>Reddit discussion contribution</option><option>LinkedIn post</option><option>SEO article brief</option><option>YouTube demo script</option><option>Email launch sequence</option></select></label><label>Audience question / angle<textarea name="angle" rows="3" minlength="8" maxlength="500" required placeholder="What genuine question or use case will this help with?"></textarea><small>For Quora and Reddit, use a real question you can answer fully. Drafts are never auto-published.</small></label><button class="primary" type="submit">Create promotion draft</button></form><div class="panel"><div class="panel-head"><div><h2>Promotion drafts</h2><p>Review before publishing.</p></div></div><div id="promo-list" class="empty">No promotion drafts yet.</div></div></div>
     </section>
     <section class="view" id="view-settings">
       <div class="page-head"><div class="eyebrow">CONTROL PLANE</div><h1>Automation settings</h1><p>Choose how the future scheduled workflow should behave.</p></div>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Explore a reviewed AI agent, its workflow, supported inputs, limitations and version-specific demo.">
+<meta name="robots" content="index,follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AI Agent Factory">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0b1020">
+<title>AI Agent Product · Agent Factory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top"><a class="brand" href="./"><span class="mark">✳</span> Agent<span>Factory</span></a><nav><a href="./#catalog">Browse agents</a><a class="creator" href="../agent-factory/">Creator portal ↗</a></nav></header>
+<main class="product-page">
+  <p class="crumb"><a href="./">Marketplace</a> / <span id="crumb-title">Product details</span></p>
+  <div id="product-loading" class="loading">Loading the published product version…</div>
+  <section id="product-error" class="empty" hidden><h2>Product unavailable</h2><p id="error-message">This product may have been unpublished or its release could not be loaded.</p><a href="./">Return to marketplace</a></section>
+  <div id="product-content" hidden>
+    <section class="product-hero">
+      <div><span id="product-category" class="category"></span><h1 id="product-title"></h1><p id="product-summary" class="lead"></p><div class="product-meta"><span id="product-version"></span><span id="product-published"></span></div></div>
+      <aside class="price-panel"><span class="eyebrow">PUBLISHED RELEASE</span><strong id="product-price"></strong><p id="product-price-note"></p><span class="version" id="product-version-id"></span><p class="purchase-note">Checkout and automatic paid delivery are not enabled yet. This page provides product information and a limited demo only.</p>
+        <form id="interest-form" class="interest-form">
+          <h3>Request a launch notice</h3>
+          <label for="interest-email">Email address</label>
+          <input id="interest-email" name="email" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com">
+          <label class="interest-consent"><input id="interest-consent" type="checkbox" required> If launch notifications are enabled, email me once when purchase access opens for this agent. No general marketing emails.</label>
+          <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="interest-trap">
+          <button id="interest-submit" class="interest-submit" type="submit">Notify me at launch</button>
+          <p id="interest-status" class="interest-status" role="status" aria-live="polite"></p>
+        </form></aside>
+    </section>
+    <section class="product-section"><h2>What this agent does</h2><p id="product-description"></p><p id="product-purpose"></p><p id="product-customer"></p></section>
+    <section class="product-section"><h2>Workflow</h2><ol id="workflow-steps" class="detail-list"></ol></section>
+    <section class="detail-columns">
+      <div class="product-section"><h2>What you need to provide</h2><ul id="required-inputs" class="detail-list"></ul></div>
+      <div class="product-section"><h2>Capabilities and tools</h2><ul id="allowed-tools" class="detail-list"></ul></div>
+    </section>
+    <section class="detail-columns">
+      <div class="product-section"><h2>Limitations</h2><ul id="limitations" class="detail-list"></ul></div>
+      <div class="product-section"><h2>Safety boundaries</h2><ul id="safety-boundaries" class="detail-list"></ul></div>
+    </section>
+    <section class="demo-section" id="demo">
+      <div><div class="eyebrow">TRY BEFORE YOU BUY</div><h2>Run a limited demo</h2><p>This demo uses the exact published version shown above. It cannot access private accounts or perform external actions.</p></div>
+      <label for="demo-input">Describe a task for this agent</label><textarea id="demo-input" maxlength="2000" rows="4" placeholder="Enter a sample task or question…"></textarea>
+      <button id="demo-run" class="demo-run" type="button">Run version-specific demo</button>
+      <pre id="demo-output" class="demo-output" aria-live="polite"></pre>
+    </section>
+  </div>
+</main>
+<footer><a class="brand" href="./"><span class="mark">✳</span> Agent<span>Factory</span></a><span>AI Agent Factory · Independent product studio</span><a href="../agent-factory/">Creator workspace</a></footer>
+<script type="module" src="product.js"></script>
+</body></html>

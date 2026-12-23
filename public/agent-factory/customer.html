@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Secure customer workspace for an AI Agent Factory product.">
+  <meta name="theme-color" content="#0b1020">
+  <title>Run your AI agent</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1020;--panel:#121b31;--line:#263451;--text:#edf3ff;--muted:#9aa9c3;--accent:#8b9cff;--good:#75d6ad}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#23335a 0,transparent 55%),var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+    main{width:min(760px,calc(100% - 32px));margin:8vh auto}.brand{color:var(--accent);font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
+    h1{font-size:clamp(30px,6vw,46px);line-height:1.08;margin:14px 0}p{color:var(--muted)}.panel{background:rgba(18,27,49,.94);border:1px solid var(--line);border-radius:18px;padding:24px;margin-top:24px;box-shadow:0 18px 60px #0003}
+    label{display:block;font-weight:650;margin:18px 0 8px}input,textarea{width:100%;border:1px solid #344462;background:#0c1427;color:var(--text);border-radius:10px;padding:13px;font:inherit}
+    textarea{min-height:150px;resize:vertical}button{border:0;border-radius:10px;padding:12px 18px;font:inherit;font-weight:750;cursor:pointer;background:var(--accent);color:#10172b;margin-top:16px}button:disabled{opacity:.55;cursor:wait}
+    .muted{font-size:13px}.status{min-height:24px;margin-top:14px;color:var(--muted)}.output{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1222;border:1px solid var(--line);padding:18px;border-radius:12px;min-height:100px}
+    .hidden{display:none!important}.meta{font-size:12px;color:var(--muted)}a{color:var(--accent)}
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand">AI Agent Factory · Customer workspace</div>
+  <h1>Run your AI agent.</h1>
+  <p>Use the access credential supplied by the product owner. Your runs are limited by that credential and use its pinned agent version.</p>
+  <section class="panel">
+    <form id="run-form">
+      <label for="agent-id">Agent ID</label>
+      <input id="agent-id" name="agentId" required maxlength="80" autocomplete="off" placeholder="Provided by the product owner">
+      <label for="access-token">Access credential</label>
+      <input id="access-token" name="token" type="password" required autocomplete="off" spellcheck="false" placeholder="af_live_…">
+      <p class="muted">Your credential is used only for this page session. It is not saved in browser storage. Do not share it with anyone.</p>
+      <label for="task-input">What would you like the agent to do?</label>
+      <textarea id="task-input" name="input" required maxlength="4000" placeholder="Describe the task and include the relevant information…"></textarea>
+      <div class="meta"><span id="char-count">0</span>/4,000 characters</div>
+      <button id="run-button" type="submit">Run agent</button>
+    </form>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </section>
+  <section id="result-panel" class="panel hidden">
+    <div class="brand">Agent response</div>
+    <p id="run-meta" class="meta"></p>
+    <div id="output" class="output"></div>
+    <button id="copy-output" type="button">Copy response</button>
+    <p id="run-note" class="muted"></p>
+  </section>
+  <p class="muted">Prototype runtime: public web search is read-only and calculation is local. The agent cannot send messages, publish content, access payment systems or perform external write actions.</p>
+</main>
+<script src="customer.js"></script>
+</body>
+</html>

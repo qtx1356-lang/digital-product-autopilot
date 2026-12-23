@@ -1,0 +1,81 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
+
+test("builds an evidence-calibrated SEO and AEO audit contract", () => {
+  const result = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent", category:"Marketing" }, { workflow_steps:[{ step:"Review content" }], required_inputs:["Page URL"] });
+  assert.equal(result.templateId,"seo-aeo-audit");
+  assert.ok(result.sections.includes("AEO and answer-readiness findings"));
+  assert.match(result.instruction,/Do not claim rankings/);
+  assert.match(result.instruction,/Page URL/);
+});
+
+test("builds separate conversion, app planning and research contracts", () => {
+  assert.equal(buildAgentFactoryExecutionContract({ name:"Website Conversion Audit" }).templateId,"website-conversion-audit");
+  assert.equal(buildAgentFactoryExecutionContract({ name:"Mobile App Planner" }).templateId,"app-requirements-planner");
+  assert.equal(buildAgentFactoryExecutionContract({ name:"Competitor Research" }).templateId,"business-research");
+});
+
+test("returns defensive section copies and defaults unknown agents to research", () => {
+  const first = buildAgentFactoryExecutionContract({ name:"Unclassified helper" });
+  first.sections.pop();
+  const second = buildAgentFactoryExecutionContract({ name:"Unclassified helper" });
+  assert.equal(second.templateId,"business-research");
+  assert.equal(second.sections.length,6);
+});
+
+test("contract forbids unsupported claims and requires unknowns to be disclosed", () => {
+  const result = buildAgentFactoryExecutionContract({ name:"Website Audit" });
+  assert.match(result.instruction,/unknown/i);
+  assert.match(result.instruction,/Do not claim browsing/);
+  assert.match(result.instruction,/hypotheses/);
+});
+
+
+test("deliverable quality gate detects missing required sections", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent" });
+  const result = validateAgentFactoryDeliverable("# Scope and evidence reviewed\nSome findings.", contract, []);
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.missingSections.includes("SEO findings"));
+  assert.ok(result.issues.includes("required_sections_missing"));
+  assert.equal(result.structuralOnly, true);
+});
+
+test("deliverable quality gate passes a complete structured deliverable", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"App Requirements Planner" });
+  const output = contract.sections.map(section => "## " + section + "\nValidated content for this section with assumptions clearly marked.").join("\n\n");
+  const result = validateAgentFactoryDeliverable(output, contract, []);
+  assert.equal(result.status, "structure_passed");
+  assert.deepEqual(result.missingSections, []);
+});
+
+test("deliverable quality gate flags empty output and deduplicates source URLs", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"Business Research Agent" });
+  assert.ok(validateAgentFactoryDeliverable("", contract).issues.includes("empty_output"));
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are separated with sufficient detail.").join("\n");
+  const result = validateAgentFactoryDeliverable(output, contract, [
+    { result: { url:"https://example.com/source" } },
+    { result: { url:"https://example.com/source" } }
+  ]);
+  assert.equal(result.sourceCount, 1);
+  assert.equal(result.sourceUrls[0], "https://example.com/source");
+});
+
+
+test("deliverable quality gate flags missing and out-of-order sections", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent" });
+  const complete = contract.sections.map(section => "## " + section + "\nA sufficiently detailed section with evidence limits and clear next steps.").join("\n\n");
+  const reversed = contract.sections.slice().reverse().map(section => "## " + section + "\nA sufficiently detailed section with evidence limits and clear next steps.").join("\n\n");
+  const result = validateAgentFactoryDeliverable(reversed, contract, []);
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.issues.includes("required_sections_out_of_order"));
+  assert.deepEqual(result.missingSections, []);
+  assert.ok(validateAgentFactoryDeliverable(complete, contract, []).outOfOrderSections.length === 0);
+});
+
+test("deliverable quality gate flags duplicate required headings", () => {
+  const contract = buildAgentFactoryExecutionContract({ name:"Business Research Agent" });
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated.").join("\n\n");
+  const duplicate = output + "\n\n## " + contract.sections[0] + "\nRepeated section.";
+  assert.ok(validateAgentFactoryDeliverable(duplicate, contract).issues.includes("duplicate_required_sections"));
+});
