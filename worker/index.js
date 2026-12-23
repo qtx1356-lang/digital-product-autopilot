@@ -2720,7 +2720,7 @@ export default {
       if(!task.trim() || task.length>4000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(task)) return withCors(json({error:"Input must be plain text of at most 4,000 characters."},400),origin,allowedOrigins);
       const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       let access;
-      try { access=await consumeCustomerCredential({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER}); } catch { return withCors(json({error:"Invalid customer credential."},401),origin,allowedOrigins); }
+      try { access=await consumeCustomerCredential({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER,agentId:customerRuntimeMatch[1]}); } catch { return withCors(json({error:"Invalid customer credential."},401),origin,allowedOrigins); }
       if(!access || access.agent_id!==customerRuntimeMatch[1]) return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
       const versionRow=await env.DB.prepare("SELECT snapshot_json,version FROM af_agent_versions WHERE id=? AND agent_id=? LIMIT 1").bind(access.agent_version_id,access.agent_id).first();
       if(!versionRow) return withCors(json({error:"The credential's pinned version is unavailable."},409),origin,allowedOrigins);
