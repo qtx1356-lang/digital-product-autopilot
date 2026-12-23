@@ -44,7 +44,7 @@ test("enforces JSON media type and bounded valid request bodies", async () => {
   const oversized = await handleSandboxRunRequest({
     request: request("x".repeat(33 * 1024)), runnerToken: TOKEN, sandboxBinding: {}, cryptoApi: webcrypto
   });
-  assert.equal(oversized.status, 400); // malformed JSON is rejected; stream cap is separately enforced by policy tests.
+  assert.equal(oversized.status, 413);
 });
 
 test("verifies source digest before accessing the Durable Object binding", async () => {
