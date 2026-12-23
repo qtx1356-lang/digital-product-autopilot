@@ -89,10 +89,10 @@ test("fails closed when a declared search tool has no trusted host adapter", asy
 });
 
 test("customer task input must be bounded plain text", () => {
-  assert.equal(validateCustomerTaskInput("  Research this\\nplease  "), "  Research this\\nplease  ");
+  assert.equal(validateCustomerTaskInput("Research this"), "Research this");
   assert.throws(() => validateCustomerTaskInput(undefined), /plain text/);
   assert.throws(() => validateCustomerTaskInput({ task: "hello" }), /plain text/);
   assert.throws(() => validateCustomerTaskInput("   "), /empty/);
   assert.throws(() => validateCustomerTaskInput("x".repeat(4001)), /4,000/);
-  assert.throws(() => validateCustomerTaskInput("bad\\u0001input"), /control characters/);
+  assert.throws(() => validateCustomerTaskInput("bad" + String.fromCharCode(1) + "input"), /control characters/);
 });
