@@ -17,6 +17,7 @@ import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
+import { buildAgentFactoryPromotionContext } from "./agent-factory-promotion.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2550,21 +2551,40 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       }
       let workflow = {};
       try { workflow = JSON.parse(agent.workflow_json || "{}"); } catch {}
-      const fallbackContent = channel + "\n\nAudience: " + agent.target_customer + "\n\nQuestion / angle: " + (angle || "Explain the customer problem and practical approach.") + "\n\nProduct: " + agent.name + "\nWhat it is designed to address: " + agent.description + "\n\nProposed workflow: " + String(workflow.product_summary || "Specification is still being prepared.") + "\n\nTransparency: This is a draft concept, not a released product. Do not claim capabilities, results, tests or customer outcomes that have not been independently verified. Share only in a genuinely relevant discussion and follow the platform's rules. No automated mass posting.";
+      let promotionContext;
+      try { promotionContext = buildAgentFactoryPromotionContext({ channel, angle, agent, listing }); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Promotion draft details are invalid.").slice(0,220) },400),origin,allowedOrigins); }
+      const fallbackContent = [
+        channel,
+        "Audience: " + agent.target_customer,
+        "Question / angle: " + promotionContext.angle,
+        "Product: " + agent.name,
+        "What it is designed to address: " + agent.description,
+        "Proposed workflow: " + String(workflow.product_summary || "Specification is still being prepared."),
+        "Product status: " + promotionContext.productStatus,
+        "Disclosure: " + promotionContext.disclosure,
+        "Channel guidance: " + promotionContext.guidance,
+        promotionContext.linkRule,
+        "This is a draft for manual review only. Do not publish automatically or claim unverified capabilities, tests or customer outcomes."
+      ].join("\n\n");
       let content = fallbackContent;
       if (env.AI) {
         try {
           const prompt = [
             "Write one useful, platform-appropriate marketing draft for this AI product.",
             "Target channel: " + channel,
-            "Angle/question: " + (angle || "Explain the customer problem and practical approach."),
+            "Actual audience question/use case: " + promotionContext.angle,
             "Audience: " + agent.target_customer,
             "Product name: " + agent.name,
             "Intended problem: " + agent.description,
             "Specification summary: " + String(workflow.product_summary || "Not yet generated"),
-            "Rules: Lead with a genuinely useful answer or explanation, not a sales pitch. Be transparent that this is a product concept/specification and not yet a released, tested or purchasable tool. Do not invent customer testimonials, results, capabilities, integrations, benchmarks or personal experience. Do not use fake questions, fake accounts, keyword stuffing, repeated links or spam. No external link is provided. Do not ask users to DM. Keep it concise and appropriate for the channel. Return only the draft text."
+            "Product status: " + promotionContext.productStatus,
+            "Required affiliation disclosure: " + promotionContext.disclosure,
+            "Channel-specific rules: " + promotionContext.guidance,
+            "Link handling: " + promotionContext.linkRule,
+            "Never invent customer testimonials, results, integrations, benchmarks, personal experience, or features not in the published specification. Do not create fake questions, fake accounts, repeated copy-paste posts, keyword stuffing, unsolicited messages or spam. Do not claim checkout, payment or paid delivery is active. Do not publish or schedule anything. Return only the draft text."
           ].join("\n\n");
-          const generated = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", { messages: [{ role: "user", content: prompt }], max_tokens: 700, temperature: 0.45, chat_template_kwargs: { enable_thinking: false } });
+          const generated = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash", { messages: [{ role: "user", content: prompt }], max_tokens: 900, temperature: 0.35, chat_template_kwargs: { enable_thinking: false } });
           const candidate = getWorkersAiText(generated);
           if (candidate.length >= 80) content = candidate.slice(0,6000);
         } catch (error) {
