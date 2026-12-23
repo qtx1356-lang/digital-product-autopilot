@@ -65,3 +65,13 @@ export function validateSandboxOutput(value) {
   }
   return { output: parsed.output };
 }
+
+export function getSandboxRunReplay(record, codeSha256, inputSha256) {
+  if (record === undefined || record === null) return null;
+  if (!record || typeof record !== "object" || record.codeSha256 !== codeSha256 ||
+      record.inputSha256 !== inputSha256 || !record.result ||
+      typeof record.result.output !== "string") {
+    throw new Error("Run ID was already used with different code or input, or its cached result is invalid.");
+  }
+  return record.result;
+}
