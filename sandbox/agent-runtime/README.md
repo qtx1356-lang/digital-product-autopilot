@@ -8,6 +8,7 @@ This is a separate, private Cloudflare Worker intended to run untrusted JavaScri
 - Runner requires a separate high-entropy `AGENT_SANDBOX_TOKEN`; do not reuse `AGENT_FACTORY_CREDENTIAL_PEPPER` or any other secret.
 - Sandbox identity is a SHA-256-derived name of tenant + run + immutable agent version. The clear identifiers are never used as the Durable Object name.
 - Each run starts a fresh container, disables Internet access, stages only bounded agent source and task input, runs a fixed harness, validates bounded JSON output, and destroys the container.
+- The exact code body is checked against the SHA-256 digest supplied from its immutable release record. The Durable Object caches the result for 24 hours and rejects reuse of the same run identity with changed code or input.
 - The harness does not expose Node APIs, process, filesystem, network, timers or credentials to agent code. Node's `vm` is defense-in-depth only; the Cloudflare microVM is the isolation boundary.
 - No generated agent code is evaluated inside the main Worker.
 
