@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { deriveSandboxName, validateSandboxRunRequest, validateSandboxOutput, verifyRunnerToken, MAX_REQUEST_BYTES } from "./policy.js";
 
 const BOOTSTRAP = "const fs=require('node:fs');fs.mkdirSync('/workspace',{recursive:true});fs.writeFileSync('/workspace/agent-code.js',Buffer.from(process.argv[1],'base64'));fs.writeFileSync('/workspace/task-input.json',Buffer.from(process.argv[2],'base64'));";
+function toBase64(value) { const bytes = new TextEncoder().encode(value); let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); }
 
 async function readJsonBounded(request) {
   const contentType = String(request.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
@@ -50,8 +51,8 @@ export class AgentSandbox extends DurableObject {
             enableInternet: false
           });
         }
-        const encodedCode = btoa(unescape(encodeURIComponent(code)));
-        const encodedInput = btoa(unescape(encodeURIComponent(JSON.stringify({ input }))));
+        const encodedCode = toBase64(code);
+        const encodedInput = toBase64(JSON.stringify({ input }));
         const write = await this.container.exec(["node", "-e", BOOTSTRAP, encodedCode, encodedInput], { cwd: "/workspace" });
         const writeResult = await write.output();
         if (writeResult.exitCode !== 0) throw new Error("Sandbox input staging failed.");
