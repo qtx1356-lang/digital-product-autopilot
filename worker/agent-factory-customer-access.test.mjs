@@ -48,6 +48,7 @@ test("issuance only succeeds when the database confirms a published pinned versi
   assert.equal(db.calls.length, 1);
   assert.match(db.calls[0].sql, /l\.agent_version_id=v\.id/);
   assert.match(db.calls[0].sql, /l\.status='published'/);
+  assert.doesNotMatch(db.calls[0].sql, /a\.status='published'/);
   assert.equal(db.calls[0].args[5].length, 64);
   assert.notEqual(db.calls[0].args[5], issued.token);
   await assert.rejects(() => issueCustomerCredential({ db: fakeDb({ changes: 0 }), agentId: "agent-1", versionId: "draft-version", label: "Acme", pepper }), /published immutable/);
