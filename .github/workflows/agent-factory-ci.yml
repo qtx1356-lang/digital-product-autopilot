@@ -18,6 +18,8 @@ on:
       - "worker/agent-factory-public-demo.test.mjs"
       - "worker/agent-factory-customer-access.js"
       - "worker/agent-factory-customer-access.test.mjs"
+      - "worker/agent-factory-customer-runtime.js"
+      - "worker/agent-factory-customer-runtime.test.mjs"
       - "worker/migrations/0019_agent_demo_version_usage.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
@@ -113,6 +115,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-certification.test.mjs
           node --check worker/agent-factory-customer-access.js
           node --experimental-default-type=module --test worker/agent-factory-customer-access.test.mjs
+          node --check worker/agent-factory-customer-runtime.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-runtime.test.mjs
           test -s worker/migrations/0020_agent_customer_access.sql
           test -s worker/migrations/0021_agent_customer_execution_runs.sql
           node --check worker/agent-factory-public-demo.js
