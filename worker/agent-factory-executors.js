@@ -54,7 +54,7 @@ function normalizeHeading(value) {
 }
 
 function extractHttpUrls(value, limit = 30) {
-  const matches = String(value || "").match(/https?:\/\/[^\s"'<>]+/gi) || [];
+  const matches = String(value || "").match(/\b(?:[a-z][a-z0-9+.-]*:\/\/|data:)[^\s"'<>]+/gi) || [];
   const urls = [];
   let invalidCount = 0;
   for (const raw of matches.slice(0, limit * 2)) {
