@@ -67,11 +67,11 @@
     $("#interest-count").textContent=db.interests.filter(item=>item.status==="pending").length+" pending · "+db.interests.length+" total loaded";
     $("#interest-list").innerHTML=visibleInterests.length?visibleInterests.map(item=>row(item.email,item.listing_title+" · consented "+new Date(String(item.consented_at).replace(" ","T")+"Z").toLocaleString(),item.status,
       '<button class="small-btn" data-copy-interest="'+esc(item.email)+'">Copy email</button>'+
-      (item.status==="pending"?'<button class="small-btn" data-mark-interest="'+esc(item.id)+'">Mark notified</button>':'')+
+      (item.status==="pending"?'<button class="small-btn" data-draft-interest="'+esc(item.id)+'">Prepare email draft</button><button class="small-btn" data-mark-interest="'+esc(item.id)+'">Mark notified</button>':'')+
       (item.status!=="unsubscribed"?'<button class="small-btn" data-unsubscribe-interest="'+esc(item.id)+'">Unsubscribe</button>':'')
     )).join(""):'<div class="empty">No launch-interest requests match this filter.</div>';
     $("#interest-list").querySelectorAll("[data-copy-interest]").forEach(button=>button.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(button.dataset.copyInterest);toast("Email address copied.");}catch{toast("Clipboard unavailable.");}}));
-    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
+    $("#interest-list").querySelectorAll("[data-draft-interest]").forEach(button=>button.addEventListener("click",()=>prepareInterestDraft(button.dataset.draftInterest,button)));\n    $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
@@ -192,6 +192,17 @@
     catch(error){toast(error.message);}
   });
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
+  async function prepareInterestDraft(id,button){
+    button.disabled=true;button.textContent="Preparing…";
+    try{
+      const result=await api("/api/agent-factory/marketplace-interest/"+encodeURIComponent(id)+"/draft",{method:"POST",body:"{}"});
+      const preview=$("#interest-draft-preview");preview.hidden=false;
+      preview.innerHTML='<h3>Unsent launch email draft</h3><p class="muted">Recipient: '+esc(result.recipient)+' · '+esc(result.note)+'</p><label>Subject<input readonly value="'+esc(result.draft.subject)+'"></label><label>Message<textarea readonly rows="10">'+esc(result.draft.text)+'</textarea></label><button class="small-btn" id="copy-interest-draft">Copy complete email</button>';
+      $("#copy-interest-draft").addEventListener("click",async()=>{try{await navigator.clipboard.writeText("To: "+result.recipient+"\\nSubject: "+result.draft.subject+"\\n\\n"+result.draft.text);toast("Email draft copied. It has not been sent.");}catch{toast("Clipboard unavailable.");}});
+      toast("Unsent draft prepared and audit-logged.");
+    }catch(error){toast(error.message||"Could not prepare draft.");}
+    finally{button.disabled=false;button.textContent="Prepare email draft";}
+  }
   async function updateInterest(id,status){
     const prompt=status==="notified"?"Confirm that you already sent this one-time launch email outside this dashboard. This only records the action; it will not send an email.":"Unsubscribe this address so it is excluded from future launch notices?";
     if(!window.confirm(prompt))return;
