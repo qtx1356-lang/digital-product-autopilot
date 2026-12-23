@@ -96,3 +96,30 @@ test("supports an optional immutable JavaScript execution artifact", async () =>
     agentCode: code, cryptoApi: webcrypto, idFactory: (() => { let n = 0; return () => "optional_" + (++n); })()
   }), /compiled from the reviewed package/);
 });
+
+test("automatically compiles a version-pinned agent_code artifact from a reviewed package", async () => {
+  const packageData = {
+    format: "openai-agent-factory-package",
+    schema_version: 2,
+    files: {
+      "agent.json": {
+        agent: { id: "agent_1", name: "Audit Agent", version: "1.0.0" },
+        specification: {
+          required_inputs: ["Website URL"],
+          workflow_steps: [{ step: "Review input", input: "Task", action: "Prepare a structured execution plan", output: "Plan" }]
+        }
+      },
+      "runtime.js": "trusted runtime",
+      "README.md": "readme"
+    }
+  };
+  const descriptors = await prepareAgentReleaseArtifacts({
+    agentId: "agent_1", version: "2.0.0", packageData,
+    packageZip: new Uint8Array([80, 75, 3, 4]),
+    cryptoApi: webcrypto,
+    idFactory: (() => { let n = 0; return () => "compiled_" + (++n); })()
+  });
+  assert.deepEqual(descriptors.map(item => item.artifact_type), ["package_json", "package_zip", "agent_code"]);
+  const source = new TextDecoder().decode(descriptors[2].bytes);
+  assert.match(source, /"version":"2\\.0\\.0"/);
+});
