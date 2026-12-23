@@ -1,5 +1,5 @@
 const MAX_SOURCE_CHARS = 16 * 1024;
-const MAX_STEPS = 20;
+const MAX_STEPS = 30;
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 function boundedText(value, max, label, required = false) {
@@ -9,7 +9,7 @@ function boundedText(value, max, label, required = false) {
   return clean;
 }
 
-export function buildDeterministicAgentCode(packageData) {
+export function buildDeterministicAgentCode(packageData, { version } = {}) {
   if (!packageData || packageData.format !== "openai-agent-factory-package" || packageData.schema_version !== 2 ||
       !packageData.files || typeof packageData.files !== "object" || Array.isArray(packageData.files)) {
     throw new Error("A schema-v2 Agent Factory package is required for code generation.");
@@ -21,7 +21,7 @@ export function buildDeterministicAgentCode(packageData) {
   const agent = {
     id: boundedText(manifest.agent.id, 80, "Agent ID", true),
     name: boundedText(manifest.agent.name, 160, "Agent name", true),
-    version: boundedText(manifest.agent.version, 32, "Agent version", true)
+    version: boundedText(version === undefined ? manifest.agent.version : version, 32, "Agent version", true)
   };
   if (!ID.test(agent.id) || !/^\d+\.\d+\.\d+$/.test(agent.version)) throw new Error("Agent identity or version is invalid.");
   const specification = manifest.specification;
@@ -30,17 +30,17 @@ export function buildDeterministicAgentCode(packageData) {
   }
   if (!Array.isArray(specification.workflow_steps) || specification.workflow_steps.length < 1 ||
       specification.workflow_steps.length > MAX_STEPS) {
-    throw new Error("The deterministic compiler requires 1–20 reviewed workflow steps.");
+    throw new Error("The deterministic compiler requires 1–30 reviewed workflow steps.");
   }
   const workflow = specification.workflow_steps.map((step, index) => ({
     number: index + 1,
-    step: boundedText(step?.step, 100, "Workflow step " + (index + 1), true),
-    input: boundedText(step?.input || "", 160, "Workflow input " + (index + 1)),
-    action: boundedText(step?.action, 160, "Workflow action " + (index + 1), true),
-    output: boundedText(step?.output || "", 100, "Workflow output " + (index + 1))
+    step: boundedText(step?.step, 60, "Workflow step " + (index + 1), true),
+    input: boundedText(step?.input || "", 80, "Workflow input " + (index + 1)),
+    action: boundedText(step?.action, 80, "Workflow action " + (index + 1), true),
+    output: boundedText(step?.output || "", 60, "Workflow output " + (index + 1))
   }));
   const requiredInputs = Array.isArray(specification.required_inputs)
-    ? specification.required_inputs.slice(0, 20).map((value, index) => boundedText(value, 120, "Required input " + (index + 1), true))
+    ? specification.required_inputs.slice(0, 20).map((value, index) => boundedText(value, 80, "Required input " + (index + 1), true))
     : [];
   const plan = {
     schema_version: 1,
