@@ -67,6 +67,8 @@ test("consumption atomically increments only active, unexpired credentials below
   assert.match(db.calls[0].sql, /runs_used < max_runs/);
   assert.match(db.calls[0].sql, /l\\.status/);
   assert.match(db.calls[0].sql, /julianday\\(expires_at\\) > julianday\\('now'\\)/);
+  assert.match(db.calls[0].sql, /v\\.agent_id=af_customer_access_credentials\\.agent_id/);
+  assert.match(db.calls[0].sql, /v\\.id=af_customer_access_credentials\\.agent_version_id/);
   assert.doesNotMatch(db.calls[0].sql, /expires_at > CURRENT_TIMESTAMP/);
   assert.equal(await consumeCustomerCredential({ db: fakeDb(), token: "af_live_" + "C".repeat(43), pepper }), null);
 });
