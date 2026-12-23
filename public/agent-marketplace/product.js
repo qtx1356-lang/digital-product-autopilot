@@ -56,5 +56,23 @@
     }catch(error){output.textContent=error.message||"The demo could not be completed.";}
     finally{button.disabled=false;button.textContent="Run version-specific demo";}
   });
+  $("interest-form")?.addEventListener("submit",async event=>{
+    event.preventDefault();
+    const form=event.currentTarget,button=$("interest-submit"),status=$("interest-status");
+    const email=$("interest-email").value.trim(),consent=$("interest-consent").checked;
+    if(!email||!consent){status.textContent="Enter your email and confirm the one-time launch notice.";return;}
+    button.disabled=true;button.textContent="Submitting…";status.textContent="Recording your request…";
+    try{
+      const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(new URLSearchParams(location.search).get("slug")||"")+"/interest",{
+        method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({email,consent,website:form.elements.website.value})
+      });
+      const data=await response.json();
+      if(!response.ok)throw new Error(data.error||"Could not record your request.");
+      status.textContent=data.message||"Your request has been recorded.";
+      form.reset();
+    }catch(error){status.textContent=error.message||"Could not record your request. Please retry.";}
+    finally{button.disabled=false;button.textContent="Notify me at launch";}
+  });
   load();
 })();

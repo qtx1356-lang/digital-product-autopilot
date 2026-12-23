@@ -18,7 +18,16 @@
   <div id="product-content" hidden>
     <section class="product-hero">
       <div><span id="product-category" class="category"></span><h1 id="product-title"></h1><p id="product-summary" class="lead"></p><div class="product-meta"><span id="product-version"></span><span id="product-published"></span></div></div>
-      <aside class="price-panel"><span class="eyebrow">PUBLISHED RELEASE</span><strong id="product-price"></strong><p id="product-price-note"></p><span class="version" id="product-version-id"></span><p class="purchase-note">Checkout and automatic paid delivery are not enabled yet. This page provides product information and a limited demo only.</p></aside>
+      <aside class="price-panel"><span class="eyebrow">PUBLISHED RELEASE</span><strong id="product-price"></strong><p id="product-price-note"></p><span class="version" id="product-version-id"></span><p class="purchase-note">Checkout and automatic paid delivery are not enabled yet. This page provides product information and a limited demo only.</p>
+        <form id="interest-form" class="interest-form">
+          <h3>Get a launch-availability email</h3>
+          <label for="interest-email">Email address</label>
+          <input id="interest-email" name="email" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com">
+          <label class="interest-consent"><input id="interest-consent" type="checkbox" required> Email me once when purchase access opens for this agent. No general marketing emails.</label>
+          <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" class="interest-trap">
+          <button id="interest-submit" class="interest-submit" type="submit">Notify me at launch</button>
+          <p id="interest-status" class="interest-status" role="status" aria-live="polite"></p>
+        </form></aside>
     </section>
     <section class="product-section"><h2>What this agent does</h2><p id="product-description"></p><p id="product-purpose"></p><p id="product-customer"></p></section>
     <section class="product-section"><h2>Workflow</h2><ol id="workflow-steps" class="detail-list"></ol></section>

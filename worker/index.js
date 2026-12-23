@@ -14,6 +14,7 @@ import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
+import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
@@ -2728,6 +2729,34 @@ export default {
 
     const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    const publicInterestMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/interest$/i);
+    if (publicInterestMatch && request.method === "POST") {
+      if (!env.DB || !env.SESSION_SIGNING_KEY) return withCors(json({ error: "Launch notifications are temporarily unavailable." },503),origin,allowedOrigins);
+      const declaredLength = Number(request.headers.get("Content-Length") || 0);
+      if (declaredLength > 4096) return withCors(json({ error: "Request is too large." },413),origin,allowedOrigins);
+      let body;
+      try {
+        const raw = await request.text();
+        if (raw.length > 4096) return withCors(json({ error: "Request is too large." },413),origin,allowedOrigins);
+        body = JSON.parse(raw);
+      } catch {
+        return withCors(json({ error: "Send a valid JSON request." },400),origin,allowedOrigins);
+      }
+      let interest;
+      try { interest = normalizeMarketplaceInterest(body); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Invalid request.") },400),origin,allowedOrigins); }
+      const listing = await env.DB.prepare("SELECT id,agent_id FROM af_listings WHERE status='published' AND agent_id=(SELECT id FROM af_agents WHERE slug=? LIMIT 1) ORDER BY published_at DESC LIMIT 1").bind(publicInterestMatch[1]).first();
+      if (!listing) return withCors(json({ error: "This published agent is not available." },404),origin,allowedOrigins);
+      const clientIp = request.headers.get("CF-Connecting-IP") || "";
+      if (!clientIp) return withCors(json({ error: "Unable to establish a safe request session. Please retry." },503),origin,allowedOrigins);
+      const ipHash = await sha256Hex(env.SESSION_SIGNING_KEY + ":marketplace-interest:" + clientIp);
+      const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM af_marketplace_interest WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')").bind(ipHash).first();
+      if (Number(recent?.total || 0) >= 3) return withCors(json({ error: "Request limit reached. Please try again later." },429),origin,allowedOrigins);
+      await env.DB.prepare("INSERT OR IGNORE INTO af_marketplace_interest (id,listing_id,agent_id,email,email_normalized,ip_hash,consent_scope,consented_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
+        .bind(crypto.randomUUID(),listing.id,listing.agent_id,interest.email,interest.emailNormalized,ipHash,"single_product_launch_notice").run();
+      return withCors(json({ ok:true, message:"Your request is recorded. We will only use this address for a launch-availability notice for this agent." },202),origin,allowedOrigins);
+    }
+
     if (url.pathname === "/api/agent-marketplace/listings" && request.method === "GET") {
       try {
         const rows = await env.DB.prepare("SELECT l.id,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,v.version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE l.status='published' ORDER BY l.published_at DESC LIMIT 100").all();
