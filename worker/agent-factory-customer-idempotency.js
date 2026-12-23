@@ -21,7 +21,7 @@ export async function hashCustomerRequest(input) {
 function classifyExisting(row, requestHash) {
   if (!row) return null;
   if (row.request_hash !== requestHash) return { status: "conflict" };
-  if (row.status === "running") return { status: "in_progress" };
+  if (row.status === "running" || row.status === "executing") return { status: "in_progress" };
   let response = null;
   try { response = row.response_json ? JSON.parse(row.response_json) : null; } catch {}
   return {
@@ -80,6 +80,11 @@ export async function claimCustomerExecution({ db, token, pepper, agentId, idemp
 
 export async function consumeClaimedCustomerCredential({ db, claim }) {
   if (!db || typeof db.prepare !== "function" || !claim?.id || !claim?.credentialId) throw new Error("A valid customer execution claim is required.");
+  const reserved = await db.prepare(
+    "UPDATE af_customer_execution_idempotency SET status='executing',updated_at=CURRENT_TIMESTAMP " +
+    "WHERE id=? AND credential_id=? AND status='running' RETURNING id,credential_id"
+  ).bind(claim.id, claim.credentialId).first();
+  if (!reserved) return null;
   return db.prepare(
     "UPDATE af_customer_access_credentials SET runs_used=runs_used+1,last_used_at=CURRENT_TIMESTAMP " +
     "WHERE id=? AND status='active' AND revoked_at IS NULL " +
@@ -87,7 +92,7 @@ export async function consumeClaimedCustomerCredential({ db, claim }) {
     "AND runs_used<max_runs " +
     "AND EXISTS (SELECT 1 FROM af_agent_versions v JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id " +
     "WHERE v.id=af_customer_access_credentials.agent_version_id AND v.agent_id=af_customer_access_credentials.agent_id AND l.status='published') " +
-    "AND EXISTS (SELECT 1 FROM af_customer_execution_idempotency i WHERE i.id=? AND i.credential_id=af_customer_access_credentials.id AND i.status='running') " +
+    "AND EXISTS (SELECT 1 FROM af_customer_execution_idempotency i WHERE i.id=? AND i.credential_id=af_customer_access_credentials.id AND i.status='executing') " +
     "RETURNING id,tenant_id,agent_id,agent_version_id,runs_used,max_runs"
   ).bind(claim.credentialId, claim.id).first();
 }
@@ -101,7 +106,7 @@ export async function finishCustomerExecutionClaim({ db, claimId, status, httpSt
   if (responseJson.length > 12000) throw new Error("Idempotent response exceeds the storage limit.");
   const result = await db.prepare(
     "UPDATE af_customer_execution_idempotency SET status=?,response_status=?,response_json=?,updated_at=CURRENT_TIMESTAMP " +
-    "WHERE id=? AND status='running' RETURNING id,status"
+    "WHERE id=? AND status IN ('running','executing') RETURNING id,status"
   ).bind(status, httpStatus, responseJson, claimId).first();
   return result || null;
 }
