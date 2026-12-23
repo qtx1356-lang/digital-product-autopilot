@@ -13,6 +13,7 @@ import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
+import { issueCustomerCredential, consumeCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2092,6 +2093,32 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
   const jsonBody = async () => {
     try { return await request.json(); } catch { return null; }
   };
+
+  try {
+    const credentialsMatch=path.match(/^\/agents\/([A-Za-z0-9_-]+)\/customer-credentials$/);
+    const credentialMatch=path.match(/^\/customer-credentials\/([A-Za-z0-9_-]+)$/);
+    if(credentialsMatch && request.method==="GET") {
+      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,label,status,max_runs,runs_used,expires_at,created_at,last_used_at,revoked_at FROM af_customer_access_credentials WHERE agent_id=? ORDER BY created_at DESC LIMIT 100").bind(credentialsMatch[1]).all();
+      return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
+    if(credentialsMatch && request.method==="POST") {
+      if(!env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) return withCors(json({error:"Set AGENT_FACTORY_CREDENTIAL_PEPPER as a Worker secret (minimum 32 characters)."},503),origin,allowedOrigins);
+      const body=await jsonBody();
+      if(!body || typeof body.versionId!=="string") return withCors(json({error:"An immutable published versionId is required."},400),origin,allowedOrigins);
+      try {
+        const issued=await issueCustomerCredential({db:env.DB,agentId:credentialsMatch[1],versionId:body.versionId,label:body.label,maxRuns:body.maxRuns,expiresAt:body.expiresAt ?? null,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER});
+        return withCors(json({credential:issued,note:"Copy this token now. It will not be shown again."},201),origin,allowedOrigins);
+      } catch(error) { return withCors(json({error:String(error?.message || error).slice(0,220)},409),origin,allowedOrigins); }
+    }
+    if(credentialMatch && request.method==="DELETE") {
+      const revoked=await revokeCustomerCredential({db:env.DB,credentialId:credentialMatch[1]});
+      return withCors(json({revoked:Boolean(revoked),credential:revoked}),origin,allowedOrigins);
+    }
+    if(path==="/customer-executions" && request.method==="GET") {
+      const agentId=url.searchParams.get("agent_id") || "", limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")) || 30));
+      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) ORDER BY created_at DESC LIMIT ?").bind(agentId,agentId,limit).all();
+      return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
   try {
     if (path === "/overview" && request.method === "GET") {
       const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM af_opportunities) AS opportunities,(SELECT COUNT(*) FROM af_agents) AS agents,(SELECT COUNT(*) FROM af_agents WHERE status='ready_for_review') AS ready_for_review,(SELECT COUNT(*) FROM af_listings WHERE status='published') AS published,(SELECT COUNT(*) FROM af_promotion_drafts) AS promotions,(SELECT COUNT(*) FROM af_orders WHERE status='paid') AS paid_orders,(SELECT COALESCE(SUM(amount_minor),0) FROM af_orders WHERE status='paid') AS revenue_minor").first();
@@ -2681,6 +2708,40 @@ export default {
         return withCors(json({output,mode:"limited-public-demo",agent_version:demo.version,agent_version_id:demo.versionId,note:"This is an AI-generated demonstration of the exact published version, not a guarantee of production performance. It cannot take external actions or access private accounts."}),origin,allowedOrigins);
       } catch (error) {
         return withCors(json({error:"Demo could not be completed: "+String(error?.message || error).slice(0,160)},502),origin,allowedOrigins);
+      }
+    }
+
+
+    const customerRuntimeMatch = url.pathname.match(/^\/api\/agent-runtime\/([A-Za-z0-9_-]+)\/run$/);
+    if (customerRuntimeMatch && request.method === "POST") {
+      if (!env.DB || !env.AI || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer runtime is not configured."},503),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      let access;
+      try { access=await consumeCustomerCredential({db:env.DB,token:bearer,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER}); } catch { return withCors(json({error:"Invalid customer credential."},401),origin,allowedOrigins); }
+      if(!access || access.agent_id!==customerRuntimeMatch[1]) return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
+      let body={}; try { body=await request.json(); } catch { return withCors(json({error:"Send valid JSON."},400),origin,allowedOrigins); }
+      const task=String(body?.input || "");
+      if(!task.trim() || task.length>4000 || /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(task)) return withCors(json({error:"Input must be plain text of at most 4,000 characters."},400),origin,allowedOrigins);
+      const versionRow=await env.DB.prepare("SELECT snapshot_json,version FROM af_agent_versions WHERE id=? AND agent_id=? LIMIT 1").bind(access.agent_version_id,access.agent_id).first();
+      if(!versionRow) return withCors(json({error:"The credential's pinned version is unavailable."},409),origin,allowedOrigins);
+      const runId=crypto.randomUUID();
+      try {
+        const snapshot=JSON.parse(versionRow.snapshot_json || "{}");
+        if(snapshot.schema_version!==1 || !snapshot.agent || snapshot.agent.id!==access.agent_id) throw new Error("Pinned version snapshot is invalid.");
+        const specification=JSON.parse(snapshot.workflow_json || "{}");
+        const agent={...snapshot.agent,safety_json:snapshot.safety_json || "{}"};
+        const contract=buildAgentFactoryExecutionContract(agent,specification);
+        const runtime=createAgentRuntime({format:"openai-agent-factory-package",agent:{id:agent.id,name:agent.name,description:agent.description},specification},{
+          instructions:contract.instruction,
+          generate:async ({system,user})=>getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}})),
+          tools:{public_web_search:async ({query})=>runAgentFactoryTool("public_web_search",{query})}
+        });
+        const result=await runtime.run(task), output=String(result.output || "").slice(0,8000);
+        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:result.mode,toolResults:result.toolResults || []})).run();
+        return withCors(json({runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."}),origin,allowedOrigins);
+      } catch(error) {
+        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,String(error?.message || error).slice(0,240)).run().catch(()=>{});
+        return withCors(json({error:"Agent execution failed: "+String(error?.message || error).slice(0,160),runId},502),origin,allowedOrigins);
       }
     }
 
