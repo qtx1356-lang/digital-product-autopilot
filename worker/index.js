@@ -2479,7 +2479,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         const mode = runtimeResult.mode === "tool-assisted" ? "read-only-tool-assisted-prototype" : "model-only-prototype";
         const deliverableReview = validateAgentFactoryDeliverable(output, executionContract, toolResults);
         await env.DB.prepare("UPDATE af_build_runs SET status='completed',output_json=?,finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify({ preview: output, mode, toolResults, deliverableReview }),runId).run();
-        return withCors(json({ runId, output, mode, toolResults, deliverableReview, note: "Prototype preview only. Deliverable review checks structure, not factual correctness or task success. Execution uses the shared portable runtime, Workers AI, read-only public search and local calculator only. No external side effects were executed." }),origin,allowedOrigins);
+        return withCors(json({ runId, output, mode, toolResults, deliverableReview, note: "Prototype preview only. Deliverable review checks structure and whether cited source URLs match safe URLs returned by tools in this run; it does not establish factual correctness, source authority, or task success. Execution uses the shared portable runtime, Workers AI, read-only public search and local calculator only. No external side effects were executed." }),origin,allowedOrigins);
       } catch (error) {
         await env.DB.prepare("UPDATE af_build_runs SET status='failed',error_text=?,finished_at=CURRENT_TIMESTAMP WHERE id=?").bind(String(error?.message || error).slice(0,400),runId).run();
         return withCors(json({ error: "Agent preview failed: " + String(error?.message || error).slice(0,200), runId },502),origin,allowedOrigins);
