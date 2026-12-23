@@ -1,6 +1,16 @@
 import { buildAgentFactoryExecutionContract } from "./agent-factory-executors.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 
+export function validateCustomerTaskInput(value) {
+  if (typeof value !== "string") throw new Error("Input must be plain text.");
+  if (!value.trim()) throw new Error("Input cannot be empty.");
+  if (value.length > 4000) throw new Error("Input must be at most 4,000 characters.");
+  if (/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/.test(value)) {
+    throw new Error("Input contains unsupported control characters.");
+  }
+  return value;
+}
+
 function isRecord(value) {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
