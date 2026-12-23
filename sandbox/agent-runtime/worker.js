@@ -59,6 +59,7 @@ export class AgentSandbox extends DurableObject {
         if (!this.container.running) {
           await this.container.start({
             image: this.container.images.agent,
+            instance: "lite",
             entrypoint: ["sleep", "infinity"],
             enableInternet: false
           });
