@@ -120,6 +120,9 @@ test("automatically compiles a version-pinned agent_code artifact from a reviewe
     idFactory: (() => { let n = 0; return () => "compiled_" + (++n); })()
   });
   assert.deepEqual(descriptors.map(item => item.artifact_type), ["package_json", "package_zip", "agent_code"]);
+  const packageJson = JSON.parse(new TextDecoder().decode(descriptors[0].bytes));
+  assert.equal(packageJson.files["agent.json"].agent.version, "2.0.0");
+  assert.ok(new TextDecoder().decode(descriptors[1].bytes).includes('"version": "2.0.0"'));
   const source = new TextDecoder().decode(descriptors[2].bytes);
   assert.match(source, /"version":"2\\.0\\.0"/);
 });
