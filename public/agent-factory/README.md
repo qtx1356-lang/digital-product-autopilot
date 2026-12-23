@@ -21,6 +21,9 @@ The current prototype runtime uses Workers AI and only supports model responses 
 
 Generated source code is not executed in the production Worker. A separate isolated execution environment is still required before the Factory can safely build and run arbitrary software agents.
 
+- Immutable package artifact adapter: when an `AGENT_ARTIFACTS` R2 binding is configured, release creation stores ZIP and JSON packages under content-addressed keys. The Worker verifies SHA-256, agent/version ownership metadata, MIME type and an 8 MiB size ceiling before serving artifacts. D1 stores only artifact metadata; the existing immutable release snapshot remains the fallback while R2 is unavailable.
+- Sandbox policy contract: a tested helper derives opaque per-tenant/per-run/per-version sandbox names, disables network egress, passes no environment secrets, uses a fixed harness command, and bounds task input to 4,000 characters and results to 256 KiB. This is policy groundwork only; it does not start a container or execute generated code.
+
 ## Commerce and publishing status
 
 - One-time and monthly pricing fields are available in the owner workspace.
@@ -38,12 +41,14 @@ Do not promise production execution, completed customer outcomes, subscriptions 
 - Both migrations are additive and isolated from existing BusinessFix and FreelancePilot data.
 - Existing cron triggers are reused; no additional account-level Cron Triggers are required.
 - Production resources remain on the existing Cloudflare account. Paid resources are not enabled automatically.
+- Migrations 0023 (marketplace launch-interest inbox) and 0024 (artifact metadata) are branch-only and have not been applied to live D1.
+- R2 is not enabled for the connected Cloudflare account yet; no bucket has been provisioned and no `AGENT_ARTIFACTS` binding is deployed. R2 must be enabled by the account owner before this storage path can be activated.
 
 ## Remaining launch work
 
 1. Confirm the first scheduled research run and inspect source quality, duplicate handling and commercial scoring.
-2. Enable and bind R2 only after owner approval, then apply migration 0024 and verify package artifact writes/reads.
-3. Integrate Cloudflare Sandbox using the current 1.0 architecture on a separate staging Worker, with per-run tenant isolation, Internet egress disabled, no secrets in the sandbox, bounded outputs and security tests.
+2. Enable R2 and create the bucket only after owner approval; apply pending migrations in order (0023, then 0024), add the `AGENT_ARTIFACTS` binding and verify package artifact writes/reads.
+3. Integrate Cloudflare Sandbox 1.0 on a separate staging Worker, rehearse the one-way Durable Object/container configuration, and test per-run tenant isolation, disabled Internet egress, secret-free execution, bounded outputs and hostile-code cases.
 4. Integrate Razorpay checkout, signature-verified webhooks, subscription state, idempotent entitlements and customer delivery.
 5. Add authorized platform integrations with platform-specific permissions and approval controls.
 6. Add usage budgets, cost tracking, alerts, refunds, audit trails and end-to-end purchase tests.
