@@ -2713,7 +2713,7 @@ export default {
     }
 
 
-    const customerRuntimeMatch = url.pathname.match(/^\\/api\\/agent-runtime\\/([A-Za-z0-9_-]+)\\/run$/);
+    const customerRuntimeMatch = url.pathname.match(/^\/api\/agent-runtime\/([A-Za-z0-9_-]+)\/run$/);
     if (customerRuntimeMatch && request.method === "POST") {
       if (!env.DB || !env.AI || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer runtime is not configured."},503),origin,allowedOrigins);
       let body={};
@@ -2726,7 +2726,7 @@ export default {
         idempotencyKey=validateCustomerIdempotencyKey(request.headers.get("Idempotency-Key"));
       } catch(error) { return withCors(json({error:String(error?.message || error)},Number(error?.status)||400),origin,allowedOrigins); }
 
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       let claim;
       try {
         const requestHash=await hashCustomerRequest(task);
