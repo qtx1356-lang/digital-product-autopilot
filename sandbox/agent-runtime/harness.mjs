@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const CODE_PATH = "/workspace/agent-code.js";
-const INPUT_PATH = "/workspace/task-input.json";
+const WORKSPACE = process.env.AGENT_SANDBOX_WORKSPACE || "/workspace";
+const CODE_PATH = WORKSPACE + "/agent-code.js";
+const INPUT_PATH = WORKSPACE + "/task-input.json";
 const MAX_CODE_CHARS = 16 * 1024;
 const MAX_INPUT_CHARS = 4000;
 const MAX_OUTPUT_BYTES = 32 * 1024;
