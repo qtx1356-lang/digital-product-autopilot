@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /agent-marketplace/
+Disallow: /agent-factory/
+Disallow: /freelancing
+Disallow: /freelancing.html
+
+Sitemap: https://businessfix-ai-preview.pages.dev/sitemap.xml
