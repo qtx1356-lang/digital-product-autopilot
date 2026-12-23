@@ -16,14 +16,10 @@ export function validateSandboxRunRequest(value) {
   if (typeof value.input !== "string" || !value.input.trim() || value.input.length > MAX_INPUT_CHARS) {
     throw new Error("Task input must contain 1–4,000 characters.");
   }
-  if (value.packageSha256 !== undefined && (typeof value.packageSha256 !== "string" || !SHA.test(value.packageSha256))) {
-    throw new Error("Package digest must be a SHA-256 hex string.");
-  }
   return {
     tenantId: value.tenantId,
     runId: value.runId,
     agentVersionId: value.agentVersionId,
-    packageSha256: value.packageSha256 || null,
     code: value.code,
     input: value.input
   };
@@ -58,5 +54,5 @@ export function validateSandboxOutput(value) {
       parsed.output.length > MAX_OUTPUT_BYTES) {
     throw new Error("Sandbox output does not match the result contract.");
   }
-  return { output: parsed.output, packageSha256: typeof parsed.packageSha256 === "string" && SHA.test(parsed.packageSha256) ? parsed.packageSha256 : null };
+  return { output: parsed.output };
 }
