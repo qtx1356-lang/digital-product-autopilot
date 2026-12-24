@@ -120,7 +120,10 @@ const PROMOTION_CHANNEL_REQUIREMENTS = {
   reddit: {
     channel: "Reddit discussion contribution",
     requirements: ["reddit_oauth", "reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "reddit_developer_platform_registration", "subreddit_rules_review"],
-    note: "Reddit requires approved API access and explicit commercial-use permission for this monetized product. Register existing public API apps with the Developer Platform during the announced migration window, and confirm the target community permits the contribution.",
+    note: "Reddit requires approved API access and explicit commercial-use permission for this monetized product. Register existing public API apps with the Developer Platform during the announced migration window, and confirm the target community permits the contribution."
+  },
+  linkedin: {
+    channel: "LinkedIn post",
     requirements: ["linkedin_oauth", "linkedin_posts_permission", "destination_account_access"],
     note: "Posting requires an authorized member or organization identity and the applicable Posts API permission."
   },
