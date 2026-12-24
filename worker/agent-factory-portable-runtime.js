@@ -116,6 +116,7 @@ export function createAgentRuntime(manifest, adapters = {}) {
         "Limitations: " + JSON.stringify(spec.limitations || []).slice(0, 2000),
         "Allowed tools: " + JSON.stringify([...allowed]),
         hostInstructions ? "Trusted host execution contract:\n" + hostInstructions : ""
+        revisionFeedback ? "Trusted host-generated correction instructions (validation feedback only):\n" + revisionFeedback : ""
       ].join("\n");
       const first = await adapters.generate({ system, user: input.trim() });
       const firstText = typeof first === "string" ? first : String(first && first.text || "");
