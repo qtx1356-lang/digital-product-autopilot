@@ -65,7 +65,7 @@
         <div id="customer-token-panel" class="notice" hidden><b>Copy this credential now.</b><p id="customer-token-note">It will not be shown again.</p><code id="customer-token" style="display:block;overflow-wrap:anywhere"></code><button type="button" class="small-btn" id="copy-customer-token">Copy credential</button></div>
         <p><a id="customer-runner-link" class="link-btn" href="customer.html" target="_blank" rel="noopener noreferrer" hidden>Open customer agent runner ↗</a></p>
         <h3>Credentials</h3><div id="customer-credentials" class="empty">Select an agent to load its credentials.</div>
-        <h3>Recent customer executions</h3><div id="customer-executions" class="empty">Select an agent to load execution history.</div>
+        <div class="row" style="align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><h3>Recent customer executions</h3><label for="customer-execution-status">Status <select id="customer-execution-status"><option value="">All statuses</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="running">Running</option></select></label></div><div id="customer-executions" class="empty">Select an agent to load execution history.</div>
       </div>
     </section>
     <section class="view" id="view-catalog">

@@ -2248,8 +2248,14 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       return withCors(json({revoked:Boolean(revoked),credential:revoked}),origin,allowedOrigins);
     }
     if(path==="/customer-executions" && request.method==="GET") {
-      const agentId=url.searchParams.get("agent_id") || "", limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")) || 30));
-      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) ORDER BY created_at DESC LIMIT ?").bind(agentId,agentId,limit).all();
+      const agentId=url.searchParams.get("agent_id") || "";
+      const status=url.searchParams.get("status") || "";
+      const rawLimit=url.searchParams.get("limit") || "30";
+      const parsedLimit=Number(rawLimit);
+      if(agentId && !/^[A-Za-z0-9_-]{1,100}$/.test(agentId)) return withCors(json({error:"Invalid agent_id filter."},400),origin,allowedOrigins);
+      if(status && !["completed","failed","running"].includes(status)) return withCors(json({error:"Unsupported customer execution status filter."},400),origin,allowedOrigins);
+      if(!/^[0-9]{1,3}$/.test(rawLimit) || !Number.isInteger(parsedLimit) || parsedLimit<1 || parsedLimit>100) return withCors(json({error:"limit must be an integer from 1 to 100."},400),origin,allowedOrigins);
+      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) ORDER BY created_at DESC,id DESC LIMIT ?").bind(agentId,agentId,status,status,parsedLimit).all();
       const safeRows=(rows.results || []).map(({output_json,...row})=>({...row,...normalizeCustomerExecutionAuditMetadata(output_json)}));
       return withCors(json(safeRows),origin,allowedOrigins);
     }

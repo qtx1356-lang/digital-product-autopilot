@@ -127,7 +127,7 @@
       const [versions,keys,runs]=await Promise.all([
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials"),
-        api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30")
+        api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30"+($("#customer-execution-status")?.value?"&status="+encodeURIComponent($("#customer-execution-status").value):""))
       ]);
       const allowed=publishedVersionIds(agentId);
       customerVersions=versions.filter(v=>allowed.has(v.id));
@@ -139,6 +139,7 @@
     }catch(error){credentials.textContent="Could not load customer access: "+error.message;executions.textContent="Execution history unavailable.";customerVersionSelect.innerHTML='<option value="">Versions unavailable</option>';}
   }
   customerAgentSelect.addEventListener("change",()=>{issuedCustomerToken="";$("#customer-token-panel").hidden=true;loadCustomerAccess(customerAgentSelect.value);});
+  $("#customer-execution-status")?.addEventListener("change",()=>{if(customerAgentSelect.value)loadCustomerAccess(customerAgentSelect.value);});
   $("#customer-credential-form").addEventListener("submit",async e=>{
     e.preventDefault();const agentId=customerAgentSelect.value;if(!agentId){toast("Select an agent first.");return;}
     const f=new FormData(e.currentTarget),expires=String(f.get("expiresAt")||"");
