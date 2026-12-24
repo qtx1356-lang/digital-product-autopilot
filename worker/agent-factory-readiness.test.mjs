@@ -69,3 +69,24 @@ test("secret values are never returned",()=>{
  const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:{AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:secret}});
  assert.equal(JSON.stringify(result).includes(secret),false);
 });
+
+
+test("sandbox customer execution readiness exposes each missing dependency",()=>{
+ const env={AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40),AGENT_SANDBOX_TOKEN:"s".repeat(40)};
+ const migrations=names;
+ const missingR2=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:migrations,env,hasSandboxService:true});
+ assert.equal(missingR2.capabilities.find(x=>x.id==="sandbox_customer_execution").status,"missing_r2_binding");
+ const missingSandbox=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:migrations,env,hasR2Bucket:true});
+ assert.equal(missingSandbox.capabilities.find(x=>x.id==="sandbox_customer_execution").status,"missing_sandbox_binding");
+ const missingToken=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:migrations,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40)},hasR2Bucket:true,hasSandboxService:true});
+ assert.equal(missingToken.capabilities.find(x=>x.id==="sandbox_customer_execution").status,"missing_runner_secret");
+ const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:migrations,env,hasR2Bucket:true,hasSandboxService:true});
+ assert.equal(ready.capabilities.find(x=>x.id==="sandbox_customer_execution").ready,true);
+});
+
+test("sandbox customer execution remains distinct from portable Workers AI execution",()=>{
+ const env={AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40),AI:{run(){}}};
+ const portable=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env});
+ assert.equal(portable.capabilities.find(x=>x.id==="customer_agent_execution").ready,true);
+ assert.equal(portable.capabilities.find(x=>x.id==="sandbox_customer_execution").ready,false);
+});
