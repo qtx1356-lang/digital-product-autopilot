@@ -53,7 +53,8 @@ test("bounds certification wall-clock wait and skips remaining tests after timeo
       inputs.push(input);
       if(inputs.length===1)return new Promise(()=>{});
       return {output:"This scenario should never execute because the suite timed out on its first case."};
-    }
+    },
+    validate:async()=>({status:"structure_passed",issues:[]})
   });
   assert.equal(report.status,"failed");
   assert.equal(report.timedOut,true);
@@ -61,6 +62,7 @@ test("bounds certification wall-clock wait and skips remaining tests after timeo
   assert.deepEqual(report.results.slice(1).map(item=>item.issues[0]),["not_run_after_timeout","not_run_after_timeout"]);
   assert.equal(inputs.length,1);
   assert.equal(report.executionTimeoutSemantics.includes("does not guarantee cancellation"),true);
+  assert.deepEqual(report.deliverableValidation,{status:"failed",passed:0,failed:3,total:3,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."});
 });
 
 test("rejects invalid certification timeout settings",async()=>{
