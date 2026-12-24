@@ -16,11 +16,11 @@
   }
   function auth(show){$("#auth-overlay").classList.toggle("visible",show);$("#logout").hidden=show;}
   async function refresh(){
-    const [overview,opportunities,agents,listings,promotions,runs,interests]=await Promise.all([
+    const [overview,opportunities,agents,listings,promotions,promotionQueue,runs,interests]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
-      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
+      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/promotion-queue"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
     ]);
-    db={overview,opportunities,agents,listings,promotions,runs,interests};
+    db={overview,opportunities,agents,listings,promotions,promotionQueue,runs,interests};
     render();
     auth(false);
     $("#mode-pill")?.classList.add("connected");
@@ -43,7 +43,7 @@
     }catch(error){help.textContent=error.message||"Could not sign in.";help.dataset.state="error";}
     finally{button.disabled=false;button.textContent="Sign in securely";}
   });
-  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],runs:[],interests:[]};render();auth(true);toast("Signed out.");});
+  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],promotionQueue:[],runs:[],interests:[]};render();auth(true);toast("Signed out.");});
   function navigate(view){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+view));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("#crumb").textContent=({overview:"Overview",research:"Opportunity research",factory:"Agent factory",catalog:"Agent marketplace",marketing:"Marketing studio",settings:"Automation settings"})[view]||"Overview";window.scrollTo({top:0,behavior:"smooth"});}
   document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.view)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));
@@ -76,7 +76,8 @@
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
-    $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+p.id+'">Copy draft</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
+    $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button><button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
+    $("#promotion-queue-list").innerHTML=db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status,q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     const customerCurrent=customerAgentSelect.value;
     customerAgentSelect.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
     if(db.agents.some(a=>a.id===customerCurrent))customerAgentSelect.value=customerCurrent;
@@ -92,6 +93,8 @@
     document.querySelectorAll("[data-preview]").forEach(b=>b.addEventListener("click",()=>previewAgent(b.dataset.preview)));
     document.querySelectorAll("[data-listing]").forEach(b=>b.addEventListener("click",()=>prepareListing(b.dataset.listing)));
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
+    document.querySelectorAll("[data-queue-promotion]").forEach(b=>b.addEventListener("click",()=>queuePromotion(b.dataset.queuePromotion,b)));
+    document.querySelectorAll("[data-queue-decision]").forEach(b=>b.addEventListener("click",()=>decidePromotionQueue(b.dataset.queueId,b.dataset.queueDecision,b)));
     document.querySelectorAll("[data-export-run]").forEach(b=>b.addEventListener("click",()=>downloadRun(b.dataset.exportRun)));
   }
 
@@ -192,6 +195,22 @@
     try{await api("/api/agent-factory/promotions",{method:"POST",body:JSON.stringify({agentId:f.get("agent"),channel:f.get("channel"),angle:f.get("angle")})});e.currentTarget.reset();await refresh();toast("Promotion draft saved. Review before sharing.");}
     catch(error){toast(error.message);}
   });
+  async function queuePromotion(id,button){
+    const input=$("#promotion-schedule");
+    if(!input?.value){toast("Choose a planned date and time first.");return;}
+    const scheduledAt=new Date(input.value);
+    if(!Number.isFinite(scheduledAt.getTime())){toast("Choose a valid planned date and time.");return;}
+    if(button)button.disabled=true;
+    try{const result=await api("/api/agent-factory/promotions/"+encodeURIComponent(id)+"/queue",{method:"POST",body:JSON.stringify({scheduledAt:scheduledAt.toISOString()})});await refresh();toast(result.duplicate?"This draft is already queued.":"Added to operator review queue.");}
+    catch(error){toast(error.message);}
+    finally{if(button)button.disabled=false;}
+  }
+  async function decidePromotionQueue(id,status,button){
+    if(button)button.disabled=true;
+    try{const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});await refresh();toast(result.note||"Queue decision saved.");}
+    catch(error){toast(error.message);}
+    finally{if(button)button.disabled=false;}
+  }
   async function prepareListing(id){try{const result=await api("/api/agent-factory/listings",{method:"POST",body:JSON.stringify({agentId:id})});await refresh();toast(result.note||"Draft listing prepared. It is not publicly available yet.");navigate("catalog");}catch(error){toast(error.message);}}
   async function prepareInterestDraft(id,button){
     button.disabled=true;button.textContent="Preparing…";
