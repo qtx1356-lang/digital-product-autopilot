@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
+import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 
 test("LinkedIn authorization URL requests the approved minimum posting scope and exact callback", () => {
   const url=new URL(buildAgentFactoryOAuthUrl("linkedin",{clientId:"client",redirectUri:oauthRedirectUri("linkedin"),state:"random-state"}));
