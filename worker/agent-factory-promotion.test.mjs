@@ -81,3 +81,50 @@ test("final gate rejects short or missing-context output", () => {
   assert.equal(validateAgentFactoryPromotionDraft("Too short", context()).reason, "draft_too_short");
   assert.equal(validateAgentFactoryPromotionDraft("A sufficiently long draft that describes a real business workflow in practical detail.", null).reason, "missing_context");
 });
+
+
+test("promotion readiness distinguishes draft-only channels from API integrations", async () => {
+  const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
+  const quora = assessAgentFactoryPromotionReadiness("Quora answer outline");
+  const seo = assessAgentFactoryPromotionReadiness("SEO article brief");
+  assert.equal(quora.status, "draft_only");
+  assert.equal(seo.status, "draft_only");
+  assert.equal(quora.publishEnabled, false);
+  assert.equal(seo.publishEnabled, false);
+});
+
+test("Reddit readiness requires OAuth, API access and community review", async () => {
+  const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
+  const missing = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", { reddit_oauth: true });
+  assert.equal(missing.status, "not_connected");
+  assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "subreddit_rules_review"]);
+  const ready = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", {
+    reddit_oauth: true, reddit_api_access: true, subreddit_rules_review: true
+  });
+  assert.equal(ready.status, "ready_for_operator_review");
+  assert.equal(ready.publishEnabled, false);
+});
+
+test("LinkedIn and YouTube require channel-specific scopes and assets", async () => {
+  const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
+  const linkedin = assessAgentFactoryPromotionReadiness("LinkedIn post", {
+    linkedin_oauth: true, linkedin_posts_permission: true
+  });
+  assert.deepEqual(linkedin.missingRequirements, ["destination_account_access"]);
+  const youtube = assessAgentFactoryPromotionReadiness("YouTube demo script", {
+    youtube_oauth: true, youtube_upload_scope: true
+  });
+  assert.deepEqual(youtube.missingRequirements, ["approved_video_asset"]);
+});
+
+test("email readiness requires provider connection and product-specific opt-in", async () => {
+  const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
+  const result = assessAgentFactoryPromotionReadiness("Email launch sequence", { email_provider_connection: true });
+  assert.deepEqual(result.missingRequirements, ["product_specific_opt_in"]);
+  assert.equal(result.publishEnabled, false);
+});
+
+test("unknown promotion channels fail closed", async () => {
+  const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
+  assert.throws(() => assessAgentFactoryPromotionReadiness("Auto-post everywhere"), /supported promotion channel/);
+});
