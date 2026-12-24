@@ -33,6 +33,7 @@ import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCust
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
+import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2255,9 +2256,18 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if(agentId && !/^[A-Za-z0-9_-]{1,100}$/.test(agentId)) return withCors(json({error:"Invalid agent_id filter."},400),origin,allowedOrigins);
       if(status && !["completed","failed","running"].includes(status)) return withCors(json({error:"Unsupported customer execution status filter."},400),origin,allowedOrigins);
       if(!/^[0-9]{1,3}$/.test(rawLimit) || !Number.isInteger(parsedLimit) || parsedLimit<1 || parsedLimit>100) return withCors(json({error:"limit must be an integer from 1 to 100."},400),origin,allowedOrigins);
-      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) ORDER BY created_at DESC,id DESC LIMIT ?").bind(agentId,agentId,status,status,parsedLimit).all();
-      const safeRows=(rows.results || []).map(({output_json,...row})=>({...row,...normalizeCustomerExecutionAuditMetadata(output_json)}));
-      return withCors(json(safeRows),origin,allowedOrigins);
+      const rawCursor=url.searchParams.get("cursor") || "";
+      const cursor=rawCursor ? decodeCustomerExecutionCursor(rawCursor) : null;
+      if(rawCursor && !cursor) return withCors(json({error:"Invalid customer execution cursor."},400),origin,allowedOrigins);
+      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT ?")
+        .bind(agentId,agentId,status,status,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.id ?? null,parsedLimit+1).all();
+      const fetched=rows.results || [];
+      const hasMore=fetched.length>parsedLimit;
+      const pageRows=fetched.slice(0,parsedLimit);
+      const items=pageRows.map(({output_json,...row})=>({...row,...normalizeCustomerExecutionAuditMetadata(output_json)}));
+      const last=pageRows[pageRows.length-1];
+      const nextCursor=hasMore && last ? encodeCustomerExecutionCursor(last) : null;
+      return withCors(json({items,next_cursor:nextCursor,has_more:hasMore}),origin,allowedOrigins);
     }
     if (path === "/readiness" && request.method === "GET") {
       let appliedMigrationNames = [];
