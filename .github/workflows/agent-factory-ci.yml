@@ -38,6 +38,8 @@ on:
       - "worker/agent-factory-oauth.test.mjs"
       - "worker/agent-factory-youtube-refresh.js"
       - "worker/agent-factory-youtube-refresh.test.mjs"
+      - "worker/agent-factory-readiness.js"
+      - "worker/agent-factory-readiness.test.mjs"
       - "worker/migrations/0030_agent_factory_youtube_refresh_lock.sql"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/migrations/0026_agent_factory_promotion_metrics.sql"
@@ -143,6 +145,8 @@ on:
       - "worker/agent-factory-oauth.test.mjs"
       - "worker/agent-factory-youtube-refresh.js"
       - "worker/agent-factory-youtube-refresh.test.mjs"
+      - "worker/agent-factory-readiness.js"
+      - "worker/agent-factory-readiness.test.mjs"
       - "worker/migrations/0030_agent_factory_youtube_refresh_lock.sql"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/agent-factory-runtime.js"
@@ -243,6 +247,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-oauth.test.mjs
           node --check worker/agent-factory-youtube-refresh.js
           node --experimental-default-type=module --test worker/agent-factory-youtube-refresh.test.mjs
+          node --check worker/agent-factory-readiness.js
+          node --experimental-default-type=module --test worker/agent-factory-readiness.test.mjs
           test -s worker/migrations/0030_agent_factory_youtube_refresh_lock.sql
           test -s worker/migrations/0028_agent_factory_oauth_vault.sql
           test -s worker/migrations/0027_agent_factory_platform_connections.sql
