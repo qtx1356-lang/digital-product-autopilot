@@ -3,15 +3,21 @@ import assert from "node:assert/strict";
 import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 
 const names=[
- "0024_agent_factory_artifacts.sql","0025_agent_factory_promotion_queue.sql",
- "0026_agent_factory_promotion_metrics.sql","0027_agent_factory_platform_connections.sql",
- "0028_agent_factory_oauth_vault.sql","0029_agent_factory_marketplace_attribution.sql",
- "0030_agent_factory_youtube_refresh_lock.sql"
+ "0020_agent_customer_access.sql","0021_agent_customer_execution_runs.sql",
+ "0023_agent_marketplace_interest.sql","0024_agent_factory_artifacts.sql",
+ "0025_agent_factory_promotion_queue.sql","0026_agent_factory_promotion_metrics.sql",
+ "0027_agent_factory_platform_connections.sql","0028_agent_factory_oauth_vault.sql",
+ "0029_agent_factory_marketplace_attribution.sql","0030_agent_factory_youtube_refresh_lock.sql"
 ];
+const oauthEnv={
+ YOUTUBE_CLIENT_ID:"youtube-client",YOUTUBE_CLIENT_SECRET:"youtube-secret",
+ LINKEDIN_CLIENT_ID:"linkedin-client",LINKEDIN_CLIENT_SECRET:"linkedin-secret",
+ AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"k".repeat(40)
+};
 
 test("reports exact pending migrations without implying they were applied",()=>{
- const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(0,3)});
- assert.deepEqual(result.pendingMigrations,names.slice(3));
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(0,4)});
+ assert.deepEqual(result.pendingMigrations,names.slice(4));
  assert.equal(result.migrations.find(x=>x.id==="0024").status,"applied");
  assert.equal(result.migrations.find(x=>x.id==="0030").status,"pending");
  assert.equal(result.note.includes("never applies migrations"),true);
@@ -20,22 +26,34 @@ test("does not infer readiness when migration tracking is unavailable",()=>{
  const result=buildAgentFactoryReadiness({migrationTrackingAvailable:false,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"x".repeat(40)}});
  assert.equal(result.migrations[0].applied,null);
  assert.equal(result.capabilities.find(x=>x.id==="promotion_queue").status,"unknown");
+ assert.equal(result.capabilities.find(x=>x.id==="customer_credentials").status,"unknown");
 });
 test("R2 and sandbox capabilities require every dependency",()=>{
- const applied=names;
  const env={AGENT_SANDBOX_TOKEN:"s".repeat(40)};
- const noBindings=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:applied,env});
+ const noBindings=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env});
  assert.equal(noBindings.capabilities.find(x=>x.id==="artifact_storage").ready,false);
  assert.equal(noBindings.capabilities.find(x=>x.id==="isolated_sandbox").status,"missing_r2_binding");
- const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:applied,env,hasR2Bucket:true,hasSandboxService:true});
+ const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env,hasR2Bucket:true,hasSandboxService:true});
  assert.equal(ready.capabilities.find(x=>x.id==="isolated_sandbox").ready,true);
 });
-test("YouTube refresh requires migrations and all OAuth secrets",()=>{
- const env={YOUTUBE_CLIENT_ID:"client",YOUTUBE_CLIENT_SECRET:"secret",AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"k".repeat(40)};
- const pending=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(0,6),env});
- assert.equal(pending.capabilities.find(x=>x.id==="youtube_auto_refresh").status,"pending_migration");
- const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env});
- assert.equal(ready.capabilities.find(x=>x.id==="youtube_auto_refresh").ready,true);
+test("customer runtime requires both customer migrations and the credential pepper",()=>{
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(2),env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40)}});
+ assert.equal(result.capabilities.find(x=>x.id==="customer_credentials").status,"pending_migration");
+ const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40)}});
+ assert.equal(ready.capabilities.find(x=>x.id==="customer_credentials").ready,true);
+});
+test("YouTube auto-refresh requires migrations, secrets and a live connection",()=>{
+ const migrationsOnly=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,nowMs:1000});
+ assert.equal(migrationsOnly.capabilities.find(x=>x.id==="youtube_auto_refresh").status,"not_connected");
+ const connected=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,nowMs:1000,platformConnections:[{provider:"youtube",status:"connected",expires_at:"2099-01-01T00:00:00.000Z"}]});
+ assert.equal(connected.capabilities.find(x=>x.id==="youtube_auto_refresh").ready,true);
+ const expired=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,nowMs:Date.parse("2026-01-01T00:00:00Z"),platformConnections:[{provider:"youtube",status:"connected",expires_at:"2025-01-01T00:00:00.000Z"}]});
+ assert.equal(expired.capabilities.find(x=>x.id==="youtube_auto_refresh").status,"expired");
+});
+test("LinkedIn OAuth configuration is not confused with an active connection",()=>{
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv});
+ assert.equal(result.capabilities.find(x=>x.id==="linkedin_oauth_config").ready,true);
+ assert.equal(result.capabilities.find(x=>x.id==="linkedin_connection").status,"not_connected");
 });
 test("secret values are never returned",()=>{
  const secret="do-not-return-this-secret-value";
