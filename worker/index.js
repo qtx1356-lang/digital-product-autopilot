@@ -2591,9 +2591,15 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     }
     const promotionQueueCreateMatch = path.match(new RegExp("^/promotions/([A-Za-z0-9_-]+)/queue$"));
     if (promotionQueueCreateMatch && request.method === "POST") {
-      const promotion = await env.DB.prepare("SELECT p.*,l.agent_id,l.title AS listing_title FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id WHERE p.id=? LIMIT 1").bind(promotionQueueCreateMatch[1]).first();
+      const promotion = await env.DB.prepare("SELECT p.*,l.agent_id,l.title AS listing_title,a.slug AS agent_slug,a.name AS agent_name FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id JOIN af_agents a ON a.id=l.agent_id WHERE p.id=? LIMIT 1").bind(promotionQueueCreateMatch[1]).first();
       if (!promotion) return withCors(json({ error: "Promotion draft not found." },404),origin,allowedOrigins);
-      if (promotion.compliance_status !== "pending_review") return withCors(json({ error: "Only a compliance-reviewed draft can enter the operator queue." },409),origin,allowedOrigins);
+      const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=? LIMIT 1").bind(promotion.listing_id).first();
+      let promotionContext;
+      try { promotionContext = buildAgentFactoryPromotionContext({ channel:promotion.channel, angle:"Review this promotion draft for its intended audience", agent:{ id:promotion.agent_id, slug:promotion.agent_slug, name:promotion.agent_name }, listing }); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Promotion context is invalid.") },409),origin,allowedOrigins); }
+      const compliance = validateAgentFactoryPromotionDraft(promotion.content,promotionContext);
+      if (!compliance.accepted) return withCors(json({ error:"Draft failed the current deterministic compliance gate.", reason:compliance.reason },409),origin,allowedOrigins);
+      await env.DB.prepare("UPDATE af_promotion_drafts SET compliance_status='passed' WHERE id=?").bind(promotion.id).run();
       const body = await jsonBody();
       let readiness;
       try { readiness = assessAgentFactoryPromotionReadiness(promotion.channel,{}); }
