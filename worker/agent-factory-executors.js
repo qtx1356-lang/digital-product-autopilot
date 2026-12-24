@@ -47,7 +47,7 @@ export function buildAgentFactoryExecutionContract(agent = {}, spec = {}) {
 }
 
 
-import { isSafePublicSourceUrl } from "./agent-factory-source.js";
+import { isSafePublicSourceUrl, normalizeSourceUrlForEvidenceMatch } from "./agent-factory-source.js";
 
 function normalizeHeading(value) {
   return String(value || "").toLowerCase().replace(/^\s{0,3}#{1,6}\s*/, "").replace(/^\s*\d+[.)]\s*/, "").replace(/[&]/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
@@ -113,9 +113,9 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
 
   const outputSources = extractHttpUrls(text);
   const toolSources = collectToolSourceUrls(toolResults);
-  const toolSourceSet = new Set(toolSources.urls);
-  const verifiedSourceUrls = outputSources.urls.filter(url => toolSourceSet.has(url));
-  const unmatchedOutputSourceUrls = outputSources.urls.filter(url => !toolSourceSet.has(url));
+  const toolSourceSet = new Set(toolSources.urls.map(normalizeSourceUrlForEvidenceMatch).filter(Boolean));
+  const verifiedSourceUrls = outputSources.urls.filter(url => toolSourceSet.has(normalizeSourceUrlForEvidenceMatch(url)));
+  const unmatchedOutputSourceUrls = outputSources.urls.filter(url => !toolSourceSet.has(normalizeSourceUrlForEvidenceMatch(url)));
   const evidenceRequired = ["seo-aeo-audit", "website-conversion-audit", "business-research"].includes(contract?.templateId);
   const sourceEvidenceStatus = !evidenceRequired
     ? "not_required_for_template"
