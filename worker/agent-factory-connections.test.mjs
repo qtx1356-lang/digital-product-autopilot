@@ -9,7 +9,7 @@ test("connection catalogue defaults to disconnected and never enables publishing
 });
 
 test("provider readiness reflects configured OAuth client credentials without claiming connection", () => {
-  const providers=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",YOUTUBE_CLIENT_ID:"id"});
+  const providers=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",YOUTUBE_CLIENT_ID:"id",AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"x".repeat(40)});
   const linkedin=providers.find(p=>p.provider==="linkedin");
   const youtube=providers.find(p=>p.provider==="youtube");
   assert.equal(linkedin.credentials_configured,true);
