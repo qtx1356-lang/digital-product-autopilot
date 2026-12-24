@@ -52,3 +52,39 @@ export function summarizePromotionMetrics(rows = []) {
     };
   });
 }
+
+/**
+ * Compare channels using the latest cumulative snapshot from each campaign.
+ * Returns aggregate funnel metrics; rates are computed from totals, never averaged
+ * from individual campaign percentages.
+ */
+export function summarizePromotionChannels(rows = []) {
+  const groups = new Map();
+  for (const row of rows) {
+    const channel = String(row.channel || "unknown").slice(0,80);
+    const current = groups.get(channel) || {
+      channel, campaigns:0, campaigns_with_metrics:0,
+      impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0
+    };
+    current.campaigns += 1;
+    const hasSnapshot = row.snapshot_date != null;
+    if (hasSnapshot) {
+      current.campaigns_with_metrics += 1;
+      for (const key of ["impressions","clicks","leads","conversions","spend_minor"]) {
+        const value = Number(row[key] || 0);
+        if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion analytics contains an invalid metric.");
+        current[key] += value;
+        if (!Number.isSafeInteger(current[key])) throw new Error("Promotion analytics total exceeds the supported limit.");
+      }
+    }
+    groups.set(channel,current);
+  }
+  return [...groups.values()].map(group => ({
+    ...group,
+    ctr:group.impressions ? group.clicks/group.impressions : 0,
+    lead_rate:group.clicks ? group.leads/group.clicks : 0,
+    conversion_rate:group.leads ? group.conversions/group.leads : 0,
+    cost_per_lead_minor:group.leads ? Math.round(group.spend_minor/group.leads) : null,
+    cost_per_conversion_minor:group.conversions ? Math.round(group.spend_minor/group.conversions) : null
+  })).sort((a,b)=>b.conversions-a.conversions || b.leads-a.leads || a.channel.localeCompare(b.channel));
+}
