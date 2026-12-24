@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isSafePublicSourceUrl } from "./agent-factory-source.js";
+import { isSafePublicSourceUrl, normalizeSourceUrlForEvidenceMatch } from "./agent-factory-source.js";
 test("accepts ordinary public HTTP and HTTPS listing URLs", () => {
   assert.equal(isSafePublicSourceUrl("https://www.example.org/jobs/123"), true);
   assert.equal(isSafePublicSourceUrl("http://jobs.example.org/project"), true);
@@ -19,4 +19,19 @@ test("rejects internal and reserved host suffixes", () => {
 test("rejects malformed hostnames", () => {
   assert.equal(isSafePublicSourceUrl("https://-bad.example.org/"), false);
   assert.equal(isSafePublicSourceUrl("not a url"), false);
+});
+test("normalizes tracking parameters, fragments and query order for evidence matching", () => {
+  const a = normalizeSourceUrlForEvidenceMatch("https://Example.org/report?b=2&utm_source=newsletter&a=1#section");
+  const b = normalizeSourceUrlForEvidenceMatch("https://example.org/report?a=1&b=2&fbclid=tracking");
+  assert.equal(a,b);
+});
+test("preserves scheme, path and meaningful query parameters when matching evidence", () => {
+  const source = normalizeSourceUrlForEvidenceMatch("https://example.org/report?id=1");
+  assert.notEqual(source,normalizeSourceUrlForEvidenceMatch("http://example.org/report?id=1"));
+  assert.notEqual(source,normalizeSourceUrlForEvidenceMatch("https://example.org/other?id=1"));
+  assert.notEqual(source,normalizeSourceUrlForEvidenceMatch("https://example.org/report?id=2"));
+});
+test("does not normalize unsafe URLs into evidence matches", () => {
+  assert.equal(normalizeSourceUrlForEvidenceMatch("javascript://example.org/attack"),null);
+  assert.equal(normalizeSourceUrlForEvidenceMatch("http://127.0.0.1/private"),null);
 });
