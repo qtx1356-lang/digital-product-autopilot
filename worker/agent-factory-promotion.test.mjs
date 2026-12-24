@@ -106,7 +106,7 @@ test("Reddit readiness requires OAuth, approved data access, commercial permissi
   assert.equal(missing.status, "not_connected");
   assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "reddit_developer_platform_registration", "subreddit_rules_review"]);
   const ready = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", {
-    reddit_oauth: true, reddit_api_access: true, reddit_data_access_approval: true, reddit_commercial_use_approval: true, subreddit_rules_review: true
+    reddit_oauth: true, reddit_api_access: true, reddit_data_access_approval: true, reddit_commercial_use_approval: true, reddit_developer_platform_registration: true, subreddit_rules_review: true
   });
   assert.equal(ready.status, "ready_for_operator_review");
   assert.equal(ready.publishEnabled, false);
