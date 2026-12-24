@@ -34,6 +34,7 @@ import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecu
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
+import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2262,13 +2263,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT ?")
         .bind(agentId,agentId,status,status,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.id ?? null,parsedLimit+1).all();
       const summaryRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) GROUP BY status").bind(agentId,agentId).all();
-      const summary={total:0,completed:0,failed:0,running:0,latest_at:null};
-      for(const item of summaryRows.results || []) {
-        const count=Math.max(0,Number(item.count)||0);
-        summary.total+=count;
-        if(Object.prototype.hasOwnProperty.call(summary,item.status)) summary[item.status]=count;
-        if(item.latest_at && (!summary.latest_at || item.latest_at>summary.latest_at)) summary.latest_at=item.latest_at;
-      }
+      const summary=summarizeCustomerExecutionHealth(summaryRows.results || []);
       const fetched=rows.results || [];
       const hasMore=fetched.length>parsedLimit;
       const pageRows=fetched.slice(0,parsedLimit);
