@@ -21,7 +21,7 @@ test("provider readiness reflects configured OAuth client credentials without cl
 });
 
 test("connection records expose only safe account metadata and bounded scopes", () => {
-  const [linkedin]=listAgentFactoryConnectionProviders({},[{provider:"linkedin",status:"connected",account_label:"Company Page",granted_scopes_json:'["w_member_social",5,"x".repeat(300)]',connected_at:"2026-12-24"}]);
+  const [linkedin]=listAgentFactoryConnectionProviders({},[{provider:"linkedin",status:"connected",account_label:"Company Page",granted_scopes_json:JSON.stringify(["w_member_social",5,"x".repeat(300)]),connected_at:"2026-12-24"}]);
   assert.equal(linkedin.status,"connected");
   assert.equal(linkedin.account_label,"Company Page");
   assert.deepEqual(linkedin.granted_scopes,["w_member_social"]);
