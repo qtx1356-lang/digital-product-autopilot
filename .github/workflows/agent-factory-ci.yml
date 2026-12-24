@@ -31,9 +31,12 @@ on:
       - "worker/agent-factory-promotion-analytics.test.mjs"
       - "worker/agent-factory-connections.js"
       - "worker/agent-factory-connections.test.mjs"
+      - "worker/agent-factory-oauth.js"
+      - "worker/agent-factory-oauth.test.mjs"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/migrations/0026_agent_factory_promotion_metrics.sql"
       - "worker/migrations/0027_agent_factory_platform_connections.sql"
+      - "worker/migrations/0028_agent_factory_oauth_vault.sql"
       - "worker/migrations/0023_agent_marketplace_interest.sql"
       - "public/agent-marketplace/product.html"
       - "public/agent-marketplace/seo.js"
@@ -127,6 +130,8 @@ on:
       - "worker/agent-factory-promotion-analytics.test.mjs"
       - "worker/agent-factory-connections.js"
       - "worker/agent-factory-connections.test.mjs"
+      - "worker/agent-factory-oauth.js"
+      - "worker/agent-factory-oauth.test.mjs"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
@@ -219,6 +224,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-promotion-analytics.test.mjs
           node --check worker/agent-factory-connections.js
           node --experimental-default-type=module --test worker/agent-factory-connections.test.mjs
+          node --check worker/agent-factory-oauth.js
+          node --experimental-default-type=module --test worker/agent-factory-oauth.test.mjs
+          test -s worker/migrations/0028_agent_factory_oauth_vault.sql
           test -s worker/migrations/0027_agent_factory_platform_connections.sql
           test -s worker/migrations/0026_agent_factory_promotion_metrics.sql
           test -s worker/migrations/0025_agent_factory_promotion_queue.sql
