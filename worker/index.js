@@ -32,6 +32,7 @@ import { issueCustomerCredential, revokeCustomerCredential } from "./agent-facto
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
+import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2248,8 +2249,9 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     }
     if(path==="/customer-executions" && request.method==="GET") {
       const agentId=url.searchParams.get("agent_id") || "", limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")) || 30));
-      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) ORDER BY created_at DESC LIMIT ?").bind(agentId,agentId,limit).all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) ORDER BY created_at DESC LIMIT ?").bind(agentId,agentId,limit).all();
+      const safeRows=(rows.results || []).map(({output_json,...row})=>({...row,...normalizeCustomerExecutionAuditMetadata(output_json)}));
+      return withCors(json(safeRows),origin,allowedOrigins);
     }
     if (path === "/readiness" && request.method === "GET") {
       let appliedMigrationNames = [];
@@ -3272,8 +3274,8 @@ export default {
           throw new Error("Pinned version declares an unsupported execution mode.");
         }
         const output=String(result.output || "").slice(0,8000);
-        const responseBody={runId,agentId:access.agent_id,version:versionRow.version,output,mode:result.mode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."};
-        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:result.mode,toolResults:result.toolResults || []})).run();
+        const responseBody={runId,agentId:access.agent_id,version:versionRow.version,output,mode:snapshotMode,usage:{runsUsed:access.runs_used,maxRuns:access.max_runs},note:"Execution is pinned to the credential's immutable version. No external write actions or payment operations are enabled."};
+        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,output_json) VALUES (?,?,?,?,?,'completed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,JSON.stringify({output,mode:snapshotMode,codeSha256:result.codeSha256 || null,toolResults:result.toolResults || []})).run();
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"completed",httpStatus:200,response:responseBody});
         return withCors(json(responseBody),origin,allowedOrigins);
       } catch(error) {
