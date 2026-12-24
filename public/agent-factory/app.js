@@ -2,7 +2,7 @@
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const TOKEN_KEY = "agent-factory.session";
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
-  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], promotionQueue:[], runs:[], interests:[] };
+  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], promotionQueue:[], promotionQueueAvailable:false, runs:[], interests:[] };
   const $ = (selector, root=document) => root.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let toastTimer;
@@ -16,11 +16,12 @@
   }
   function auth(show){$("#auth-overlay").classList.toggle("visible",show);$("#logout").hidden=show;}
   async function refresh(){
-    const [overview,opportunities,agents,listings,promotions,promotionQueue,runs,interests]=await Promise.all([
+    const [overview,opportunities,agents,listings,promotions,queueResult,runs,interests]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
-      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/promotion-queue"),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
+      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/promotion-queue").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
     ]);
-    db={overview,opportunities,agents,listings,promotions,promotionQueue,runs,interests};
+    const promotionQueue=queueResult.items;
+    db={overview,opportunities,agents,listings,promotions,promotionQueue,promotionQueueAvailable:queueResult.available,runs,interests};
     render();
     auth(false);
     $("#mode-pill")?.classList.add("connected");
@@ -43,7 +44,7 @@
     }catch(error){help.textContent=error.message||"Could not sign in.";help.dataset.state="error";}
     finally{button.disabled=false;button.textContent="Sign in securely";}
   });
-  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],promotionQueue:[],runs:[],interests:[]};render();auth(true);toast("Signed out.");});
+  $("#logout").addEventListener("click",()=>{token="";sessionStorage.removeItem(TOKEN_KEY);db={overview:{},opportunities:[],agents:[],listings:[],promotions:[],promotionQueue:[],promotionQueueAvailable:false,runs:[],interests:[]};render();auth(true);toast("Signed out.");});
   function navigate(view){document.querySelectorAll(".view").forEach(x=>x.classList.toggle("active",x.id==="view-"+view));document.querySelectorAll(".nav-link").forEach(x=>x.classList.toggle("active",x.dataset.view===view));$("#crumb").textContent=({overview:"Overview",research:"Opportunity research",factory:"Agent factory",catalog:"Agent marketplace",marketing:"Marketing studio",settings:"Automation settings"})[view]||"Overview";window.scrollTo({top:0,behavior:"smooth"});}
   document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.view)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));
@@ -76,8 +77,8 @@
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL"),o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · pay intent "+o.willingness_to_pay_score)).join(""):'<div class="empty">No opportunities saved yet.</div>';
-    $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button><button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>')).join(""):'<div class="empty">No promotion drafts yet.</div>';
-    $("#promotion-queue-list").innerHTML=db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status,q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
+    $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button>'+(db.promotionQueueAvailable?'<button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>':""))).join(""):'<div class="empty">No promotion drafts yet.</div>';
+    $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status,q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     const customerCurrent=customerAgentSelect.value;
     customerAgentSelect.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
     if(db.agents.some(a=>a.id===customerCurrent))customerAgentSelect.value=customerCurrent;
