@@ -165,3 +165,19 @@ test("does not retry passing deliverables and never performs more than one repai
   assert.equal(fail.repairAttempts,1);
   assert.equal(fail.validation.status,"needs_review");
 });
+
+test("research evidence matching accepts tracking and fragment variants without weakening page identity", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const sections = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n");
+  const toolUrl = "https://sources.example.org/report?utm_source=search&edition=2#overview";
+  const citedUrl = "https://sources.example.org/report?edition=2&fbclid=tracking";
+  const matched = validateAgentFactoryDeliverable(sections + "\n\nSource: " + citedUrl, contract, [{ result: { url: toolUrl } }]);
+  assert.equal(matched.status, "structure_passed");
+  assert.deepEqual(matched.verifiedSourceUrls, [citedUrl]);
+  assert.deepEqual(matched.unmatchedOutputSourceUrls, []);
+
+  const differentPage = validateAgentFactoryDeliverable(sections + "\n\nSource: https://sources.example.org/report?edition=3", contract, [{ result: { url: toolUrl } }]);
+  assert.equal(differentPage.status, "needs_review");
+  assert.equal(differentPage.verifiedSourceUrls.length, 0);
+  assert.equal(differentPage.unmatchedOutputSourceUrls.length, 1);
+});
