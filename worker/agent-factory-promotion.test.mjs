@@ -60,6 +60,13 @@ test("final gate rejects invented URLs when the listing is not public", () => {
   assert.equal(result.reason, "url_without_published_listing");
 });
 
+test("Quora draft gate rejects direct solicitation and sales calls to action", () => {
+  const ctx = context();
+  const result = validateAgentFactoryPromotionDraft("A useful overview of the problem and practical steps a small business can take today. Check out my product for help. " + ctx.productUrl, ctx);
+  assert.equal(result.accepted, false);
+  assert.equal(result.reason, "quora_solicitation");
+});
+
 test("final gate permits only the exact tracked product URL", () => {
   const ctx = context();
   const accepted = validateAgentFactoryPromotionDraft("A practical overview of the problem and a few steps that a small business can take today. " + ctx.productUrl, ctx);
@@ -97,9 +104,9 @@ test("Reddit readiness requires OAuth, approved data access, commercial permissi
   const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
   const missing = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", { reddit_oauth: true });
   assert.equal(missing.status, "not_connected");
-  assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "subreddit_rules_review"]);
+  assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "reddit_developer_platform_registration", "subreddit_rules_review"]);
   const ready = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", {
-    reddit_oauth: true, reddit_api_access: true, reddit_data_access_approval: true, reddit_commercial_use_approval: true, subreddit_rules_review: true
+    reddit_oauth: true, reddit_api_access: true, reddit_data_access_approval: true, reddit_commercial_use_approval: true, reddit_developer_platform_registration: true, subreddit_rules_review: true
   });
   assert.equal(ready.status, "ready_for_operator_review");
   assert.equal(ready.publishEnabled, false);

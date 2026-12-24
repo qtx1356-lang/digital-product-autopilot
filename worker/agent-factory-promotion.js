@@ -1,7 +1,7 @@
 const CHANNELS = {
   "Quora answer outline": {
     id: "quora", source: "quora", medium: "community",
-    guidance: "Answer the exact question directly and make the answer useful even if nobody clicks a link. Disclose that you are building or affiliated with the product. Mention the product only when it genuinely helps answer the question. Never create fake questions, fake experience, link-only answers, repeated copy-paste posts or mass replies. Follow the target topic and Quora rules."
+    guidance: "Answer the exact question directly and make the answer useful even if nobody clicks a link. Disclose that you are building or affiliated with the product. Mention the product only when it genuinely helps answer the question. Never create fake questions, fake experience, link-only answers, repeated copy-paste posts, mass replies, sales pitches or unsolicited calls to action. Do not post questions to promote the product or solicit business. Follow the target topic and Quora rules."
   },
   "Reddit discussion contribution": {
     id: "reddit", source: "reddit", medium: "community",
@@ -81,6 +81,14 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   const candidate = clean(content, 6000);
   if (candidate.length < 80) return { accepted: false, reason: "draft_too_short", content: "" };
   if (!context || typeof context !== "object") return { accepted: false, reason: "missing_context", content: "" };
+  const livePaymentClaim = /\b(?:checkout|payments?|paid delivery)\s+(?:is|are|now)\s+(?:live|active|available|enabled)\b|\bstart paying now\b|\bbuy now\b/i;
+  if (livePaymentClaim.test(candidate)) return { accepted: false, reason: "unsupported_payment_claim", content: "" };
+  if (context.channel === "Quora answer outline") {
+    const solicitation = /\b(?:buy|purchase|hire|book a call|sign up|subscribe|dm me|message me|contact me|reach out to me|check out my product|visit my website|try our product)\b/i;
+    if (solicitation.test(candidate)) {
+      return { accepted: false, reason: "quora_solicitation", content: "" };
+    }
+  }
   const urls = candidate.match(/https?:\/\/[^\s<>"')\]]+/gi) || [];
   const uniqueUrls = [...new Set(urls.map(value => value.replace(/[.,!?;:]+$/, "")))];
   if (context.productUrl) {
@@ -90,8 +98,6 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   } else if (uniqueUrls.length) {
     return { accepted: false, reason: "url_without_published_listing", content: "" };
   }
-  const livePaymentClaim = /\b(?:checkout|payments?|paid delivery)\s+(?:is|are|now)\s+(?:live|active|available|enabled)\b|\bstart paying now\b|\bbuy now\b/i;
-  if (livePaymentClaim.test(candidate)) return { accepted: false, reason: "unsupported_payment_claim", content: "" };
   const disclosure = "Affiliation disclosure: " + context.disclosure;
   const availability = "Availability: " + context.productStatus;
   const safeContent = [
@@ -113,8 +119,8 @@ export function validateAgentFactoryPromotionDraft(content, context) {
 const PROMOTION_CHANNEL_REQUIREMENTS = {
   reddit: {
     channel: "Reddit discussion contribution",
-    requirements: ["reddit_oauth", "reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "subreddit_rules_review"],
-    note: "Reddit requires approved API access. Because this product is monetized, obtain Reddit\u2019s explicit commercial-use permission before using its services; confirm the target community permits the contribution."
+    requirements: ["reddit_oauth", "reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "reddit_developer_platform_registration", "subreddit_rules_review"],
+    note: "Reddit requires approved API access and explicit commercial-use permission for this monetized product. Register existing public API apps with the Developer Platform during the announced migration window, and confirm the target community permits the contribution."
   },
   linkedin: {
     channel: "LinkedIn post",
