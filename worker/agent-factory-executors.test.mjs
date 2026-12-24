@@ -193,3 +193,28 @@ test("flags required Markdown sections that contain only headings or thin placeh
   assert.match(feedback,/Functional requirements/);
   assert.match(feedback,/at least 40 characters/);
 });
+
+test("reports citation proximity as an advisory without changing the structural gate", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const longClaim = "The observed competitor positioning indicates a potential gap in onboarding clarity and product comparison. This is an interpretation of the supplied page content, not a measured market outcome or verified customer preference.";
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n") +
+    "\n\n" + longClaim +
+    "\n\nSources: https://sources.example.org/report";
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(result.status, "structure_passed");
+  assert.equal(result.citationProximity.advisoryOnly, true);
+  assert.equal(result.citationProximity.substantiveParagraphs, 1);
+  assert.equal(result.citationProximity.paragraphsWithoutInlineSourceLink, 1);
+  assert.equal(result.issues.includes("citation_proximity_low"), false);
+});
+
+test("counts an inline source link near substantive narrative without asserting claim support", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const narrative = "The observed competitor positioning indicates a potential gap in onboarding clarity and product comparison. This is an interpretation of the supplied page content, not a measured market outcome or verified customer preference. https://sources.example.org/report";
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n") + "\n\n" + narrative;
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(result.citationProximity.substantiveParagraphs, 1);
+  assert.equal(result.citationProximity.paragraphsWithInlineSourceLink, 1);
+  assert.equal(result.citationProximity.status, "all_assessed_paragraphs_have_links");
+  assert.equal(result.status, "structure_passed");
+});
