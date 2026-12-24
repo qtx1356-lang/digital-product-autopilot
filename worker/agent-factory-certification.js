@@ -81,7 +81,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
   const failed=results.length-passed;
   const validationResults=results.map(item=>item.validation).filter(Boolean);
   const validationPassed=validationResults.filter(item=>item.status==="structure_passed").length;
-  const validationFailed=validationResults.length-validationPassed;
+  const validationFailed=validate?MAX_TESTS-validationPassed:0;
   return {
     status:failed===0&&passed===MAX_TESTS?"passed":"failed",
     passed,failed,total:results.length,results,
@@ -89,7 +89,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
     timeoutMs,
     deliverableValidation:validate?{
       status:validationFailed===0&&validationResults.length===MAX_TESTS?"passed":"failed",
-      passed:validationPassed,failed:validationFailed,total:validationResults.length,
+      passed:validationPassed,failed:validationFailed,total:MAX_TESTS,
       structuralOnly:true,
       note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."
     }:{status:"not_configured",passed:0,failed:0,total:0,structuralOnly:true},
