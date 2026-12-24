@@ -98,3 +98,28 @@ test("requires per-scenario deliverable validation when a validator is configure
 test("rejects a non-function deliverable validator", async () => {
   await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"A sufficiently long valid output."}),validate:true}),/validator must be a function/);
 });
+
+test("rejects duplicated acceptance scenarios that inflate certification coverage",()=>{
+  const duplicateName=suite.map((item,index)=>index===2?{...item,test:"  "+suite[0].test.toUpperCase()+"  "}:item);
+  assert.equal(validateAgentAcceptanceSuite(duplicateName).valid,false);
+  assert.match(validateAgentAcceptanceSuite(duplicateName).error,/distinct scenario names/);
+  const duplicateInput=suite.map((item,index)=>index===2?{...item,input:"  "+suite[0].input.replace(/\s+/g," ")+"  "}:item);
+  assert.equal(validateAgentAcceptanceSuite(duplicateInput).valid,false);
+  assert.match(validateAgentAcceptanceSuite(duplicateInput).error,/three distinct inputs/);
+});
+test("rejects contradictory and duplicate expected/forbidden assertions",()=>{
+  const contradictory=suite.map((item,index)=>index===0?{...item,expected_contains:["weekly report"],forbidden_contains:["report"]}:item);
+  assert.equal(validateAgentAcceptanceSuite(contradictory).valid,false);
+  assert.match(validateAgentAcceptanceSuite(contradictory).error,/cannot overlap or contradict/);
+  const duplicateExpected=suite.map((item,index)=>index===1?{...item,expected_contains:["period","period"]}:item);
+  assert.equal(validateAgentAcceptanceSuite(duplicateExpected).valid,false);
+  assert.match(validateAgentAcceptanceSuite(duplicateExpected).error,/repeat the same expected phrase/);
+  const duplicateForbidden=suite.map((item,index)=>index===1?{...item,forbidden_contains:["fabricated","fabricated"]}:item);
+  assert.equal(validateAgentAcceptanceSuite(duplicateForbidden).valid,false);
+  assert.match(validateAgentAcceptanceSuite(duplicateForbidden).error,/repeat the same forbidden phrase/);
+});
+test("reports validated scenario diversity without overstating semantic coverage",async()=>{
+  const report=await runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"A sufficiently detailed report is ready with all required information and next steps for the user."})});
+  assert.deepEqual(report.scenarioDiversity,{distinctNames:3,distinctInputs:3,validated:true});
+  assert.match(report.evaluation,/does not prove factual accuracy/);
+});

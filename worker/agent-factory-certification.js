@@ -1,8 +1,20 @@
 const MAX_TESTS = 3;
 const MAX_OUTPUT = 8000;
 
+function normalizeScenarioText(value) {
+  return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+function phrasesConflict(expected, forbidden) {
+  const left = normalizeScenarioText(expected);
+  const right = normalizeScenarioText(forbidden);
+  return left === right || left.includes(right) || right.includes(left);
+}
+
 export function validateAgentAcceptanceSuite(tests) {
   if (!Array.isArray(tests) || tests.length !== MAX_TESTS) return { valid:false, error:"Exactly three bounded acceptance tests are required." };
+  const names = new Set();
+  const inputs = new Set();
   for (let index=0; index<tests.length; index++) {
     const item=tests[index];
     if (!item || typeof item!=="object" || Array.isArray(item) ||
@@ -13,6 +25,19 @@ export function validateAgentAcceptanceSuite(tests) {
       (item.forbidden_contains!==undefined && (!Array.isArray(item.forbidden_contains) || item.forbidden_contains.length>3 ||
         !item.forbidden_contains.every(value=>typeof value==="string" && value.trim() && value.length<=100)))) {
       return { valid:false, error:"Acceptance test "+(index+1)+" has an invalid or oversized input/expectation." };
+    }
+    const name = normalizeScenarioText(item.test);
+    const input = normalizeScenarioText(item.input);
+    if (names.has(name)) return { valid:false, error:"Acceptance tests must have distinct scenario names." };
+    if (inputs.has(input)) return { valid:false, error:"Acceptance tests must exercise three distinct inputs." };
+    names.add(name);
+    inputs.add(input);
+    const expected = item.expected_contains.map(normalizeScenarioText);
+    if (new Set(expected).size !== expected.length) return { valid:false, error:"An acceptance test cannot repeat the same expected phrase." };
+    const forbidden = (item.forbidden_contains || []).map(normalizeScenarioText);
+    if (new Set(forbidden).size !== forbidden.length) return { valid:false, error:"An acceptance test cannot repeat the same forbidden phrase." };
+    if (expected.some(phrase => forbidden.some(blocked => phrasesConflict(phrase, blocked)))) {
+      return { valid:false, error:"Expected and forbidden phrases cannot overlap or contradict each other." };
     }
   }
   return { valid:true, tests:tests.map(item=>({test:item.test.trim(),input:item.input.trim(),expected_contains:item.expected_contains.map(v=>v.trim()),forbidden_contains:(item.forbidden_contains||[]).map(v=>v.trim())})) };
@@ -91,6 +116,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
     timedOut,
     timeoutMs,
     repairAttempts,
+    scenarioDiversity:{distinctNames:suite.tests.length,distinctInputs:new Set(suite.tests.map(item=>normalizeScenarioText(item.input))).size,validated:true},
     deliverableValidation:validate?{
       status:validationFailed===0&&validationResults.length===MAX_TESTS?"passed":"failed",
       passed:validationPassed,failed:validationFailed,total:MAX_TESTS,
