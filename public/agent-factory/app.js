@@ -2,7 +2,7 @@
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const TOKEN_KEY = "agent-factory.session";
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
-  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], runs:[], interests:[] };
+  let db = { overview:{}, opportunities:[], agents:[], listings:[], promotions:[], promotionQueue:[], runs:[], interests:[] };
   const $ = (selector, root=document) => root.querySelector(selector);
   const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let toastTimer;
