@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildPromotionQueueRecord, normalizePromotionSchedule, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
+import { buildPromotionQueueRecord, normalizePromotionSchedule, normalizePromotionQueueDecision, classifyPromotionQueueTiming } from "./agent-factory-promotion-queue.js";
 
 const now = Date.parse("2026-12-24T10:00:00.000Z");
 const draft = "A sufficiently detailed promotion draft describing a real workflow, the audience problem, and practical steps without unsupported claims. ".repeat(2);
@@ -38,4 +38,17 @@ test("queue decisions only allow explicit approval or cancellation", () => {
   assert.deepEqual(normalizePromotionQueueDecision({status:"approved"}),{status:"approved"});
   assert.deepEqual(normalizePromotionQueueDecision({status:"cancelled"}),{status:"cancelled"});
   assert.throws(() => normalizePromotionQueueDecision({status:"published"}),/approved or cancelled/);
+});
+
+
+test("classifies overdue review, elapsed manual schedule, due soon and cancelled safely", () => {
+  const base = Date.parse("2026-12-24T10:00:00.000Z");
+  assert.deepEqual(classifyPromotionQueueTiming({status:"pending_review",scheduled_at:"2026-12-24T09:00:00.000Z"},base),{timing_status:"overdue_review",timing_label:"Overdue · needs operator review",overdue_minutes:60});
+  assert.equal(classifyPromotionQueueTiming({status:"approved",scheduled_at:"2026-12-24T09:30:00.000Z"},base).timing_status,"schedule_elapsed");
+  assert.equal(classifyPromotionQueueTiming({status:"pending_review",scheduled_at:"2026-12-24T11:00:00.000Z"},base).timing_status,"due_soon");
+  assert.equal(classifyPromotionQueueTiming({status:"cancelled",scheduled_at:"invalid"},base).timing_status,"cancelled");
+});
+
+test("invalid queue schedule is flagged without throwing", () => {
+  assert.equal(classifyPromotionQueueTiming({status:"pending_review",scheduled_at:"bad"},0).timing_status,"invalid_schedule");
 });
