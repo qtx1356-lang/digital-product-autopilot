@@ -102,3 +102,67 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   ].join("\n\n");
   return { accepted: true, reason: "passed", content: safeContent };
 }
+
+
+/**
+ * Describe the real prerequisites for each publishing channel.
+ * This is a readiness assessment only: it never sends, schedules, or
+ * publishes content. Credentials are represented as booleans and must
+ * be checked server-side without exposing token values to callers.
+ */
+const PROMOTION_CHANNEL_REQUIREMENTS = {
+  reddit: {
+    channel: "Reddit discussion contribution",
+    requirements: ["reddit_oauth", "reddit_api_access", "subreddit_rules_review"],
+    note: "Reddit requires OAuth and API access; confirm the target community permits the contribution."
+  },
+  linkedin: {
+    channel: "LinkedIn post",
+    requirements: ["linkedin_oauth", "linkedin_posts_permission", "destination_account_access"],
+    note: "Posting requires an authorized member or organization identity and the applicable Posts API permission."
+  },
+  youtube: {
+    channel: "YouTube demo script",
+    requirements: ["youtube_oauth", "youtube_upload_scope", "approved_video_asset"],
+    note: "A script alone cannot be uploaded; a reviewed video asset and YouTube upload authorization are required."
+  },
+  quora: {
+    channel: "Quora answer outline",
+    requirements: ["manual_operator_review"],
+    note: "Manual publishing only; no supported Quora publishing adapter is configured."
+  },
+  seo: {
+    channel: "SEO article brief",
+    requirements: [],
+    note: "Draft preparation is available; publishing to an external CMS is not connected."
+  },
+  email: {
+    channel: "Email launch sequence",
+    requirements: ["email_provider_connection", "product_specific_opt_in"],
+    note: "Only product-specific opt-in recipients are eligible; this readiness check does not authorize sending."
+  }
+};
+
+export function assessAgentFactoryPromotionReadiness(channel, capabilities = {}) {
+  const key = Object.keys(PROMOTION_CHANNEL_REQUIREMENTS).find(
+    name => PROMOTION_CHANNEL_REQUIREMENTS[name].channel === clean(channel, 80)
+  );
+  if (!key) throw new Error("Choose a supported promotion channel.");
+  const definition = PROMOTION_CHANNEL_REQUIREMENTS[key];
+  const missingRequirements = definition.requirements.filter(name => capabilities[name] !== true);
+  const draftOnly = key === "seo" || key === "quora";
+  const ready = missingRequirements.length === 0 && !draftOnly;
+  return {
+    channel: definition.channel,
+    status: draftOnly ? "draft_only" : ready ? "ready_for_operator_review" : "not_connected",
+    ready,
+    publishEnabled: false,
+    missingRequirements,
+    note: definition.note,
+    action: draftOnly
+      ? "Prepare a draft and complete manual review."
+      : ready
+        ? "Connection prerequisites are present; require a separate explicit publish action."
+        : "Connect and verify the missing platform prerequisites before enabling an adapter."
+  };
+}
