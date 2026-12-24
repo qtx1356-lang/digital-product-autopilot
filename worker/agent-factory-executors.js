@@ -91,14 +91,13 @@ function collectToolSourceUrls(toolResults) {
 
 function assessCitationProximity(value) {
   const paragraphs = String(value || "")
-    .replace(/```[\\s\\S]*?```/g, " ")
-    .split(/\\n\\s*\\n/)
+    .split(/\n\s*\n/)
     .map(paragraph => paragraph.trim())
-    .filter(paragraph => paragraph && !/^(?:#{1,6}\\s|>|[-*+]\\s|\\d+[.)]\\s|\\|)/.test(paragraph));
+    .filter(paragraph => paragraph && !/^(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\|)/.test(paragraph) && !paragraph.startsWith("```"));
   let substantiveParagraphs = 0;
   let paragraphsWithInlineSourceLink = 0;
   for (const paragraph of paragraphs) {
-    const plainText = paragraph.replace(/https?:\\/\\/[^\\s)\\]]+/gi, " ").replace(/[*_#>|]/g, " ").replace(/\\s+/g, " ").trim();
+    const plainText = paragraph.replace(/https?:\/\/[^\s)\]]+/gi, " ").replace(/[*_#>|]/g, " ").replace(/\s+/g, " ").trim();
     if (plainText.length < 120) continue;
     substantiveParagraphs++;
     if (extractHttpUrls(paragraph, 10).urls.length > 0) paragraphsWithInlineSourceLink++;
