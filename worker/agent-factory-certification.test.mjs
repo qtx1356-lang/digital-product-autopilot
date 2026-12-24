@@ -103,7 +103,7 @@ test("rejects duplicated acceptance scenarios that inflate certification coverag
   const duplicateName=suite.map((item,index)=>index===2?{...item,test:"  "+suite[0].test.toUpperCase()+"  "}:item);
   assert.equal(validateAgentAcceptanceSuite(duplicateName).valid,false);
   assert.match(validateAgentAcceptanceSuite(duplicateName).error,/distinct scenario names/);
-  const duplicateInput=suite.map((item,index)=>index===2?{...item,input:"  "+suite[0].input.replace(/\\s+/g," ")+"  "}:item);
+  const duplicateInput=suite.map((item,index)=>index===2?{...item,input:"  "+suite[0].input.replace(/\s+/g," ")+"  "}:item);
   assert.equal(validateAgentAcceptanceSuite(duplicateInput).valid,false);
   assert.match(validateAgentAcceptanceSuite(duplicateInput).error,/three distinct inputs/);
 });
