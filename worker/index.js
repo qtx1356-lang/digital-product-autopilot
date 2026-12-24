@@ -24,6 +24,7 @@ import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, su
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
+import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2248,6 +2249,23 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const agentId=url.searchParams.get("agent_id") || "", limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit")) || 30));
       const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) ORDER BY created_at DESC LIMIT ?").bind(agentId,agentId,limit).all();
       return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
+    if (path === "/readiness" && request.method === "GET") {
+      let appliedMigrationNames = [];
+      let migrationTrackingAvailable = false;
+      try {
+        const rows = await env.DB.prepare("SELECT name FROM d1_migrations ORDER BY name").all();
+        appliedMigrationNames = (rows.results || []).map(row => row.name);
+        migrationTrackingAvailable = true;
+      } catch {}
+      const readiness = buildAgentFactoryReadiness({
+        appliedMigrationNames,
+        migrationTrackingAvailable,
+        env,
+        hasR2Bucket:!!(env.AGENT_ARTIFACTS && typeof env.AGENT_ARTIFACTS.get === "function" && typeof env.AGENT_ARTIFACTS.put === "function"),
+        hasSandboxService:!!(env.AGENT_SANDBOX && typeof env.AGENT_SANDBOX.fetch === "function")
+      });
+      return withCors(json(readiness),origin,allowedOrigins);
     }
     if (path === "/overview" && request.method === "GET") {
       const counts = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM af_opportunities) AS opportunities,(SELECT COUNT(*) FROM af_agents) AS agents,(SELECT COUNT(*) FROM af_agents WHERE status='ready_for_review') AS ready_for_review,(SELECT COUNT(*) FROM af_listings WHERE status='published') AS published,(SELECT COUNT(*) FROM af_promotion_drafts) AS promotions,(SELECT COUNT(*) FROM af_orders WHERE status='paid') AS paid_orders,(SELECT COALESCE(SUM(amount_minor),0) FROM af_orders WHERE status='paid') AS revenue_minor").first();
