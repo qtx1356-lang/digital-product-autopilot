@@ -2,7 +2,7 @@ const MAX_TESTS = 3;
 const MAX_OUTPUT = 8000;
 
 function normalizeScenarioText(value) {
-  return String(value || "").toLowerCase().replace(/\\s+/g, " ").trim();
+  return String(value || "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 function phrasesConflict(expected, forbidden) {
