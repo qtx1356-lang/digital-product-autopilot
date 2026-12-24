@@ -73,6 +73,24 @@ async function encryptionKey(secret) {
   return crypto.subtle.importKey("raw",digest,{name:"AES-GCM"},false,["encrypt","decrypt"]);
 }
 
+export function normalizeOAuthRefreshResponse(body,previousBundle) {
+  if(!body || typeof body!=="object" || typeof body.access_token!=="string" || body.access_token.length<8 || body.access_token.length>8192) {
+    throw new Error("The provider returned an invalid refreshed access token.");
+  }
+  const expiresIn=Number(body.expires_in);
+  if(!Number.isSafeInteger(expiresIn) || expiresIn<60 || expiresIn>31536000) throw new Error("The provider returned an invalid refreshed token lifetime.");
+  const scopes=typeof body.scope==="string"?body.scope.split(/\s+/):Array.isArray(body.scope)?body.scope:previousBundle?.scope||[];
+  const normalized=[...new Set(scopes.filter(x=>typeof x==="string" && x.length<=200))].slice(0,30);
+  if(!normalized.includes("https://www.googleapis.com/auth/youtube.upload")) throw new Error("The refreshed token no longer has the YouTube upload scope.");
+  return {
+    access_token:body.access_token,
+    refresh_token:typeof body.refresh_token==="string" && body.refresh_token.length<=8192?body.refresh_token:previousBundle?.refresh_token||null,
+    token_type:typeof body.token_type==="string"?body.token_type:"Bearer",
+    expires_in:expiresIn,
+    scope:normalized
+  };
+}
+
 export async function encryptOAuthTokenBundle(bundle,secret) {
   const key=await encryptionKey(secret);
   const iv=crypto.getRandomValues(new Uint8Array(12));

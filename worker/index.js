@@ -21,7 +21,7 @@ import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, 
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics } from "./agent-factory-promotion-analytics.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
-import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
+import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2668,6 +2668,42 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
           .bind(crypto.randomUUID(),provider,label,JSON.stringify(tokens.scope),new Date().toISOString(),tokenBundle.expires_at,encrypted.ciphertext,encrypted.iv,encrypted.key_version).run();
       } catch { return finish("error","The connection could not be saved. Ensure migrations 0027 and 0028 are applied."); }
       return finish("connected","Account connected securely. Publishing remains disabled pending separate review.");
+    }
+    if (path === "/connections/youtube/refresh" && request.method === "POST") {
+      if (!env.YOUTUBE_CLIENT_ID || !env.YOUTUBE_CLIENT_SECRET || !env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY) {
+        return withCors(json({ error:"YouTube refresh configuration is incomplete." },503),origin,allowedOrigins);
+      }
+      let connection;
+      try { connection = await env.DB.prepare("SELECT token_bundle_ciphertext,token_iv,key_version FROM af_platform_connections WHERE provider='youtube' AND status IN ('connected','expired') LIMIT 1").first(); }
+      catch { return withCors(json({ error:"Apply migrations 0027 and 0028 before refreshing connections." },503),origin,allowedOrigins); }
+      if (!connection?.token_bundle_ciphertext) return withCors(json({ error:"No active encrypted YouTube connection was found." },404),origin,allowedOrigins);
+      let previous;
+      try { previous = await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
+      catch { return withCors(json({ error:"The saved YouTube credential cannot be decrypted. Reconnect the account." },409),origin,allowedOrigins); }
+      if (!previous.refresh_token) return withCors(json({ error:"No refresh token is available. Reconnect YouTube and grant offline access." },409),origin,allowedOrigins);
+      const form = new URLSearchParams({grant_type:"refresh_token",refresh_token:previous.refresh_token,client_id:env.YOUTUBE_CLIENT_ID,client_secret:env.YOUTUBE_CLIENT_SECRET});
+      let response, body;
+      try {
+        response = await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form,signal:AbortSignal.timeout(12000)});
+        const raw = await response.text();
+        if (raw.length > 16000) return withCors(json({ error:"Provider refresh response exceeded the allowed size." },502),origin,allowedOrigins);
+        body = JSON.parse(raw);
+      } catch { return withCors(json({ error:"YouTube token refresh failed. Retry or reconnect the account." },502),origin,allowedOrigins); }
+      if (!response.ok) {
+        if (body?.error === "invalid_grant") await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
+        return withCors(json({ error:body?.error === "invalid_grant" ? "YouTube refresh token was revoked or expired. Reconnect the account." : "YouTube rejected the token refresh request." },409),origin,allowedOrigins);
+      }
+      let refreshed;
+      try { refreshed = normalizeOAuthRefreshResponse(body,previous); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Invalid refreshed token response.") },502),origin,allowedOrigins); }
+      const tokenBundle = {...refreshed,issued_at:new Date().toISOString(),expires_at:new Date(Date.now()+refreshed.expires_in*1000)};
+      let encrypted;
+      try { encrypted = await encryptOAuthTokenBundle(tokenBundle,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
+      catch { return withCors(json({ error:"Could not encrypt refreshed YouTube credentials." },500),origin,allowedOrigins); }
+      const expiresAt = tokenBundle.expires_at.toISOString();
+      await env.DB.prepare("UPDATE af_platform_connections SET status='connected',granted_scopes_json=?,expires_at=?,last_verified_at=CURRENT_TIMESTAMP,token_bundle_ciphertext=?,token_iv=?,key_version=?,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'")
+        .bind(JSON.stringify(refreshed.scope),expiresAt,encrypted.ciphertext,encrypted.iv,encrypted.key_version).run();
+      return withCors(json({ ok:true,provider:"youtube",status:"connected",expires_at:expiresAt,granted_scopes:refreshed.scope,note:"YouTube access token refreshed. Publishing remains separately gated." }),origin,allowedOrigins);
     }
     const connectionDisconnectMatch = path.match(/^\/connections\/([a-z-]+)$/);
     if (connectionDisconnectMatch && request.method === "DELETE") {
