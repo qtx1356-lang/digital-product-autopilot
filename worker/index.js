@@ -2589,7 +2589,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const rows = await env.DB.prepare("SELECT q.*,p.content,p.compliance_status,p.approval_status AS draft_approval_status,l.title AS listing_title FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id WHERE (?='' OR q.status=?) ORDER BY CASE q.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,q.scheduled_at ASC LIMIT ?").bind(status,status,limit).all();
       return withCors(json(rows.results || []),origin,allowedOrigins);
     }
-    const promotionQueueCreateMatch = path.match(/^\\/promotions\\/([A-Za-z0-9_-]+)\\/queue$/);
+    const promotionQueueCreateMatch = path.match(new RegExp("^/promotions/([A-Za-z0-9_-]+)/queue$"));
     if (promotionQueueCreateMatch && request.method === "POST") {
       const promotion = await env.DB.prepare("SELECT p.*,l.agent_id,l.title AS listing_title FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id WHERE p.id=? LIMIT 1").bind(promotionQueueCreateMatch[1]).first();
       if (!promotion) return withCors(json({ error: "Promotion draft not found." },404),origin,allowedOrigins);
@@ -2626,7 +2626,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
       return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
     }
-    const promotionQueueDecisionMatch = path.match(/^\\/promotion-queue\\/([A-Za-z0-9_-]+)$/);
+    const promotionQueueDecisionMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)$"));
     if (promotionQueueDecisionMatch && request.method === "PATCH") {
       const existing = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=? LIMIT 1").bind(promotionQueueDecisionMatch[1]).first();
       if (!existing) return withCors(json({ error: "Promotion queue item not found." },404),origin,allowedOrigins);
