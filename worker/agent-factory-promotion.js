@@ -81,6 +81,8 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   const candidate = clean(content, 6000);
   if (candidate.length < 80) return { accepted: false, reason: "draft_too_short", content: "" };
   if (!context || typeof context !== "object") return { accepted: false, reason: "missing_context", content: "" };
+  const livePaymentClaim = /\b(?:checkout|payments?|paid delivery)\s+(?:is|are|now)\s+(?:live|active|available|enabled)\b|\bstart paying now\b|\bbuy now\b/i;
+  if (livePaymentClaim.test(candidate)) return { accepted: false, reason: "unsupported_payment_claim", content: "" };
   if (context.channel === "Quora answer outline") {
     const solicitation = /\b(?:buy|purchase|hire|book a call|sign up|subscribe|dm me|message me|contact me|reach out to me|check out my product|visit my website|try our product)\b/i;
     if (solicitation.test(candidate)) {
@@ -96,8 +98,6 @@ export function validateAgentFactoryPromotionDraft(content, context) {
   } else if (uniqueUrls.length) {
     return { accepted: false, reason: "url_without_published_listing", content: "" };
   }
-  const livePaymentClaim = /\b(?:checkout|payments?|paid delivery)\s+(?:is|are|now)\s+(?:live|active|available|enabled)\b|\bstart paying now\b|\bbuy now\b/i;
-  if (livePaymentClaim.test(candidate)) return { accepted: false, reason: "unsupported_payment_claim", content: "" };
   const disclosure = "Affiliation disclosure: " + context.disclosure;
   const availability = "Availability: " + context.productStatus;
   const safeContent = [
