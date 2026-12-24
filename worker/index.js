@@ -2262,7 +2262,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if(rawCursor && !cursor) return withCors(json({error:"Invalid customer execution cursor."},400),origin,allowedOrigins);
       const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT ?")
         .bind(agentId,agentId,status,status,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.id ?? null,parsedLimit+1).all();
-      const summaryRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) GROUP BY status").bind(agentId,agentId).all();
+      const summaryRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,MAX(created_at) AS latest_at,SUM(CASE WHEN status='running' AND julianday(created_at)<=julianday('now','-15 minutes') THEN 1 ELSE 0 END) AS stale_count,MIN(CASE WHEN status='running' AND julianday(created_at)<=julianday('now','-15 minutes') THEN created_at END) AS oldest_stale_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) GROUP BY status").bind(agentId,agentId).all();
       const summary=summarizeCustomerExecutionHealth(summaryRows.results || []);
       const fetched=rows.results || [];
       const hasMore=fetched.length>parsedLimit;
