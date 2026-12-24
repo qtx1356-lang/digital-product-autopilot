@@ -31,6 +31,7 @@ import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js"
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
+import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -3276,8 +3277,9 @@ export default {
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"completed",httpStatus:200,response:responseBody});
         return withCors(json(responseBody),origin,allowedOrigins);
       } catch(error) {
-        const responseBody={error:"Agent execution failed: "+String(error?.message || error).slice(0,160),runId};
-        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,String(error?.message || error).slice(0,240)).run().catch(()=>{});
+        const failure=normalizeCustomerExecutionFailure(error);
+        const responseBody={error:failure.message,runId};
+        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,failure.code).run().catch(()=>{});
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:502,response:responseBody}).catch(()=>{});
         return withCors(json(responseBody,502),origin,allowedOrigins);
       }
