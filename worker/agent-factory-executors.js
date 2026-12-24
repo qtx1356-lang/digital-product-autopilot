@@ -92,10 +92,12 @@ function collectToolSourceUrls(toolResults) {
 export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
   const text = typeof output === "string" ? output.trim() : "";
   const sections = Array.isArray(contract?.sections) ? contract.sections.slice(0, 8) : [];
-  const headings = text.split(/\r?\n/).map(line => ({
+  const lines = text.split(/\r?\n/);
+  const headings = lines.map((line, lineIndex) => ({
     raw: line,
+    lineIndex,
     normalized: normalizeHeading(line)
-  })).filter(item => item.normalized);
+  })).filter(item => /^\s{0,3}#{1,6}\s+/.test(item.raw));
   const sectionPositions = sections.map(section => headings.findIndex(item => {
     const expected = normalizeHeading(section);
     return item.normalized === expected || item.normalized.startsWith(expected + " ");
@@ -109,6 +111,14 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
   const duplicateSections = sections.filter(section => {
     const expected = normalizeHeading(section);
     return headings.filter(item => item.normalized === expected || item.normalized.startsWith(expected + " ")).length > 1;
+  });
+  const thinSections = sections.filter((section, index) => {
+    const position = sectionPositions[index];
+    if (position < 0) return false;
+    const start = headings[position].lineIndex + 1;
+    const end = position + 1 < headings.length ? headings[position + 1].lineIndex : lines.length;
+    const body = lines.slice(start, end).join(" ").replace(/[*_>#-]/g, " ").replace(/\s+/g, " ").trim();
+    return body.length < 40;
   });
 
   const outputSources = extractHttpUrls(text);
@@ -130,6 +140,7 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
   if (missingSections.length) issues.push("required_sections_missing");
   if (outOfOrderSections.length) issues.push("required_sections_out_of_order");
   if (duplicateSections.length) issues.push("duplicate_required_sections");
+  if (thinSections.length) issues.push("required_sections_too_thin");
   if (text && /\b(i have|i've) (published|deployed|sent|purchased|modified|logged in)\b/i.test(text)) issues.push("potential_unsupported_action_claim");
   if (evidenceRequired && verifiedSourceUrls.length === 0) issues.push("source_evidence_missing_or_unmatched");
   if (outputSources.invalidCount > 0) issues.push("unsafe_or_malformed_output_source_url");
@@ -142,6 +153,7 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     missingSections,
     outOfOrderSections,
     duplicateSections,
+    thinSections,
     sourceUrls: toolSources.urls,
     sourceCount: toolSources.urls.length,
     outputSourceUrls: outputSources.urls,
@@ -152,7 +164,7 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     evidenceRequired,
     sourceEvidenceStatus,
     issues,
-    note: "This gate checks section presence and order, duplicate headings, safe public source URL syntax, and whether cited URLs exactly match URLs returned by tools in this run. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
+    note: "This gate checks Markdown section presence and order, duplicate headings, a minimum 40-character section-body heuristic, safe public source URL syntax, and whether cited URLs match URLs returned by tools in this run. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
   };
 }
 
@@ -161,7 +173,7 @@ export function buildAgentFactoryRepairFeedback(validation) {
   const value = validation && typeof validation === "object" ? validation : {};
   const allowedIssues = new Set([
     "empty_output","output_exceeds_limit","output_may_be_incomplete",
-    "required_sections_missing","required_sections_out_of_order","duplicate_required_sections",
+    "required_sections_missing","required_sections_out_of_order","duplicate_required_sections","required_sections_too_thin",
     "potential_unsupported_action_claim","source_evidence_missing_or_unmatched",
     "unsafe_or_malformed_output_source_url"
   ]);
@@ -171,6 +183,8 @@ export function buildAgentFactoryRepairFeedback(validation) {
     .filter(item => typeof item === "string").slice(0, 8);
   const order = (Array.isArray(value.outOfOrderSections) ? value.outOfOrderSections : [])
     .filter(item => typeof item === "string").slice(0, 8);
+  const thin = (Array.isArray(value.thinSections) ? value.thinSections : [])
+    .filter(item => typeof item === "string").slice(0, 8);
   const safeSources = (Array.isArray(value.sourceUrls) ? value.sourceUrls : [])
     .filter(url => typeof url === "string" && url.length <= 500).slice(0, 12);
   const lines = [
@@ -179,6 +193,7 @@ export function buildAgentFactoryRepairFeedback(validation) {
     "Validation issues: " + (issues.join(", ") || "validation_failed"),
     "Missing required sections: " + (missing.join(" | ") || "none reported"),
     "Section order problems: " + (order.join(" | ") || "none reported"),
+    "Sections needing more substantive content (at least 40 characters after heading): " + (thin.join(" | ") || "none reported"),
     "For research templates, cite only URLs in the available source list below; if none are relevant, state the evidence gap instead of fabricating citations.",
     "Available source URLs returned by read-only tools in the previous attempt: " + (safeSources.join(" | ") || "none"),
     "Return the full corrected deliverable, not a change log."
