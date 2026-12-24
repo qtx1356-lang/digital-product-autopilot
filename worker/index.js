@@ -3259,8 +3259,9 @@ export default {
         return withCors(json(responseBody,409),origin,allowedOrigins);
       }
       const runId=crypto.randomUUID();
+      const executionStartedAt=Date.now();
+      let snapshotMode="portable";
       try {
-        let snapshotMode = "portable";
         try {
           const pinnedSnapshot = JSON.parse(versionRow.snapshot_json);
           snapshotMode = pinnedSnapshot?.execution_mode || "portable";
@@ -3299,6 +3300,14 @@ export default {
         return withCors(json(responseBody),origin,allowedOrigins);
       } catch(error) {
         const failure=normalizeCustomerExecutionFailure(error);
+        console.error({
+          event:"agent_factory_customer_execution_failed",
+          diagnostic_code:failure.code,
+          run_id:runId,
+          agent_id:access.agent_id,
+          execution_mode:snapshotMode,
+          duration_ms:Math.max(0,Date.now()-executionStartedAt)
+        });
         const responseBody={error:failure.message,runId};
         await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,failure.code).run().catch(()=>{});
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:502,response:responseBody}).catch(()=>{});
