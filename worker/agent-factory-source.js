@@ -20,14 +20,11 @@ export function normalizeSourceUrlForEvidenceMatch(value) {
   try { url = value instanceof URL ? new URL(value.href) : new URL(String(value || "")); } catch { return null; }
   if (!isSafePublicSourceUrl(url)) return null;
   url.hash = "";
-  const retained = [];
-  for (const [key, item] of url.searchParams.entries()) {
+  for (const key of [...url.searchParams.keys()]) {
     const lower = key.toLowerCase();
-    if (lower.startsWith("utm_") || TRACKING_QUERY_KEYS.has(lower)) continue;
-    retained.push([key, item]);
+    if (lower.startsWith("utm_") || TRACKING_QUERY_KEYS.has(lower)) url.searchParams.delete(key);
   }
-  retained.sort((a,b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-  url.search = "";
-  for (const [key,item] of retained) url.searchParams.append(key,item);
+  // WHATWG URLSearchParams.sort() is stable, preserving the order of repeated keys.
+  url.searchParams.sort();
   return url.href;
 }
