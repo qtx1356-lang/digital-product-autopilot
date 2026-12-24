@@ -117,10 +117,15 @@
   let customerExecutionCursor=null, customerExecutionItems=[], customerExecutionLoading=false, customerExecutionSummary=null;
   function renderCustomerExecutions(container,hasMore=false){
     container.innerHTML=customerExecutionItems.length?customerExecutionItems.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
-    const s=customerExecutionSummary||{total:0,completed:0,failed:0,running:0,latest_at:null};
+    const s=customerExecutionSummary||{total:0,completed:0,failed:0,running:0,stale_running:0,latest_at:null,oldest_stale_at:null};
     const health=document.createElement("div");health.className="notice";
     health.textContent="Execution health · "+Number(s.total||0)+" total · "+Number(s.completed||0)+" completed · "+Number(s.failed||0)+" failed · "+Number(s.running||0)+" running · latest activity "+(s.latest_at||"none")+". Counts include all statuses for this agent.";
     container.prepend(health);
+    if(Number(s.stale_running||0)>0){
+      const warning=document.createElement("div");warning.className="notice warning";
+      warning.textContent=Number(s.stale_running)+" execution(s) have remained running for at least 15 minutes. Oldest detected: "+(s.oldest_stale_at||"timestamp unavailable")+". These are read-only alerts; no execution was retried or modified.";
+      container.insertBefore(warning,health);
+    }
     if(hasMore)container.insertAdjacentHTML("beforeend",'<button class="small-btn" id="load-customer-executions" '+(customerExecutionLoading?'disabled':'')+'>'+(customerExecutionLoading?'Loading…':'Load older executions')+'</button>');
     const more=$("#load-customer-executions");if(more)more.addEventListener("click",()=>loadMoreCustomerExecutions(more));
   }
