@@ -79,7 +79,7 @@ export function normalizeOAuthRefreshResponse(body,previousBundle) {
   }
   const expiresIn=Number(body.expires_in);
   if(!Number.isSafeInteger(expiresIn) || expiresIn<60 || expiresIn>31536000) throw new Error("The provider returned an invalid refreshed token lifetime.");
-  const scopes=typeof body.scope==="string"?body.scope.split(/\\s+/):Array.isArray(body.scope)?body.scope:previousBundle?.scope||[];
+  const scopes=typeof body.scope==="string"?body.scope.split(/\s+/):Array.isArray(body.scope)?body.scope:previousBundle?.scope||[];
   const normalized=[...new Set(scopes.filter(x=>typeof x==="string" && x.length<=200))].slice(0,30);
   if(!normalized.includes("https://www.googleapis.com/auth/youtube.upload")) throw new Error("The refreshed token no longer has the YouTube upload scope.");
   return {
