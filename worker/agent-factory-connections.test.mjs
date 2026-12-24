@@ -27,6 +27,14 @@ test("OAuth connect is exposed only when client credentials, encryption key and 
   assert.equal(providers.find(p=>p.provider==="youtube").oauth_flow_enabled,false);
 });
 
+test("expired OAuth credentials are not displayed as connected", () => {
+  const [linkedin]=listAgentFactoryConnectionProviders({},[{provider:"linkedin",status:"connected",expires_at:"2000-01-01T00:00:00.000Z"}]);
+  assert.equal(linkedin.status,"expired");
+  assert.equal(linkedin.publishing_enabled,false);
+  const [youtube]=listAgentFactoryConnectionProviders({},[{provider:"youtube",status:"connected",expires_at:"2999-01-01T00:00:00.000Z"}]);
+  assert.equal(youtube.status,"connected");
+});
+
 test("connection records expose only safe account metadata and bounded scopes", () => {
   const [linkedin]=listAgentFactoryConnectionProviders({},[{provider:"linkedin",status:"connected",account_label:"Company Page",granted_scopes_json:JSON.stringify(["w_member_social",5,"x".repeat(300)]),connected_at:"2026-12-24"}]);
   assert.equal(linkedin.status,"connected");
