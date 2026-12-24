@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 
 const names=[
- "0020_agent_customer_access.sql","0021_agent_customer_execution_runs.sql",
+ "0020_agent_customer_access.sql","0021_agent_customer_execution_runs.sql","0022_agent_customer_execution_idempotency.sql",
  "0023_agent_marketplace_interest.sql","0024_agent_factory_artifacts.sql",
  "0025_agent_factory_promotion_queue.sql","0026_agent_factory_promotion_metrics.sql",
  "0027_agent_factory_platform_connections.sql","0028_agent_factory_oauth_vault.sql",
@@ -41,6 +41,15 @@ test("customer runtime requires both customer migrations and the credential pepp
  assert.equal(result.capabilities.find(x=>x.id==="customer_credentials").status,"pending_migration");
  const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40)}});
  assert.equal(ready.capabilities.find(x=>x.id==="customer_credentials").ready,true);
+});
+test("customer agent execution requires idempotency migration, credential pepper and Workers AI",()=>{
+ const withoutAi=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40)}});
+ assert.equal(withoutAi.capabilities.find(x=>x.id==="customer_credentials").ready,true);
+ assert.equal(withoutAi.capabilities.find(x=>x.id==="customer_agent_execution").status,"missing_ai_binding");
+ const withoutIdempotency=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0022")),env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40),AI:{run(){}}}});
+ assert.equal(withoutIdempotency.capabilities.find(x=>x.id==="customer_agent_execution").status,"pending_migration");
+ const ready=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:{AGENT_FACTORY_CREDENTIAL_PEPPER:"p".repeat(40),AI:{run(){}}}});
+ assert.equal(ready.capabilities.find(x=>x.id==="customer_agent_execution").ready,true);
 });
 test("YouTube auto-refresh requires migrations, secrets and a live connection",()=>{
  const migrationsOnly=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,nowMs:1000});
