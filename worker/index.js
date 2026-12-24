@@ -1695,10 +1695,10 @@ async function sha256Hex(value) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function recordMarketplaceAttribution(env, listingId, requestUrl, eventType) {
+async function recordMarketplaceAttribution(env, listingId, requestUrl, eventType, expectedCampaign = "") {
   try {
     const url = requestUrl instanceof URL ? requestUrl : new URL(requestUrl);
-    const event = normalizeMarketplaceAttribution(url.searchParams,eventType);
+    const event = normalizeMarketplaceAttribution(url.searchParams,eventType,expectedCampaign);
     const counter = marketplaceAttributionCounter(eventType);
     const eventDate = new Date().toISOString().slice(0,10);
     await env.DB.prepare("INSERT INTO af_marketplace_attribution_daily (id,listing_id,event_date,source,medium,campaign,content,"+counter+") VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(listing_id,event_date,source,medium,campaign,content) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
@@ -3109,7 +3109,7 @@ export default {
       if (Number(recent?.total || 0) >= 3) return withCors(json({ error: "Request limit reached. Please try again later." },429),origin,allowedOrigins);
       const interestSaved = await env.DB.prepare("INSERT OR IGNORE INTO af_marketplace_interest (id,listing_id,agent_id,email,email_normalized,ip_hash,consent_scope,consented_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
         .bind(crypto.randomUUID(),listing.id,listing.agent_id,interest.email,interest.emailNormalized,ipHash,"single_product_launch_notice").run();
-      if (interestSaved.meta?.changes === 1) await recordMarketplaceAttribution(env,listing.id,url,"launch_interest");
+      if (interestSaved.meta?.changes === 1) await recordMarketplaceAttribution(env,listing.id,url,"launch_interest",publicInterestMatch[1]);
       return withCors(json({ ok:true, message:"Your request is saved. No email has been sent yet; this address is reserved only for a launch notice for this agent." },202),origin,allowedOrigins);
     }
 
@@ -3128,7 +3128,7 @@ export default {
         const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE a.slug=? AND l.status='published' ORDER BY l.published_at DESC LIMIT 1").bind(publicProductMatch[1]).first();
         if (!listing) return withCors(json({ error: "This published agent is not available." },404),origin,allowedOrigins);
         const product = resolvePublishedAgentProduct({ listing, version:{id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json} });
-        await recordMarketplaceAttribution(env,listing.id,url,"page_view");
+        await recordMarketplaceAttribution(env,listing.id,url,"page_view",listing.slug);
         return withCors(json(product),origin,allowedOrigins);
       } catch (error) {
         return withCors(json({ error: "Product details are temporarily unavailable." },503),origin,allowedOrigins);
@@ -3156,7 +3156,7 @@ export default {
       await env.DB.prepare("DELETE FROM af_public_demo_usage WHERE created_at < datetime('now','-1 day')").run();
       const usage = await env.DB.prepare("INSERT INTO af_public_demo_usage (id,listing_id,ip_hash,agent_version_id) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM af_public_demo_usage WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')) < 5").bind(crypto.randomUUID(),demo.listingId,ipHash,demo.versionId,ipHash).run();
       if (!usage.meta || usage.meta.changes !== 1) return withCors(json({ error: "Demo limit reached. Please try again in an hour." },429),origin,allowedOrigins);
-      await recordMarketplaceAttribution(env,demo.listingId,url,"demo_start");
+      await recordMarketplaceAttribution(env,demo.listingId,url,"demo_start",slug);
       const workflow = demo.workflow;
       const prompt = [
         "You are a limited public demonstration of a published AI assistant. Answer only the user's requested task using the immutable product version below.",
@@ -3175,7 +3175,7 @@ export default {
         const result = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"user",content:prompt}],max_tokens:800,temperature:0.25,chat_template_kwargs:{enable_thinking:false}});
         const output = getWorkersAiText(result).slice(0,7000);
         if (!output) throw new Error("The demo model returned an empty response.");
-        await recordMarketplaceAttribution(env,demo.listingId,url,"demo_complete");
+        await recordMarketplaceAttribution(env,demo.listingId,url,"demo_complete",slug);
         return withCors(json({output,mode:"limited-public-demo",agent_version:demo.version,agent_version_id:demo.versionId,note:"This is an AI-generated demonstration of the exact published version, not a guarantee of production performance. It cannot take external actions or access private accounts."}),origin,allowedOrigins);
       } catch (error) {
         return withCors(json({error:"Demo could not be completed: "+String(error?.message || error).slice(0,160)},502),origin,allowedOrigins);
