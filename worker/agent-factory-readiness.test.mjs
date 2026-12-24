@@ -16,8 +16,8 @@ const oauthEnv={
 };
 
 test("reports exact pending migrations without implying they were applied",()=>{
- const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(0,4)});
- assert.deepEqual(result.pendingMigrations,names.slice(4));
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.slice(0,5)});
+ assert.deepEqual(result.pendingMigrations,names.slice(5));
  assert.equal(result.migrations.find(x=>x.id==="0024").status,"applied");
  assert.equal(result.migrations.find(x=>x.id==="0030").status,"pending");
  assert.equal(result.note.includes("never applies migrations"),true);
