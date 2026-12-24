@@ -89,6 +89,29 @@ function collectToolSourceUrls(toolResults) {
   return { urls: [...new Set(urls)].slice(0, 30), invalidCount };
 }
 
+function assessCitationProximity(value) {
+  const paragraphs = String(value || "")
+    .replace(/```[\\s\\S]*?```/g, " ")
+    .split(/\\n\\s*\\n/)
+    .map(paragraph => paragraph.trim())
+    .filter(paragraph => paragraph && !/^(?:#{1,6}\\s|>|[-*+]\\s|\\d+[.)]\\s|\\|)/.test(paragraph));
+  let substantiveParagraphs = 0;
+  let paragraphsWithInlineSourceLink = 0;
+  for (const paragraph of paragraphs) {
+    const plainText = paragraph.replace(/https?:\\/\\/[^\\s)\\]]+/gi, " ").replace(/[*_#>|]/g, " ").replace(/\\s+/g, " ").trim();
+    if (plainText.length < 120) continue;
+    substantiveParagraphs++;
+    if (extractHttpUrls(paragraph, 10).urls.length > 0) paragraphsWithInlineSourceLink++;
+  }
+  return {
+    assessed: substantiveParagraphs > 0,
+    advisoryOnly: true,
+    substantiveParagraphs,
+    paragraphsWithInlineSourceLink,
+    paragraphsWithoutInlineSourceLink: Math.max(0, substantiveParagraphs - paragraphsWithInlineSourceLink),
+    status: substantiveParagraphs === 0 ? "not_assessed" : paragraphsWithInlineSourceLink === substantiveParagraphs ? "all_assessed_paragraphs_have_links" : paragraphsWithInlineSourceLink > 0 ? "some_assessed_paragraphs_have_links" : "no_assessed_paragraphs_have_links"
+  };
+}
 export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
   const text = typeof output === "string" ? output.trim() : "";
   const sections = Array.isArray(contract?.sections) ? contract.sections.slice(0, 8) : [];
@@ -121,6 +144,7 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     return body.length < 40;
   });
 
+  const citationProximity = assessCitationProximity(text);
   const outputSources = extractHttpUrls(text);
   const toolSources = collectToolSourceUrls(toolResults);
   const toolSourceSet = new Set(toolSources.urls.map(normalizeSourceUrlForEvidenceMatch).filter(Boolean));
@@ -163,8 +187,9 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     invalidToolSourceUrlCount: toolSources.invalidCount,
     evidenceRequired,
     sourceEvidenceStatus,
+    citationProximity,
     issues,
-    note: "This gate checks Markdown section presence and order, duplicate headings, a minimum 40-character section-body heuristic, safe public source URL syntax, and whether cited URLs match URLs returned by tools in this run. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
+    note: "This gate checks Markdown section presence and order, duplicate headings, a minimum 40-character section-body heuristic, safe public source URL syntax, whether cited URLs match URLs returned by tools in this run, and an advisory count of substantive paragraphs containing inline source links. Citation proximity is not a hard gate and does not establish claim support. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
   };
 }
 
