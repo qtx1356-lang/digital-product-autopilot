@@ -27,7 +27,10 @@ on:
       - "worker/agent-factory-promotion.test.mjs"
       - "worker/agent-factory-promotion-queue.js"
       - "worker/agent-factory-promotion-queue.test.mjs"
+      - "worker/agent-factory-promotion-analytics.js"
+      - "worker/agent-factory-promotion-analytics.test.mjs"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
+      - "worker/migrations/0026_agent_factory_promotion_metrics.sql"
       - "worker/migrations/0023_agent_marketplace_interest.sql"
       - "public/agent-marketplace/product.html"
       - "public/agent-marketplace/seo.js"
@@ -117,6 +120,8 @@ on:
       - "worker/agent-factory-promotion.test.mjs"
       - "worker/agent-factory-promotion-queue.js"
       - "worker/agent-factory-promotion-queue.test.mjs"
+      - "worker/agent-factory-promotion-analytics.js"
+      - "worker/agent-factory-promotion-analytics.test.mjs"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/agent-factory-runtime.js"
       - "worker/agent-factory-runtime.test.mjs"
@@ -205,6 +210,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-promotion.test.mjs
           node --check worker/agent-factory-promotion-queue.js
           node --experimental-default-type=module --test worker/agent-factory-promotion-queue.test.mjs
+          node --check worker/agent-factory-promotion-analytics.js
+          node --experimental-default-type=module --test worker/agent-factory-promotion-analytics.test.mjs
+          test -s worker/migrations/0026_agent_factory_promotion_metrics.sql
           test -s worker/migrations/0025_agent_factory_promotion_queue.sql
           test -s worker/migrations/0023_agent_marketplace_interest.sql
           node --check public/agent-marketplace/app.js
