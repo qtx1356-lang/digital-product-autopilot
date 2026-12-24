@@ -66,7 +66,9 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
           ...evaluated,
           passed:evaluated.passed&&valid,
           issues:[...evaluated.issues,...(valid?[]:["deliverable_validation_failed"])],
-          validation:validation&&typeof validation==="object"?validation:{status:"validation_error",issues:["invalid_validator_result"]}
+          validation:validation&&typeof validation==="object"?validation:{status:"validation_error",issues:["invalid_validator_result"]},
+          repairAttempts:Number.isInteger(result?.repairAttempts)?Math.max(0,Math.min(1,result.repairAttempts)):0,
+          initialValidation:result?.initialValidation&&typeof result.initialValidation==="object"?result.initialValidation:undefined
         });
       } else results.push(evaluated);
     }catch(error){
@@ -82,11 +84,13 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
   const validationResults=results.map(item=>item.validation).filter(Boolean);
   const validationPassed=validationResults.filter(item=>item.status==="structure_passed").length;
   const validationFailed=validate?MAX_TESTS-validationPassed:0;
+  const repairAttempts=results.reduce((total,item)=>total+(Number.isInteger(item.repairAttempts)?item.repairAttempts:0),0);
   return {
     status:failed===0&&passed===MAX_TESTS?"passed":"failed",
     passed,failed,total:results.length,results,
     timedOut,
     timeoutMs,
+    repairAttempts,
     deliverableValidation:validate?{
       status:validationFailed===0&&validationResults.length===MAX_TESTS?"passed":"failed",
       passed:validationPassed,failed:validationFailed,total:MAX_TESTS,
