@@ -1,4 +1,13 @@
 (() => {
+  const customerDiagnosticLabels = {
+    execution_timeout:"Execution timed out",
+    sandbox_not_configured:"Isolated runtime is not configured",
+    artifact_unavailable:"Pinned agent artifact is unavailable",
+    sandbox_integrity_failure:"Isolated runtime result failed validation",
+    invalid_agent_release:"Pinned agent release is invalid",
+    search_adapter_unavailable:"Public search adapter is unavailable",
+    execution_failed:"Model or tool execution failed"
+  };
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const TOKEN_KEY = "agent-factory.session";
   let token = sessionStorage.getItem(TOKEN_KEY) || "";
@@ -116,7 +125,7 @@
   let customerVersions=[];
   let customerExecutionCursor=null, customerExecutionItems=[], customerExecutionLoading=false, customerExecutionSummary=null;
   function renderCustomerExecutions(container,hasMore=false){
-    container.innerHTML=customerExecutionItems.length?customerExecutionItems.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+    container.innerHTML=customerExecutionItems.length?customerExecutionItems.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+(customerDiagnosticLabels[r.error_text]||"Execution failed"):""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
     const s=customerExecutionSummary||{total:0,completed:0,failed:0,running:0,stale_running:0,latest_at:null,oldest_stale_at:null};
     const health=document.createElement("div");health.className="notice";
     health.textContent="Execution health · "+Number(s.total||0)+" total · "+Number(s.completed||0)+" completed · "+Number(s.failed||0)+" failed · "+Number(s.running||0)+" running · latest activity "+(s.latest_at||"none")+". Counts include all statuses for this agent.";
