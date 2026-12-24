@@ -128,3 +128,21 @@ test("generated portable runtime includes the same strict output bound", () => {
   assert.match(source, /Model output exceeds the 8,000-character runtime limit/);
   assert.doesNotMatch(source, /slice\\(0, 8000\\)/);
 });
+
+
+test("accepts bounded host-generated correction feedback without changing task input", async () => {
+  const prompts=[];
+  const runtime=createAgentRuntime(manifest([]),{
+    generate:async message=>{prompts.push(message);return "Corrected report with assumptions and limitations clearly stated.";}
+  });
+  await runtime.run("Prepare a report",{revisionFeedback:"Missing required headings. Return the complete corrected report."});
+  assert.equal(prompts[0].user,"Prepare a report");
+  assert.match(prompts[0].system,/Trusted host-generated correction instructions/);
+  assert.match(prompts[0].system,/Missing required headings/);
+});
+
+test("rejects oversized or unsupported runtime correction options", async () => {
+  const runtime=createAgentRuntime(manifest([]),{generate:async()=>"unused"});
+  await assert.rejects(()=>runtime.run("A task",{revisionFeedback:"x".repeat(1601)}),/1,600 characters/);
+  await assert.rejects(()=>runtime.run("A task",{revisionFeedback:"repair",extra:true}),/options are invalid/);
+});
