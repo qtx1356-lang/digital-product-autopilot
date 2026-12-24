@@ -6,7 +6,11 @@ test("accepts known tracked campaign dimensions and bounds their values",()=>{
  const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=business-agent&utm_content=linkedin-draft");
  assert.deepEqual(normalizeMarketplaceAttribution(params,"page_view","business-agent"),{eventType:"page_view",source:"linkedin",medium:"social",campaign:"business-agent",content:"linkedin-draft"});
 });
-test("ignores arbitrary campaign and content dimensions",()=>{\n const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=competitor&utm_content=spam");\n assert.deepEqual(normalizeMarketplaceAttribution(params,"page_view","business-agent"),{eventType:"page_view",source:"linkedin",medium:"social",campaign:"",content:""});\n});\ntest("normalizes invalid and unknown campaign values to direct traffic",()=>{
+test("ignores arbitrary campaign and content dimensions",()=>{
+ const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=competitor&utm_content=spam");
+ assert.deepEqual(normalizeMarketplaceAttribution(params,"page_view","business-agent"),{eventType:"page_view",source:"linkedin",medium:"social",campaign:"",content:""});
+});
+test("normalizes invalid and unknown campaign values to direct traffic",()=>{
  const params=new URLSearchParams("utm_source=unknown&utm_medium=spam&utm_campaign=bad");
  assert.deepEqual(normalizeMarketplaceAttribution(params,"demo_start"),{eventType:"demo_start",source:"direct",medium:"none",campaign:"",content:""});
 });
