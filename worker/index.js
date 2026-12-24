@@ -8,7 +8,7 @@ import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryTool
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
 import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
-import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
+import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, executeAgentFactoryWithSingleRepair } from "./agent-factory-executors.js";
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-factory-certification.js";
@@ -2000,11 +2000,12 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
     });
     const report=await runAgentAcceptanceSuite({
       tests:suite.tests,
-      execute:async input=>{
-        const result=await runtime.run(input);
-        return {output:result.output,toolResults:result.toolResults||[]};
-      },
-      validate:async ({output,execution})=>validateAgentFactoryDeliverable(output,executionContract,execution?.toolResults||[])
+      execute:async input=>executeAgentFactoryWithSingleRepair({
+        input,
+        contract:executionContract,
+        run:async (task,options)=>runtime.run(task,options)
+      }),
+      validate:async ({output,execution})=>execution?.validation||validateAgentFactoryDeliverable(output,executionContract,execution?.toolResults||[])
     });
     report.specificationFingerprint=await fingerprintAgentFactorySpecification(spec);
     await env.DB.batch([

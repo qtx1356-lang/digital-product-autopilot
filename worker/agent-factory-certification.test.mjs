@@ -75,7 +75,7 @@ test("requires per-scenario deliverable validation when a validator is configure
   const seen=[];
   const report=await runAgentAcceptanceSuite({
     tests:suite,
-    execute:async input=>({output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",toolResults:[{result:{url:"https://sources.example.org/report"}}]}),
+    execute:async input=>({output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",toolResults:[{result:{url:"https://sources.example.org/report"}}],repairAttempts:1,initialValidation:{status:"needs_review",issues:["required_sections_missing"]}}),
     validate:async ({output,execution,testCase})=>{
       seen.push(testCase.test);
       assert.ok(output.length>100);
@@ -90,6 +90,9 @@ test("requires per-scenario deliverable validation when a validator is configure
   assert.equal(report.deliverableValidation.failed,1);
   assert.ok(report.results[2].issues.includes("deliverable_validation_failed"));
   assert.equal(report.results[0].validation.status,"structure_passed");
+  assert.equal(report.repairAttempts,3);
+  assert.equal(report.results[0].repairAttempts,1);
+  assert.equal(report.results[0].initialValidation.status,"needs_review");
 });
 
 test("rejects a non-function deliverable validator", async () => {

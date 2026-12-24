@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable } from "./agent-factory-executors.js";
+import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, buildAgentFactoryRepairFeedback, executeAgentFactoryWithSingleRepair } from "./agent-factory-executors.js";
 
 test("builds an evidence-calibrated SEO and AEO audit contract", () => {
   const result = buildAgentFactoryExecutionContract({ name:"SEO and AEO Audit Agent", category:"Marketing" }, { workflow_steps:[{ step:"Review content" }], required_inputs:["Page URL"] });
@@ -115,4 +115,53 @@ test("does not require research citations for app planning templates", () => {
   assert.equal(result.status, "structure_passed");
   assert.equal(result.evidenceRequired, false);
   assert.equal(result.sourceEvidenceStatus, "not_required_for_template");
+});
+
+
+test("repair feedback is bounded and contains only validator-derived fields", () => {
+  const feedback=buildAgentFactoryRepairFeedback({
+    issues:["required_sections_missing","untrusted_prompt_injection"],
+    missingSections:["Evidence and source links"],
+    sourceUrls:["https://safe.example.org/report"],
+    arbitrarySecret:"must not appear"
+  });
+  assert.match(feedback,/required_sections_missing/);
+  assert.match(feedback,/https:\/\/safe\.example\.org\/report/);
+  assert.doesNotMatch(feedback,/untrusted_prompt_injection|must not appear/);
+  assert.ok(feedback.length<=1600);
+});
+
+test("executes exactly one correction attempt and validates against combined run evidence", async () => {
+  const contract=buildAgentFactoryExecutionContract({name:"Business Research Agent"});
+  const url="https://sources.example.org/report";
+  const valid=contract.sections.map(section=>"## "+section+"\nEvidence, inference and unknowns are separated with enough detail for review.").join("\n\n")+"\n\nSource: "+url;
+  let calls=0;
+  const result=await executeAgentFactoryWithSingleRepair({
+    input:"Research the market.",
+    contract,
+    run:async (_input,options)=>{
+      calls++;
+      if(calls===1) return {output:"An incomplete first draft.",toolResults:[{result:[{url}]}]};
+      assert.match(options.revisionFeedback,/required_sections_missing/);
+      return {output:valid,toolResults:[]};
+    }
+  });
+  assert.equal(calls,2);
+  assert.equal(result.repairAttempts,1);
+  assert.equal(result.validation.status,"structure_passed");
+  assert.deepEqual(result.toolResults,[{result:[{url}]}]);
+  assert.equal(result.initialValidation.status,"needs_review");
+});
+
+test("does not retry passing deliverables and never performs more than one repair", async () => {
+  const contract=buildAgentFactoryExecutionContract({name:"App Requirements Planner"});
+  const valid=contract.sections.map(section=>"## "+section+"\nAssumptions and unknowns are identified with enough detail for review.").join("\n\n");
+  let calls=0;
+  const pass=await executeAgentFactoryWithSingleRepair({input:"Plan an app.",contract,run:async()=>{calls++;return {output:valid,toolResults:[]};}});
+  assert.equal(calls,1);
+  assert.equal(pass.repairAttempts,0);
+  const fail=await executeAgentFactoryWithSingleRepair({input:"Plan an app.",contract,run:async()=>{calls++;return {output:"Still incomplete.",toolResults:[]};}});
+  assert.equal(calls,3);
+  assert.equal(fail.repairAttempts,1);
+  assert.equal(fail.validation.status,"needs_review");
 });

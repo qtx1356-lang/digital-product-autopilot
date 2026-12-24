@@ -155,3 +155,54 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     note: "This gate checks section presence and order, duplicate headings, safe public source URL syntax, and whether cited URLs exactly match URLs returned by tools in this run. A match proves only that the URL appeared in tool output; it does not prove the page is authoritative, accessible, accurate, or supports the nearby claim. It does not verify factual accuracy, task success, or professional quality."
   };
 }
+
+
+export function buildAgentFactoryRepairFeedback(validation) {
+  const value = validation && typeof validation === "object" ? validation : {};
+  const allowedIssues = new Set([
+    "empty_output","output_exceeds_limit","output_may_be_incomplete",
+    "required_sections_missing","required_sections_out_of_order","duplicate_required_sections",
+    "potential_unsupported_action_claim","source_evidence_missing_or_unmatched",
+    "unsafe_or_malformed_output_source_url"
+  ]);
+  const issues = (Array.isArray(value.issues) ? value.issues : [])
+    .filter(issue => allowedIssues.has(issue)).slice(0, 8);
+  const missing = (Array.isArray(value.missingSections) ? value.missingSections : [])
+    .filter(item => typeof item === "string").slice(0, 8);
+  const order = (Array.isArray(value.outOfOrderSections) ? value.outOfOrderSections : [])
+    .filter(item => typeof item === "string").slice(0, 8);
+  const safeSources = (Array.isArray(value.sourceUrls) ? value.sourceUrls : [])
+    .filter(url => typeof url === "string" && url.length <= 500).slice(0, 12);
+  const lines = [
+    "A previous draft did not pass deterministic deliverable validation. Produce a corrected complete deliverable for the original task.",
+    "This is the only automatic correction attempt. Preserve accurate content, do not invent facts, and do not claim actions that were not performed.",
+    "Validation issues: " + (issues.join(", ") || "validation_failed"),
+    "Missing required sections: " + (missing.join(" | ") || "none reported"),
+    "Section order problems: " + (order.join(" | ") || "none reported"),
+    "For research templates, cite only URLs in the available source list below; if none are relevant, state the evidence gap instead of fabricating citations.",
+    "Available source URLs returned by read-only tools in the previous attempt: " + (safeSources.join(" | ") || "none"),
+    "Return the full corrected deliverable, not a change log."
+  ];
+  return lines.join("\n").slice(0, 1600);
+}
+
+export async function executeAgentFactoryWithSingleRepair({run,input,contract} = {}) {
+  if (typeof run !== "function") throw new Error("A runtime callback is required for bounded deliverable repair.");
+  const first = await run(input);
+  const firstTools = Array.isArray(first?.toolResults) ? first.toolResults.slice(0, 4) : [];
+  const firstValidation = validateAgentFactoryDeliverable(first?.output, contract, firstTools);
+  if (firstValidation.status === "structure_passed") {
+    return {...first,toolResults:firstTools,validation:firstValidation,repairAttempts:0};
+  }
+  const revisionFeedback = buildAgentFactoryRepairFeedback(firstValidation);
+  const repaired = await run(input,{revisionFeedback});
+  const combinedTools = [...firstTools,...(Array.isArray(repaired?.toolResults)?repaired.toolResults.slice(0,4):[])].slice(0,8);
+  const validation = validateAgentFactoryDeliverable(repaired?.output, contract, combinedTools);
+  return {
+    ...repaired,
+    toolResults:combinedTools,
+    validation,
+    repairAttempts:1,
+    initialValidation:{status:firstValidation.status,issues:firstValidation.issues}
+  };
+}

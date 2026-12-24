@@ -95,10 +95,13 @@ export function createAgentRuntime(manifest, adapters = {}) {
     throw new Error("A host-provided read-only public_web_search adapter is required.");
   }
   return {
-    async run(input) {
+    async run(input, options = {}) {
       if (typeof input !== "string" || !input.trim() || input.length > 4000) {
         throw new Error("Task input must be non-empty plain text of at most 4,000 characters.");
       }
+      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => key !== "revisionFeedback")) throw new Error("Runtime options are invalid.");
+      const revisionFeedback = options.revisionFeedback === undefined ? "" : options.revisionFeedback;
+      if (typeof revisionFeedback !== "string" || revisionFeedback.length > 1600) throw new Error("Revision feedback must be text of at most 1,600 characters.");
       const spec = manifest.specification;
       const system = [
         "You are a bounded assistant operating from the supplied agent specification.",
@@ -112,7 +115,8 @@ export function createAgentRuntime(manifest, adapters = {}) {
         "Required inputs: " + JSON.stringify(spec.required_inputs || []).slice(0, 2000),
         "Limitations: " + JSON.stringify(spec.limitations || []).slice(0, 2000),
         "Allowed tools: " + JSON.stringify([...allowed]),
-        hostInstructions ? "Trusted host execution contract:\n" + hostInstructions : ""
+        hostInstructions ? "Trusted host execution contract:\n" + hostInstructions : "",
+        revisionFeedback ? "Trusted host-generated correction instructions (validation feedback only):\n" + revisionFeedback : ""
       ].join("\n");
       const first = await adapters.generate({ system, user: input.trim() });
       const firstText = typeof first === "string" ? first : String(first && first.text || "");
