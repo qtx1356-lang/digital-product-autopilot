@@ -19,7 +19,7 @@ import { normalizeMarketplaceAttribution, marketplaceAttributionCounter } from "
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
-import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
+import { buildPromotionQueueRecord, normalizePromotionQueueDecision, classifyPromotionQueueTiming } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
@@ -2776,7 +2776,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (status && !["pending_review","approved","cancelled"].includes(status)) return withCors(json({ error: "Unsupported promotion queue status." },400),origin,allowedOrigins);
       const limit = Math.max(1,Math.min(100,Number.parseInt(url.searchParams.get("limit") || "50",10) || 50));
       const rows = await env.DB.prepare("SELECT q.*,p.content,p.compliance_status,p.approval_status AS draft_approval_status,l.title AS listing_title FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id WHERE (?='' OR q.status=?) ORDER BY CASE q.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,q.scheduled_at ASC LIMIT ?").bind(status,status,limit).all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      return withCors(json((rows.results || []).map(item=>({ ...item, ...classifyPromotionQueueTiming(item) })),origin,allowedOrigins);
     }
     const promotionQueueCreateMatch = path.match(new RegExp("^/promotions/([A-Za-z0-9_-]+)/queue$"));
     if (promotionQueueCreateMatch && request.method === "POST") {
