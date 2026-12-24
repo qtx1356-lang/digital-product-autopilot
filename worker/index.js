@@ -2595,7 +2595,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({ available:false, providers:listAgentFactoryConnectionProviders(env), note:"Connection registry is awaiting database migration 0027." }),origin,allowedOrigins);
       }
     }
-    const oauthStartMatch = path.match(/^\\/oauth\\/(linkedin|youtube)\\/start$/);
+    const oauthStartMatch = path.match(/^\/oauth\/(linkedin|youtube)\/start$/);
     if (oauthStartMatch && request.method === "POST") {
       const provider = oauthStartMatch[1];
       const clientId = env[provider === "linkedin" ? "LINKEDIN_CLIENT_ID" : "YOUTUBE_CLIENT_ID"];
@@ -2615,7 +2615,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const authorizationUrl = buildAgentFactoryOAuthUrl(provider,{clientId,redirectUri,state});
       return withCors(json({ authorizationUrl,redirectUri,expiresInSeconds:600 }),origin,allowedOrigins);
     }
-    const oauthCallbackMatch = path.match(/^\\/oauth\\/(linkedin|youtube)\\/callback$/);
+    const oauthCallbackMatch = path.match(/^\/oauth\/(linkedin|youtube)\/callback$/);
     if (oauthCallbackMatch && request.method === "GET") {
       const provider = oauthCallbackMatch[1];
       const dashboard = new URL("/agent-factory/", "https://businessfix-ai-preview.pages.dev");
@@ -3211,7 +3211,7 @@ export default {
       }
     }
 
-    const agentFactoryOAuthCallback = /^\\/api\\/agent-factory\\/oauth\\/(linkedin|youtube)\\/callback$/.test(url.pathname);
+    const agentFactoryOAuthCallback = /^\/api\/agent-factory\/oauth\/(linkedin|youtube)\/callback$/.test(url.pathname);
     if (url.pathname.startsWith("/api/agent-factory/") && !ownerOk && !agentFactoryOAuthCallback) {
       return withCors(json({ error: "Unauthorized. Sign in to the workspace first." }, 401), origin, allowedOrigins);
     }
