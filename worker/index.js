@@ -15,6 +15,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite } from "./agent-f
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter } from "./agent-factory-marketplace-attribution.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
@@ -1694,6 +1695,19 @@ async function sha256Hex(value) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function recordMarketplaceAttribution(env, listingId, requestUrl, eventType, expectedCampaign = "") {
+  try {
+    const url = requestUrl instanceof URL ? requestUrl : new URL(requestUrl);
+    const event = normalizeMarketplaceAttribution(url.searchParams,eventType,expectedCampaign);
+    const counter = marketplaceAttributionCounter(eventType);
+    const eventDate = new Date().toISOString().slice(0,10);
+    await env.DB.prepare("INSERT INTO af_marketplace_attribution_daily (id,listing_id,event_date,source,medium,campaign,content,"+counter+") VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(listing_id,event_date,source,medium,campaign,content) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
+      .bind(crypto.randomUUID(),listingId,eventDate,event.source,event.medium,event.campaign,event.content).run();
+  } catch {
+    // Attribution is best-effort and must never break a public marketplace action.
+  }
+}
+
 async function sameSecret(candidate, expected) {
   const [a, b] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(candidate)),
@@ -2718,6 +2732,14 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({ error:"Connection registry is not active yet. Apply migration 0027 before managing connections." },503),origin,allowedOrigins);
       }
     }
+    if (path === "/marketplace-attribution" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT a.listing_id,l.title AS listing_title,a.event_date,a.source,a.medium,a.campaign,a.content,SUM(a.page_views) AS page_views,SUM(a.demo_starts) AS demo_starts,SUM(a.demo_completions) AS demo_completions,SUM(a.launch_interests) AS launch_interests FROM af_marketplace_attribution_daily a JOIN af_listings l ON l.id=a.listing_id WHERE a.event_date>=date('now','-30 days') GROUP BY a.listing_id,a.event_date,a.source,a.medium,a.campaign,a.content ORDER BY a.event_date DESC,a.page_views DESC LIMIT 500").all();
+        return withCors(json(rows.results || []),origin,allowedOrigins);
+      } catch {
+        return withCors(json({available:false,items:[],note:"Marketplace attribution is awaiting migration 0029."}),origin,allowedOrigins);
+      }
+    }
     if (path === "/promotion-analytics" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.status,q.scheduled_at,l.title AS listing_title,m.snapshot_date,m.impressions,m.clicks,m.leads,m.conversions,m.spend_minor,m.source,m.note FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' ORDER BY q.updated_at DESC LIMIT 100").all();
       return withCors(json(summarizePromotionMetrics(rows.results || [])),origin,allowedOrigins);
@@ -3085,8 +3107,9 @@ export default {
       const ipHash = await sha256Hex(env.SESSION_SIGNING_KEY + ":marketplace-interest:" + clientIp);
       const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM af_marketplace_interest WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')").bind(ipHash).first();
       if (Number(recent?.total || 0) >= 3) return withCors(json({ error: "Request limit reached. Please try again later." },429),origin,allowedOrigins);
-      await env.DB.prepare("INSERT OR IGNORE INTO af_marketplace_interest (id,listing_id,agent_id,email,email_normalized,ip_hash,consent_scope,consented_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
+      const interestSaved = await env.DB.prepare("INSERT OR IGNORE INTO af_marketplace_interest (id,listing_id,agent_id,email,email_normalized,ip_hash,consent_scope,consented_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)")
         .bind(crypto.randomUUID(),listing.id,listing.agent_id,interest.email,interest.emailNormalized,ipHash,"single_product_launch_notice").run();
+      if (interestSaved.meta?.changes === 1) await recordMarketplaceAttribution(env,listing.id,url,"launch_interest",publicInterestMatch[1]);
       return withCors(json({ ok:true, message:"Your request is saved. No email has been sent yet; this address is reserved only for a launch notice for this agent." },202),origin,allowedOrigins);
     }
 
@@ -3105,6 +3128,7 @@ export default {
         const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,l.one_time_price_minor,l.monthly_price_minor,l.currency,l.published_at,a.slug,a.category,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id AND v.agent_id=l.agent_id WHERE a.slug=? AND l.status='published' ORDER BY l.published_at DESC LIMIT 1").bind(publicProductMatch[1]).first();
         if (!listing) return withCors(json({ error: "This published agent is not available." },404),origin,allowedOrigins);
         const product = resolvePublishedAgentProduct({ listing, version:{id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json} });
+        await recordMarketplaceAttribution(env,listing.id,url,"page_view",listing.slug);
         return withCors(json(product),origin,allowedOrigins);
       } catch (error) {
         return withCors(json({ error: "Product details are temporarily unavailable." },503),origin,allowedOrigins);
@@ -3132,6 +3156,7 @@ export default {
       await env.DB.prepare("DELETE FROM af_public_demo_usage WHERE created_at < datetime('now','-1 day')").run();
       const usage = await env.DB.prepare("INSERT INTO af_public_demo_usage (id,listing_id,ip_hash,agent_version_id) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM af_public_demo_usage WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')) < 5").bind(crypto.randomUUID(),demo.listingId,ipHash,demo.versionId,ipHash).run();
       if (!usage.meta || usage.meta.changes !== 1) return withCors(json({ error: "Demo limit reached. Please try again in an hour." },429),origin,allowedOrigins);
+      await recordMarketplaceAttribution(env,demo.listingId,url,"demo_start",slug);
       const workflow = demo.workflow;
       const prompt = [
         "You are a limited public demonstration of a published AI assistant. Answer only the user's requested task using the immutable product version below.",
@@ -3150,6 +3175,7 @@ export default {
         const result = await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"user",content:prompt}],max_tokens:800,temperature:0.25,chat_template_kwargs:{enable_thinking:false}});
         const output = getWorkersAiText(result).slice(0,7000);
         if (!output) throw new Error("The demo model returned an empty response.");
+        await recordMarketplaceAttribution(env,demo.listingId,url,"demo_complete",slug);
         return withCors(json({output,mode:"limited-public-demo",agent_version:demo.version,agent_version_id:demo.versionId,note:"This is an AI-generated demonstration of the exact published version, not a guarantee of production performance. It cannot take external actions or access private accounts."}),origin,allowedOrigins);
       } catch (error) {
         return withCors(json({error:"Demo could not be completed: "+String(error?.message || error).slice(0,160)},502),origin,allowedOrigins);
