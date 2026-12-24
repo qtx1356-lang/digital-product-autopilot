@@ -227,7 +227,19 @@
     if(button){button.disabled=true;button.textContent="Testing…";}
     try{
       const result=await api("/api/agent-factory/agents/"+encodeURIComponent(id)+"/certify",{method:"POST",body:JSON.stringify({})});
-      alert("Acceptance certification: "+result.status.toUpperCase()+"\nPassed: "+result.passed+"/3\nFailed: "+result.failed+"\n\n"+result.results.map(item=>(item.passed?"PASS":"FAIL")+" · "+item.test+(item.issues.length?" ("+item.issues.join(", ")+")":"")).join("\n")+"\n\n"+result.note);
+      const validation=result.deliverableValidation||{};
+      const scenarioLines=(result.results||[]).map(item=>{
+        const evidence=item.validation?.status?" · evidence "+item.validation.status:"";
+        const retry=item.repairAttempts?" · corrected once":"";
+        const issues=item.issues?.length?" ("+item.issues.join(", ")+")":"";
+        return (item.passed?"PASS":"FAIL")+" · "+item.test+evidence+retry+issues;
+      }).join("\n");
+      alert("Acceptance certification: "+String(result.status||"unknown").toUpperCase()+
+        "\nAcceptance tests: "+(result.passed||0)+"/3 passed"+
+        "\nDeliverable validation: "+String(validation.status||"not recorded")+" ("+(validation.passed||0)+"/3 passed)"+
+        "\nAutomatic correction attempts: "+(result.repairAttempts||0)+
+        "\n\n"+scenarioLines+
+        "\n\nPassing checks verify structure and source URL matches only; they do not prove factual accuracy or source authority.");
       await refresh();
     }catch(error){toast(error.message||"Certification failed.");}
     finally{if(button){button.disabled=false;button.textContent="Run 3 tests";}}
