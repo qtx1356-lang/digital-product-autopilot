@@ -21,6 +21,7 @@ import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, 
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics } from "./agent-factory-promotion-analytics.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
+import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2587,10 +2588,85 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     if (path === "/connections" && request.method === "GET") {
       try {
         const rows = await env.DB.prepare("SELECT provider,status,account_label,granted_scopes_json,connected_at,expires_at,last_verified_at FROM af_platform_connections ORDER BY provider").all();
-        return withCors(json({ available:true, providers:listAgentFactoryConnectionProviders(env,rows.results || []) }),origin,allowedOrigins);
+        let oauthStorageReady = false;
+        try { await env.DB.prepare("SELECT state_hash FROM af_oauth_states LIMIT 1").first(); oauthStorageReady = true; } catch {}
+        return withCors(json({ available:true, providers:listAgentFactoryConnectionProviders(env,rows.results || [],oauthStorageReady) }),origin,allowedOrigins);
       } catch {
         return withCors(json({ available:false, providers:listAgentFactoryConnectionProviders(env), note:"Connection registry is awaiting database migration 0027." }),origin,allowedOrigins);
       }
+    }
+    const oauthStartMatch = path.match(/^\\/oauth\\/(linkedin|youtube)\\/start$/);
+    if (oauthStartMatch && request.method === "POST") {
+      const provider = oauthStartMatch[1];
+      const clientId = env[provider === "linkedin" ? "LINKEDIN_CLIENT_ID" : "YOUTUBE_CLIENT_ID"];
+      const clientSecret = env[provider === "linkedin" ? "LINKEDIN_CLIENT_SECRET" : "YOUTUBE_CLIENT_SECRET"];
+      if (!clientId || !clientSecret || !env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY || String(env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY).length < 32) {
+        return withCors(json({ error:"OAuth setup is incomplete. Configure the provider client ID, client secret and AGENT_FACTORY_OAUTH_ENCRYPTION_KEY." },503),origin,allowedOrigins);
+      }
+      const state = createOAuthState();
+      const stateHash = await hashOAuthState(state);
+      const redirectUri = oauthRedirectUri(provider);
+      try {
+        await env.DB.prepare("INSERT INTO af_oauth_states (state_hash,provider,redirect_uri,expires_at) VALUES (?,?,?,?)")
+          .bind(stateHash,provider,redirectUri,new Date(Date.now()+10*60*1000).toISOString()).run();
+      } catch {
+        return withCors(json({ error:"OAuth state storage is unavailable. Apply migrations 0027 and 0028 first." },503),origin,allowedOrigins);
+      }
+      const authorizationUrl = buildAgentFactoryOAuthUrl(provider,{clientId,redirectUri,state});
+      return withCors(json({ authorizationUrl,redirectUri,expiresInSeconds:600 }),origin,allowedOrigins);
+    }
+    const oauthCallbackMatch = path.match(/^\\/oauth\\/(linkedin|youtube)\\/callback$/);
+    if (oauthCallbackMatch && request.method === "GET") {
+      const provider = oauthCallbackMatch[1];
+      const dashboard = new URL("/agent-factory/", "https://businessfix-ai-preview.pages.dev");
+      const finish = (status,message) => {
+        dashboard.searchParams.set("connection_provider",provider);
+        dashboard.searchParams.set("connection_status",status);
+        if(message) dashboard.searchParams.set("connection_message",message.slice(0,180));
+        return Response.redirect(dashboard.toString(),302);
+      };
+      const state = url.searchParams.get("state") || "";
+      const code = url.searchParams.get("code") || "";
+      if (!state || state.length > 256) return finish("error","Invalid OAuth state. Start the connection again.");
+      const stateHash = await hashOAuthState(state);
+      let stateRecord;
+      try { stateRecord = await env.DB.prepare("SELECT state_hash,provider,redirect_uri FROM af_oauth_states WHERE state_hash=? AND provider=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP LIMIT 1").bind(stateHash,provider).first(); }
+      catch { return finish("error","OAuth state storage is unavailable. Apply migrations 0027 and 0028."); }
+      if (!stateRecord) return finish("error","OAuth state expired or was already used. Start the connection again.");
+      const consumed = await env.DB.prepare("UPDATE af_oauth_states SET consumed_at=CURRENT_TIMESTAMP WHERE state_hash=? AND consumed_at IS NULL AND expires_at>CURRENT_TIMESTAMP").bind(stateHash).run();
+      if (!Number(consumed.meta?.changes || 0)) return finish("error","OAuth state was already used or expired.");
+      if (url.searchParams.has("error")) return finish("cancelled","Authorization was declined or cancelled.");
+      if (!code || code.length > 4096) return finish("error","The provider did not return a valid authorization code.");
+      const clientId = env[provider === "linkedin" ? "LINKEDIN_CLIENT_ID" : "YOUTUBE_CLIENT_ID"];
+      const clientSecret = env[provider === "linkedin" ? "LINKEDIN_CLIENT_SECRET" : "YOUTUBE_CLIENT_SECRET"];
+      if (!clientId || !clientSecret || !env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY) return finish("error","Provider credentials or encryption key are not configured.");
+      const tokenEndpoint = provider === "linkedin" ? "https://www.linkedin.com/oauth/v2/accessToken" : "https://oauth2.googleapis.com/token";
+      const form = new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:stateRecord.redirect_uri,client_id:clientId,client_secret:clientSecret});
+      let tokenResponse, tokenBody;
+      try {
+        tokenResponse = await fetch(tokenEndpoint,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:form,signal:AbortSignal.timeout(12000)});
+        const raw = await tokenResponse.text();
+        if (raw.length > 16000) return finish("error","Provider token response exceeded the allowed size.");
+        tokenBody = JSON.parse(raw);
+      } catch { return finish("error","Token exchange failed. Check the provider app configuration and try again."); }
+      if (!tokenResponse.ok) return finish("error","Provider rejected the OAuth exchange. Check the registered redirect URI and app permissions.");
+      let tokens;
+      try { tokens = normalizeOAuthTokenResponse(provider,tokenBody); }
+      catch (error) { return finish("error",String(error?.message || "Provider did not grant the required scope.")); }
+      const existing = await env.DB.prepare("SELECT token_bundle_ciphertext,token_iv,key_version FROM af_platform_connections WHERE provider=? LIMIT 1").bind(provider).first();
+      if (!tokens.refresh_token && existing?.token_bundle_ciphertext) {
+        try { const oldBundle = await decryptOAuthTokenBundle(existing,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); tokens.refresh_token = oldBundle.refresh_token || null; } catch {}
+      }
+      const tokenBundle = {...tokens,issued_at:new Date().toISOString(),expires_at:new Date(Date.now()+tokens.expires_in*1000).toISOString()};
+      let encrypted;
+      try { encrypted = await encryptOAuthTokenBundle(tokenBundle,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
+      catch { return finish("error","Secure token encryption failed. Check AGENT_FACTORY_OAUTH_ENCRYPTION_KEY."); }
+      const label = provider === "linkedin" ? "LinkedIn account" : "YouTube channel";
+      try {
+        await env.DB.prepare("INSERT INTO af_platform_connections (id,provider,status,account_label,granted_scopes_json,connected_at,expires_at,last_verified_at,token_bundle_ciphertext,token_iv,key_version) VALUES (?,?, 'connected',?,?,?,?,CURRENT_TIMESTAMP,?,?,?) ON CONFLICT(provider) DO UPDATE SET status='connected',account_label=excluded.account_label,granted_scopes_json=excluded.granted_scopes_json,connected_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,last_verified_at=CURRENT_TIMESTAMP,disconnected_at=NULL,token_bundle_ciphertext=excluded.token_bundle_ciphertext,token_iv=excluded.token_iv,key_version=excluded.key_version,updated_at=CURRENT_TIMESTAMP")
+          .bind(crypto.randomUUID(),provider,label,JSON.stringify(tokens.scope),new Date().toISOString(),tokenBundle.expires_at,encrypted.ciphertext,encrypted.iv,encrypted.key_version).run();
+      } catch { return finish("error","The connection could not be saved. Ensure migrations 0027 and 0028 are applied."); }
+      return finish("connected","Account connected securely. Publishing remains disabled pending separate review.");
     }
     const connectionDisconnectMatch = path.match(/^\/connections\/([a-z-]+)$/);
     if (connectionDisconnectMatch && request.method === "DELETE") {
@@ -2598,7 +2674,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try { provider = validateConnectionRevocation(connectionDisconnectMatch[1]); }
       catch (error) { return withCors(json({ error:String(error?.message || "Unsupported provider.") },400),origin,allowedOrigins); }
       try {
-        const result = await env.DB.prepare("UPDATE af_platform_connections SET status='revoked',disconnected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND status IN ('connected','expired','action_required')").bind(provider).run();
+        const result = await env.DB.prepare("UPDATE af_platform_connections SET status='revoked',token_bundle_ciphertext=NULL,token_iv=NULL,key_version=NULL,disconnected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND status IN ('connected','expired','action_required')").bind(provider).run();
         if (!Number(result.meta?.changes || 0)) return withCors(json({ error:"No active connection record exists for this provider." },404),origin,allowedOrigins);
         return withCors(json({ ok:true,provider,status:"revoked",note:"Connection metadata was marked revoked. No platform token revocation was performed by this metadata-only control." }),origin,allowedOrigins);
       } catch {
@@ -3135,7 +3211,8 @@ export default {
       }
     }
 
-    if (url.pathname.startsWith("/api/agent-factory/") && !ownerOk) {
+    const agentFactoryOAuthCallback = /^\\/api\\/agent-factory\\/oauth\\/(linkedin|youtube)\\/callback$/.test(url.pathname);
+    if (url.pathname.startsWith("/api/agent-factory/") && !ownerOk && !agentFactoryOAuthCallback) {
       return withCors(json({ error: "Unauthorized. Sign in to the workspace first." }, 401), origin, allowedOrigins);
     }
     if (url.pathname.startsWith("/api/agent-factory/")) {
