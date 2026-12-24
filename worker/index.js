@@ -2002,8 +2002,9 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
       tests:suite.tests,
       execute:async input=>{
         const result=await runtime.run(input);
-        return {output:result.output};
-      }
+        return {output:result.output,toolResults:result.toolResults||[]};
+      },
+      validate:async ({output,execution})=>validateAgentFactoryDeliverable(output,executionContract,execution?.toolResults||[])
     });
     report.specificationFingerprint=await fingerprintAgentFactorySpecification(spec);
     await env.DB.batch([
