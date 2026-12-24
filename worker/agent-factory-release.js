@@ -19,8 +19,11 @@ export function createAgentVersionSnapshot(agent, testResult, packageData, id = 
   }
   let certificationReport = {};
   try { certificationReport = JSON.parse(String(testResult.certification_report_json || "{}")); } catch {}
-  if (certificationReport.status !== "passed" || Number(certificationReport.passed) !== 3 || Number(certificationReport.failed) !== 0 || Number(certificationReport.total) !== 3 || !certificationReport.specificationFingerprint || certificationReport.specificationFingerprint !== testResult.current_specification_fingerprint) {
-    throw new Error("A complete passing acceptance certification report is required before creating a release version.");
+  const deliverableValidation = certificationReport.deliverableValidation || {};
+  if (certificationReport.status !== "passed" || Number(certificationReport.passed) !== 3 || Number(certificationReport.failed) !== 0 || Number(certificationReport.total) !== 3 ||
+      deliverableValidation.status !== "passed" || Number(deliverableValidation.passed) !== 3 || Number(deliverableValidation.failed) !== 0 || Number(deliverableValidation.total) !== 3 ||
+      !certificationReport.specificationFingerprint || certificationReport.specificationFingerprint !== testResult.current_specification_fingerprint) {
+    throw new Error("A complete passing acceptance certification report with three passing deliverable validations is required before creating a release version.");
   }
   const version = nextAgentVersion(agent.version);
   const releasePackage = {
