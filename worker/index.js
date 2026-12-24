@@ -34,6 +34,7 @@ import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecu
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
+import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2261,13 +2262,15 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if(rawCursor && !cursor) return withCors(json({error:"Invalid customer execution cursor."},400),origin,allowedOrigins);
       const rows=await env.DB.prepare("SELECT id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text,output_json,created_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) AND (?='' OR status=?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT ?")
         .bind(agentId,agentId,status,status,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.id ?? null,parsedLimit+1).all();
+      const summaryRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE (?='' OR agent_id=?) GROUP BY status").bind(agentId,agentId).all();
+      const summary=summarizeCustomerExecutionHealth(summaryRows.results || []);
       const fetched=rows.results || [];
       const hasMore=fetched.length>parsedLimit;
       const pageRows=fetched.slice(0,parsedLimit);
       const items=pageRows.map(({output_json,...row})=>({...row,...normalizeCustomerExecutionAuditMetadata(output_json)}));
       const last=pageRows[pageRows.length-1];
       const nextCursor=hasMore && last ? encodeCustomerExecutionCursor(last) : null;
-      return withCors(json({items,next_cursor:nextCursor,has_more:hasMore}),origin,allowedOrigins);
+      return withCors(json({items,next_cursor:nextCursor,has_more:hasMore,summary}),origin,allowedOrigins);
     }
     if (path === "/readiness" && request.method === "GET") {
       let appliedMigrationNames = [];
