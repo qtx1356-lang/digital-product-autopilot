@@ -37,3 +37,20 @@ export function normalizePromotionQueueDecision(body) {
   if (!["approved","cancelled"].includes(status)) throw new Error("Choose approved or cancelled.");
   return { status };
 }
+
+
+export function classifyPromotionQueueTiming(item = {}, nowMs = Date.now()) {
+  const status = String(item.status || "");
+  if (status === "cancelled") return { timing_status:"cancelled", timing_label:"Cancelled", overdue_minutes:0 };
+  const scheduledAt = Date.parse(String(item.scheduled_at || ""));
+  if (!Number.isFinite(scheduledAt)) return { timing_status:"invalid_schedule", timing_label:"Invalid schedule · check entry", overdue_minutes:0 };
+  const delta = scheduledAt - nowMs;
+  if (delta <= 0) {
+    const overdueMinutes = Math.floor(Math.abs(delta) / 60000);
+    if (status === "pending_review") return { timing_status:"overdue_review", timing_label:"Overdue · needs operator review", overdue_minutes:overdueMinutes };
+    if (status === "approved") return { timing_status:"schedule_elapsed", timing_label:"Schedule elapsed · verify manual action", overdue_minutes:overdueMinutes };
+    return { timing_status:"schedule_elapsed", timing_label:"Schedule elapsed · check status", overdue_minutes:overdueMinutes };
+  }
+  if (delta <= 24 * 60 * 60 * 1000) return { timing_status:"due_soon", timing_label:"Due within 24 hours", overdue_minutes:0 };
+  return { timing_status:"scheduled", timing_label:"Scheduled", overdue_minutes:0 };
+}
