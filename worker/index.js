@@ -17,7 +17,8 @@ import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
-import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft } from "./agent-factory-promotion.js";
+import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
+import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2580,6 +2581,68 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       await env.DB.prepare("INSERT INTO af_listings (id,agent_id,title,summary,one_time_price_minor,monthly_price_minor,status) VALUES (?,?,?,?,?,?,'draft')").bind(id,agentId,agent.name,agent.description,agent.one_time_price_minor,agent.monthly_price_minor).run();
       const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=?").bind(id).first();
       return withCors(json({ ...listing, note: "Draft listing only. Checkout and customer delivery are not enabled." },201),origin,allowedOrigins);
+    }
+    if (path === "/promotion-queue" && request.method === "GET") {
+      const status = String(url.searchParams.get("status") || "").trim();
+      if (status && !["pending_review","approved","cancelled"].includes(status)) return withCors(json({ error: "Unsupported promotion queue status." },400),origin,allowedOrigins);
+      const limit = Math.max(1,Math.min(100,Number.parseInt(url.searchParams.get("limit") || "50",10) || 50));
+      const rows = await env.DB.prepare("SELECT q.*,p.content,p.compliance_status,p.approval_status AS draft_approval_status,l.title AS listing_title FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id WHERE (?='' OR q.status=?) ORDER BY CASE q.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,q.scheduled_at ASC LIMIT ?").bind(status,status,limit).all();
+      return withCors(json(rows.results || []),origin,allowedOrigins);
+    }
+    const promotionQueueCreateMatch = path.match(new RegExp("^/promotions/([A-Za-z0-9_-]+)/queue$"));
+    if (promotionQueueCreateMatch && request.method === "POST") {
+      const promotion = await env.DB.prepare("SELECT p.*,l.agent_id,l.title AS listing_title,a.slug AS agent_slug,a.name AS agent_name FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id JOIN af_agents a ON a.id=l.agent_id WHERE p.id=? LIMIT 1").bind(promotionQueueCreateMatch[1]).first();
+      if (!promotion) return withCors(json({ error: "Promotion draft not found." },404),origin,allowedOrigins);
+      const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=? LIMIT 1").bind(promotion.listing_id).first();
+      let promotionContext;
+      try { promotionContext = buildAgentFactoryPromotionContext({ channel:promotion.channel, angle:"Review this promotion draft for its intended audience", agent:{ id:promotion.agent_id, slug:promotion.agent_slug, name:promotion.agent_name }, listing }); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Promotion context is invalid.") },409),origin,allowedOrigins); }
+      const compliance = validateAgentFactoryPromotionDraft(promotion.content,promotionContext);
+      if (!compliance.accepted) return withCors(json({ error:"Draft failed the current deterministic compliance gate.", reason:compliance.reason },409),origin,allowedOrigins);
+      await env.DB.prepare("UPDATE af_promotion_drafts SET compliance_status='passed' WHERE id=?").bind(promotion.id).run();
+      const body = await jsonBody();
+      let readiness;
+      try { readiness = assessAgentFactoryPromotionReadiness(promotion.channel,{}); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Unsupported promotion channel.") },400),origin,allowedOrigins); }
+      if (readiness.status !== "draft_only" && readiness.status !== "ready_for_operator_review") {
+        return withCors(json({ error: "This channel is not connected and approved for operator review.", readiness },409),origin,allowedOrigins);
+      }
+      let record;
+      try {
+        record = await buildPromotionQueueRecord({
+          listingId:promotion.listing_id,
+          channel:promotion.channel,
+          content:promotion.content,
+          scheduledAt:body?.scheduledAt
+        });
+      } catch (error) {
+        return withCors(json({ error: String(error?.message || "Invalid queue schedule.").slice(0,220) },400),origin,allowedOrigins);
+      }
+      const existing = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE dedupe_key=? OR promotion_id=? LIMIT 1").bind(record.dedupeKey,promotion.id).first();
+      if (existing) return withCors(json({ ...existing, duplicate:true, note:"This draft already has a queue entry; no duplicate was created." }),origin,allowedOrigins);
+      const id = crypto.randomUUID();
+      try {
+        await env.DB.prepare("INSERT INTO af_promotion_queue (id,promotion_id,listing_id,channel,scheduled_at,status,readiness_status,readiness_json,dedupe_key) VALUES (?,?,?,?,?,'pending_review',?,?,?)")
+          .bind(id,promotion.id,promotion.listing_id,promotion.channel,record.scheduledAt,readiness.status,JSON.stringify(readiness),record.dedupeKey).run();
+      } catch (error) {
+        const duplicate = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE dedupe_key=? OR promotion_id=? LIMIT 1").bind(record.dedupeKey,promotion.id).first();
+        if (duplicate) return withCors(json({ ...duplicate, duplicate:true, note:"This draft already has a queue entry; no duplicate was created." }),origin,allowedOrigins);
+        throw error;
+      }
+      const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
+      return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
+    }
+    const promotionQueueDecisionMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)$"));
+    if (promotionQueueDecisionMatch && request.method === "PATCH") {
+      const existing = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=? LIMIT 1").bind(promotionQueueDecisionMatch[1]).first();
+      if (!existing) return withCors(json({ error: "Promotion queue item not found." },404),origin,allowedOrigins);
+      let decision;
+      try { decision = normalizePromotionQueueDecision(await jsonBody()); }
+      catch (error) { return withCors(json({ error: String(error?.message || "Invalid queue decision.") },400),origin,allowedOrigins); }
+      if (existing.status !== "pending_review") return withCors(json({ error: "Only pending items can be approved or cancelled." },409),origin,allowedOrigins);
+      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET status=?,operator_reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending_review' RETURNING *").bind(decision.status,existing.id).first();
+      if (!updated) return withCors(json({ error: "Queue item changed; refresh and retry." },409),origin,allowedOrigins);
+      return withCors(json({ ...updated, note:decision.status === "approved" ? "Operator review recorded. Carry out any permitted publication manually; no external action was triggered." : "Queue item cancelled. No external action was triggered." }),origin,allowedOrigins);
     }
     if (path === "/promotions" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT p.*,l.title AS listing_title FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id ORDER BY p.created_at DESC LIMIT 100").all();
