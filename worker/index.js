@@ -2607,6 +2607,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const stateHash = await hashOAuthState(state);
       const redirectUri = oauthRedirectUri(provider);
       try {
+        await env.DB.prepare("DELETE FROM af_oauth_states WHERE expires_at<=CURRENT_TIMESTAMP").run();
         await env.DB.prepare("INSERT INTO af_oauth_states (state_hash,provider,redirect_uri,expires_at) VALUES (?,?,?,?)")
           .bind(stateHash,provider,redirectUri,new Date(Date.now()+10*60*1000).toISOString()).run();
       } catch {
@@ -2676,7 +2677,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try {
         const result = await env.DB.prepare("UPDATE af_platform_connections SET status='revoked',token_bundle_ciphertext=NULL,token_iv=NULL,key_version=NULL,disconnected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND status IN ('connected','expired','action_required')").bind(provider).run();
         if (!Number(result.meta?.changes || 0)) return withCors(json({ error:"No active connection record exists for this provider." },404),origin,allowedOrigins);
-        return withCors(json({ ok:true,provider,status:"revoked",note:"Connection metadata was marked revoked. No platform token revocation was performed by this metadata-only control." }),origin,allowedOrigins);
+        return withCors(json({ ok:true,provider,status:"revoked",note:"Local encrypted tokens were deleted and the connection marked revoked. Revoke the app in the provider account too." }),origin,allowedOrigins);
       } catch {
         return withCors(json({ error:"Connection registry is not active yet. Apply migration 0027 before managing connections." },503),origin,allowedOrigins);
       }
