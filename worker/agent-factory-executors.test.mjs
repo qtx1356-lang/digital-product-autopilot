@@ -181,3 +181,15 @@ test("research evidence matching accepts tracking and fragment variants without 
   assert.equal(differentPage.verifiedSourceUrls.length, 0);
   assert.equal(differentPage.unmatchedOutputSourceUrls.length, 1);
 });
+
+test("flags required Markdown sections that contain only headings or thin placeholder text", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "App Requirements Planner" });
+  const output = contract.sections.map((section,index) => "## " + section + "\n" + (index === 2 ? "TBD." : "This section contains substantive planning detail, assumptions, boundaries, and actionable context for the intended audience.")).join("\n\n");
+  const result = validateAgentFactoryDeliverable(output, contract, []);
+  assert.equal(result.status, "needs_review");
+  assert.deepEqual(result.thinSections, ["Functional requirements"]);
+  assert.ok(result.issues.includes("required_sections_too_thin"));
+  const feedback = buildAgentFactoryRepairFeedback(result);
+  assert.match(feedback,/Functional requirements/);
+  assert.match(feedback,/at least 40 characters/);
+});
