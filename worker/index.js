@@ -19,6 +19,7 @@ import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-adm
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
+import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics } from "./agent-factory-promotion-analytics.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2581,6 +2582,29 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       await env.DB.prepare("INSERT INTO af_listings (id,agent_id,title,summary,one_time_price_minor,monthly_price_minor,status) VALUES (?,?,?,?,?,?,'draft')").bind(id,agentId,agent.name,agent.description,agent.one_time_price_minor,agent.monthly_price_minor).run();
       const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=?").bind(id).first();
       return withCors(json({ ...listing, note: "Draft listing only. Checkout and customer delivery are not enabled." },201),origin,allowedOrigins);
+    }
+    if (path === "/promotion-analytics" && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.status,q.scheduled_at,l.title AS listing_title,m.snapshot_date,m.impressions,m.clicks,m.leads,m.conversions,m.spend_minor,m.source,m.note FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' ORDER BY q.updated_at DESC LIMIT 100").all();
+      return withCors(json(summarizePromotionMetrics(rows.results || [])),origin,allowedOrigins);
+    }
+    const promotionMetricsMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/metrics$"));
+    if (promotionMetricsMatch && request.method === "POST") {
+      const queueItem = await env.DB.prepare("SELECT id,status FROM af_promotion_queue WHERE id=? LIMIT 1").bind(promotionMetricsMatch[1]).first();
+      if (!queueItem) return withCors(json({ error:"Promotion queue item not found." },404),origin,allowedOrigins);
+      if (queueItem.status !== "approved") return withCors(json({ error:"Metrics can only be recorded for operator-approved campaign plans." },409),origin,allowedOrigins);
+      let snapshot;
+      try { snapshot = normalizePromotionMetricsSnapshot(await jsonBody()); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Invalid metrics snapshot.").slice(0,220) },400),origin,allowedOrigins); }
+      const latest = await env.DB.prepare("SELECT * FROM af_promotion_metrics WHERE queue_id=? ORDER BY snapshot_date DESC LIMIT 1").bind(queueItem.id).first();
+      if (latest && snapshot.snapshotDate < latest.snapshot_date) return withCors(json({ error:"Metrics snapshots must be recorded in date order." },409),origin,allowedOrigins);
+      if (latest && !comparePromotionMetricsSnapshots(latest,{impressions:snapshot.impressions,clicks:snapshot.clicks,leads:snapshot.leads,conversions:snapshot.conversions,spend_minor:snapshot.spendMinor})) {
+        return withCors(json({ error:"Cumulative metrics cannot decrease from the previous snapshot." },409),origin,allowedOrigins);
+      }
+      const id = latest?.snapshot_date === snapshot.snapshotDate ? latest.id : crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO af_promotion_metrics (id,queue_id,snapshot_date,impressions,clicks,leads,conversions,spend_minor,source,note) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(queue_id,snapshot_date) DO UPDATE SET impressions=excluded.impressions,clicks=excluded.clicks,leads=excluded.leads,conversions=excluded.conversions,spend_minor=excluded.spend_minor,source=excluded.source,note=excluded.note,updated_at=CURRENT_TIMESTAMP")
+        .bind(id,queueItem.id,snapshot.snapshotDate,snapshot.impressions,snapshot.clicks,snapshot.leads,snapshot.conversions,snapshot.spendMinor,snapshot.source,snapshot.note).run();
+      const saved = await env.DB.prepare("SELECT * FROM af_promotion_metrics WHERE queue_id=? AND snapshot_date=? LIMIT 1").bind(queueItem.id,snapshot.snapshotDate).first();
+      return withCors(json(saved,201),origin,allowedOrigins);
     }
     if (path === "/promotion-queue" && request.method === "GET") {
       const status = String(url.searchParams.get("status") || "").trim();
