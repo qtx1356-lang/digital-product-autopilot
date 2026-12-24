@@ -52,6 +52,10 @@ export async function refreshYouTubeConnection(env, {
       await env.DB.prepare("UPDATE af_platform_connections SET refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=?").bind(leaseUntil).run();
       return { ok:false, status:"action_required", message:"The YouTube connection changed while refresh was starting. Recheck the connection." };
     }
+    if (!shouldRefreshYouTubeToken(connection.expires_at,now,force)) {
+      await env.DB.prepare("UPDATE af_platform_connections SET refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=?").bind(leaseUntil).run();
+      return { ok:true, status:"not_due", expires_at:connection.expires_at || null };
+    }
     const previous = await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY);
     if (!previous.refresh_token) {
       await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
