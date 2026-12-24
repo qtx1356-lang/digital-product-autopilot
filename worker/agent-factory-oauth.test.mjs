@@ -26,6 +26,15 @@ test("token response validation requires the requested scope and bounded lifetim
   assert.throws(()=>normalizeOAuthTokenResponse("youtube",{access_token:"short",expires_in:3600,scope:"https://www.googleapis.com/auth/youtube.upload"}),/invalid access token/);
 });
 
+test("YouTube refresh response preserves refresh token and validates scope", () => {
+  const previous={refresh_token:"previous-refresh",scope:["https://www.googleapis.com/auth/youtube.upload"]};
+  const refreshed=normalizeOAuthRefreshResponse({access_token:"refreshed-access-token",expires_in:3600,scope:"https://www.googleapis.com/auth/youtube.upload"},previous);
+  assert.equal(refreshed.refresh_token,"previous-refresh");
+  assert.equal(refreshed.scope[0],"https://www.googleapis.com/auth/youtube.upload");
+  assert.throws(()=>normalizeOAuthRefreshResponse({access_token:"refreshed-access-token",expires_in:3600,scope:"openid"},previous),/upload scope/);
+  assert.throws(()=>normalizeOAuthRefreshResponse({access_token:"refreshed-access-token",expires_in:30,scope:previous.scope},previous),/lifetime/);
+});
+
 test("AES-GCM encrypts tokens at rest and detects tampering or wrong keys", async () => {
   const bundle={access_token:"private-access-token",refresh_token:"private-refresh-token",scope:["w_member_social"]};
   const encrypted=await encryptOAuthTokenBundle(bundle,"x".repeat(40));
