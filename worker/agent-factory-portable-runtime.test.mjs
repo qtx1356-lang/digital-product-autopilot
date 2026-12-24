@@ -127,6 +127,8 @@ test("generated portable runtime includes the same strict output bound", () => {
   const source = buildPortableRuntimeSource();
   assert.match(source, /Model output exceeds the 8,000-character runtime limit/);
   assert.doesNotMatch(source, /slice\\(0, 8000\\)/);
+  assert.match(source,/revisionFeedback/);
+  assert.match(source,/1,600 characters/);
 });
 
 
