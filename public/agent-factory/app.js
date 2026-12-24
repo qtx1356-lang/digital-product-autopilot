@@ -114,9 +114,13 @@
   const customerVersionSelect=$("#customer-version");
   let issuedCustomerToken="";
   let customerVersions=[];
-  let customerExecutionCursor=null, customerExecutionItems=[], customerExecutionLoading=false;
+  let customerExecutionCursor=null, customerExecutionItems=[], customerExecutionLoading=false, customerExecutionSummary=null;
   function renderCustomerExecutions(container,hasMore=false){
     container.innerHTML=customerExecutionItems.length?customerExecutionItems.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+    const s=customerExecutionSummary||{total:0,completed:0,failed:0,running:0,latest_at:null};
+    const health=document.createElement("div");health.className="notice";
+    health.textContent="Execution health · "+Number(s.total||0)+" total · "+Number(s.completed||0)+" completed · "+Number(s.failed||0)+" failed · "+Number(s.running||0)+" running · latest activity "+(s.latest_at||"none")+". Counts include all statuses for this agent.";
+    container.prepend(health);
     if(hasMore)container.insertAdjacentHTML("beforeend",'<button class="small-btn" id="load-customer-executions" '+(customerExecutionLoading?'disabled':'')+'>'+(customerExecutionLoading?'Loading…':'Load older executions')+'</button>');
     const more=$("#load-customer-executions");if(more)more.addEventListener("click",()=>loadMoreCustomerExecutions(more));
   }
@@ -140,14 +144,14 @@
     if(!agentId){customerExecutionCursor=null;customerExecutionItems=[];const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
     const runnerLink=$("#customer-runner-link");
     if(runnerLink){const target=new URL("/agent-factory/customer.html",window.location.origin);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
-    customerExecutionCursor=null;customerExecutionItems=[];credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
+    customerExecutionCursor=null;customerExecutionItems=[];customerExecutionSummary=null;credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
     try{
       const [versions,keys,runs]=await Promise.all([
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials"),
         api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30"+($("#customer-execution-status")?.value?"&status="+encodeURIComponent($("#customer-execution-status").value):""))
       ]);
-      customerExecutionItems=runs.items||[];customerExecutionCursor=runs.next_cursor||null;
+      customerExecutionItems=runs.items||[];customerExecutionCursor=runs.next_cursor||null;customerExecutionSummary=runs.summary||null;
       const allowed=publishedVersionIds(agentId);
       customerVersions=versions.filter(v=>allowed.has(v.id));
       customerVersionSelect.innerHTML='<option value="">Select a published version</option>'+customerVersions.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.version)+' · '+esc(v.created_at||"")+'</option>').join("");
