@@ -113,8 +113,8 @@ export function validateAgentFactoryPromotionDraft(content, context) {
 const PROMOTION_CHANNEL_REQUIREMENTS = {
   reddit: {
     channel: "Reddit discussion contribution",
-    requirements: ["reddit_oauth", "reddit_api_access", "subreddit_rules_review"],
-    note: "Reddit requires OAuth and API access; confirm the target community permits the contribution."
+    requirements: ["reddit_oauth", "reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "subreddit_rules_review"],
+    note: "Reddit requires approved API access. Because this product is monetized, obtain Reddit\u2019s explicit commercial-use permission before using its services; confirm the target community permits the contribution."
   },
   linkedin: {
     channel: "LinkedIn post",

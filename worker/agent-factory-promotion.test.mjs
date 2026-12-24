@@ -93,13 +93,13 @@ test("promotion readiness distinguishes draft-only channels from API integration
   assert.equal(seo.publishEnabled, false);
 });
 
-test("Reddit readiness requires OAuth, API access and community review", async () => {
+test("Reddit readiness requires OAuth, approved data access, commercial permission and community review", async () => {
   const { assessAgentFactoryPromotionReadiness } = await import("./agent-factory-promotion.js");
   const missing = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", { reddit_oauth: true });
   assert.equal(missing.status, "not_connected");
-  assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "subreddit_rules_review"]);
+  assert.deepEqual(missing.missingRequirements, ["reddit_api_access", "reddit_data_access_approval", "reddit_commercial_use_approval", "subreddit_rules_review"]);
   const ready = assessAgentFactoryPromotionReadiness("Reddit discussion contribution", {
-    reddit_oauth: true, reddit_api_access: true, subreddit_rules_review: true
+    reddit_oauth: true, reddit_api_access: true, reddit_data_access_approval: true, reddit_commercial_use_approval: true, subreddit_rules_review: true
   });
   assert.equal(ready.status, "ready_for_operator_review");
   assert.equal(ready.publishEnabled, false);
