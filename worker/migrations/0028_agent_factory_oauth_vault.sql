@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS af_oauth_states (
   provider TEXT NOT NULL CHECK(provider IN ('linkedin','youtube')),
   redirect_uri TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_af_oauth_states_expiry ON af_oauth_states(expires_at);
 ALTER TABLE af_platform_connections ADD COLUMN token_bundle_ciphertext TEXT;
