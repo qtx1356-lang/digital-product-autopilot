@@ -58,7 +58,7 @@ export async function refreshYouTubeConnection(env, {
     }
     const previous = await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY);
     if (!previous.refresh_token) {
-      await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
+      await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=?").bind(leaseUntil).run();
       return { ok:false, status:"action_required", message:"Reconnect YouTube and grant offline access." };
     }
 
@@ -81,7 +81,7 @@ export async function refreshYouTubeConnection(env, {
 
     if (!response.ok) {
       if (body?.error === "invalid_grant") {
-        await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
+        await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=?").bind(leaseUntil).run();
         return { ok:false, status:"action_required", message:"YouTube refresh token was revoked or expired. Reconnect the account." };
       }
       throw new Error("YouTube rejected the token refresh request.");
@@ -94,12 +94,15 @@ export async function refreshYouTubeConnection(env, {
       expires_at:new Date(now + refreshed.expires_in * 1000).toISOString()
     };
     const encrypted = await encryptOAuthTokenBundle(tokenBundle,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY);
-    await env.DB.prepare("UPDATE af_platform_connections SET status='connected',granted_scopes_json=?,expires_at=?,last_verified_at=CURRENT_TIMESTAMP,token_bundle_ciphertext=?,token_iv=?,key_version=?,refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'")
-      .bind(JSON.stringify(refreshed.scope),tokenBundle.expires_at,encrypted.ciphertext,encrypted.iv,encrypted.key_version).run();
+    const saved = await env.DB.prepare("UPDATE af_platform_connections SET status='connected',granted_scopes_json=?,expires_at=?,last_verified_at=CURRENT_TIMESTAMP,token_bundle_ciphertext=?,token_iv=?,key_version=?,refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=? AND status IN ('connected','expired')")
+      .bind(JSON.stringify(refreshed.scope),tokenBundle.expires_at,encrypted.ciphertext,encrypted.iv,encrypted.key_version,leaseUntil).run();
+    if (Number(saved?.meta?.changes || 0) !== 1) {
+      return { ok:false, status:"lease_lost", message:"The YouTube connection changed during refresh. No credentials were written; reconnect or retry if needed." };
+    }
     return { ok:true, status:"refreshed", expires_at:tokenBundle.expires_at };
   } catch (error) {
     try {
-      await env.DB.prepare("UPDATE af_platform_connections SET refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
+      await env.DB.prepare("UPDATE af_platform_connections SET refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube' AND refresh_lock_until=?").bind(leaseUntil).run();
     } catch {}
     return { ok:false, status:"retryable_error", message:String(error?.message || "YouTube refresh failed.").slice(0,180) };
   }
