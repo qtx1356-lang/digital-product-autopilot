@@ -35,3 +35,9 @@ test("does not normalize unsafe URLs into evidence matches", () => {
   assert.equal(normalizeSourceUrlForEvidenceMatch("javascript://example.org/attack"),null);
   assert.equal(normalizeSourceUrlForEvidenceMatch("http://127.0.0.1/private"),null);
 });
+
+test("preserves order of repeated meaningful query parameters", () => {
+  const a = normalizeSourceUrlForEvidenceMatch("https://example.org/search?tag=one&tag=two&utm_campaign=launch");
+  const b = normalizeSourceUrlForEvidenceMatch("https://example.org/search?tag=two&tag=one");
+  assert.notEqual(a,b);
+});
