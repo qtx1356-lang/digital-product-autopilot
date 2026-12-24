@@ -54,7 +54,9 @@ export function listAgentFactoryConnectionProviders(env = {}, records = [], oaut
   return Object.entries(PROVIDERS).map(([provider, config]) => {
     const record = byProvider.get(provider);
     const missing = config.secretNames.filter(name => !String(env[name] || "").trim());
-    const status = record?.status || "not_connected";
+    const storedStatus = record?.status || "not_connected";
+    const expiry = record?.expires_at ? Date.parse(record.expires_at) : NaN;
+    const status = storedStatus === "connected" && Number.isFinite(expiry) && expiry <= Date.now() ? "expired" : storedStatus;
     return {
       provider,
       label:config.label,
