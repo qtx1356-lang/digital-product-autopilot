@@ -114,6 +114,24 @@
   const customerVersionSelect=$("#customer-version");
   let issuedCustomerToken="";
   let customerVersions=[];
+  let customerExecutionCursor=null, customerExecutionItems=[], customerExecutionLoading=false;
+  function renderCustomerExecutions(container,hasMore=false){
+    container.innerHTML=customerExecutionItems.length?customerExecutionItems.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+    if(hasMore)container.insertAdjacentHTML("beforeend",'<button class="small-btn" id="load-customer-executions" '+(customerExecutionLoading?'disabled':'')+'>'+(customerExecutionLoading?'Loading…':'Load older executions')+'</button>');
+    const more=$("#load-customer-executions");if(more)more.addEventListener("click",()=>loadMoreCustomerExecutions(more));
+  }
+  async function loadMoreCustomerExecutions(button){
+    if(!customerExecutionCursor||customerExecutionLoading)return;
+    customerExecutionLoading=true;button.disabled=true;button.textContent="Loading…";
+    try{
+      const query=new URLSearchParams({agent_id:customerAgentSelect.value,limit:"30",cursor:customerExecutionCursor});
+      const status=$("#customer-execution-status")?.value||"";if(status)query.set("status",status);
+      const page=await api("/api/agent-factory/customer-executions?"+query.toString());
+      customerExecutionItems.push(...(page.items||[]));customerExecutionCursor=page.next_cursor||null;
+      renderCustomerExecutions($("#customer-executions"),Boolean(customerExecutionCursor));
+    }catch(error){toast(error.message||"Older execution history could not be loaded.");button.disabled=false;button.textContent="Retry loading older executions";}
+    finally{customerExecutionLoading=false;}
+  }
   function publishedVersionIds(agentId){
     return new Set(db.listings.filter(l=>l.agent_id===agentId&&l.status==="published"&&l.agent_version_id).map(l=>l.agent_version_id));
   }
@@ -122,20 +140,21 @@
     if(!agentId){const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
     const runnerLink=$("#customer-runner-link");
     if(runnerLink){const target=new URL("/agent-factory/customer.html",window.location.origin);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
-    credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
+    customerExecutionCursor=null;customerExecutionItems=[];credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
     try{
       const [versions,keys,runs]=await Promise.all([
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/customer-credentials"),
         api("/api/agent-factory/customer-executions?agent_id="+encodeURIComponent(agentId)+"&limit=30"+($("#customer-execution-status")?.value?"&status="+encodeURIComponent($("#customer-execution-status").value):""))
       ]);
+      customerExecutionItems=runs.items||[];customerExecutionCursor=runs.next_cursor||null;
       const allowed=publishedVersionIds(agentId);
       customerVersions=versions.filter(v=>allowed.has(v.id));
       customerVersionSelect.innerHTML='<option value="">Select a published version</option>'+customerVersions.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.version)+' · '+esc(v.created_at||"")+'</option>').join("");
       if(!customerVersions.length)customerVersionSelect.innerHTML='<option value="">No published version available</option>';
       credentials.innerHTML=keys.length?keys.map(k=>row(k.label||"Customer credential","Version "+(customerVersions.find(v=>v.id===k.agent_version_id)?.version||k.agent_version_id)+" · "+Number(k.runs_used||0)+"/"+Number(k.max_runs||0)+" runs · "+(k.expires_at?"Expires "+k.expires_at:"No expiry"),k.status+(k.revoked_at?" · revoked":"")+(k.last_used_at?" · last used "+k.last_used_at:""),k.status==="active"?'<button class="small-btn" data-revoke-key="'+esc(k.id)+'">Revoke</button>':"")).join(""):'<div class="empty">No customer credentials issued for this agent.</div>';
       credentials.querySelectorAll("[data-revoke-key]").forEach(b=>b.addEventListener("click",()=>revokeCustomerCredential(b.dataset.revokeKey,b)));
-      executions.innerHTML=runs.length?runs.map(r=>row("Run "+String(r.id).slice(0,8),"Version "+String(r.agent_version_id).slice(0,8)+" · "+(r.execution_mode||"mode unavailable")+" · "+Number(r.input_chars||0)+" input characters · "+(r.created_at||"")+(r.artifact_sha256?" · SHA-256 "+r.artifact_sha256.slice(0,16)+"...":""),r.status+(r.error_text?" · "+r.error_text:""))).join(""):'<div class="empty">No customer executions recorded yet.</div>';
+      renderCustomerExecutions(executions,Boolean(customerExecutionCursor));
     }catch(error){credentials.textContent="Could not load customer access: "+error.message;executions.textContent="Execution history unavailable.";customerVersionSelect.innerHTML='<option value="">Versions unavailable</option>';}
   }
   customerAgentSelect.addEventListener("change",()=>{issuedCustomerToken="";$("#customer-token-panel").hidden=true;loadCustomerAccess(customerAgentSelect.value);});
