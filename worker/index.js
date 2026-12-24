@@ -2592,7 +2592,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({ available:false, providers:listAgentFactoryConnectionProviders(env), note:"Connection registry is awaiting database migration 0027." }),origin,allowedOrigins);
       }
     }
-    const connectionDisconnectMatch = path.match(/^\\/connections\\/([a-z-]+)$/);
+    const connectionDisconnectMatch = path.match(/^\/connections\/([a-z-]+)$/);
     if (connectionDisconnectMatch && request.method === "DELETE") {
       let provider;
       try { provider = validateConnectionRevocation(connectionDisconnectMatch[1]); }
