@@ -68,7 +68,8 @@ export function listAgentFactoryConnectionProviders(env = {}, records = []) {
       expires_at:record?.expires_at || null,
       last_verified_at:record?.last_verified_at || null,
       documentation_url:config.docs || null,
-      oauth_ready:config.secretNames.length > 0 && missing.length === 0 && provider !== "reddit",
+      credentials_configured:config.secretNames.length > 0 && missing.length === 0,
+      oauth_flow_enabled:false,
       publishing_enabled:false,
       note:provider === "reddit"
         ? "Connection remains blocked until Reddit API/data access and commercial-use approvals are confirmed."
@@ -78,7 +79,7 @@ export function listAgentFactoryConnectionProviders(env = {}, records = []) {
             ? "Email sending remains disabled until provider connection and recipient-specific opt-in are verified."
             : provider === "seo"
               ? "CMS publishing is not connected; SEO output remains draft-only."
-              : "OAuth credentials and platform permissions are prerequisites; connecting an account does not enable automatic publishing."
+              : "OAuth flow is not enabled yet. Credentials and platform permissions are prerequisites; connection status alone will never enable automatic publishing."
     };
   });
 }
