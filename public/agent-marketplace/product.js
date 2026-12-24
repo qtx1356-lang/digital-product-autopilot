@@ -6,6 +6,15 @@ import { buildAgentSeoMetadata } from "./seo.js";
   const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   let product=null;
   function money(value){return "₹"+(Number(value||0)/100).toLocaleString("en-IN",{maximumFractionDigits:2});}
+  function trackedUrl(path){
+    const target=new URL(path,API);
+    const current=new URLSearchParams(location.search);
+    ["utm_source","utm_medium","utm_campaign","utm_content"].forEach(key=>{
+      const value=current.get(key);
+      if(value)target.searchParams.set(key,value);
+    });
+    return target.href;
+  }
   function setMeta(name,content,attribute="name"){
     let node=document.head.querySelector("meta["+attribute+"='"+name+"']");
     if(!node){node=document.createElement("meta");node.setAttribute(attribute,name);document.head.appendChild(node);}
@@ -60,7 +69,7 @@ import { buildAgentSeoMetadata } from "./seo.js";
     const slug=new URLSearchParams(location.search).get("slug")||"";
     if(!/^[a-z0-9-]{1,100}$/i.test(slug)){showError("A valid product link is required.");return;}
     try{
-      const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(slug));
+      const response=await fetch(trackedUrl("/api/agent-marketplace/"+encodeURIComponent(slug)));
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"Product not found.");
       render(data);
@@ -76,7 +85,7 @@ import { buildAgentSeoMetadata } from "./seo.js";
     if(!product?.demo_endpoint){output.textContent="This published version does not have a demo endpoint.";return;}
     button.disabled=true;button.textContent="Running…";output.textContent="Preparing the exact published version…";
     try{
-      const response=await fetch(API+product.demo_endpoint,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({input:task})});
+      const response=await fetch(trackedUrl(product.demo_endpoint),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({input:task})});
       const data=await response.json();if(!response.ok)throw new Error(data.error||"Demo request failed.");
       output.textContent=data.output+"\n\n"+(data.note||"");
     }catch(error){output.textContent=error.message||"The demo could not be completed.";}
@@ -89,7 +98,7 @@ import { buildAgentSeoMetadata } from "./seo.js";
     if(!email||!consent){status.textContent="Enter your email and confirm the one-time launch notice.";return;}
     button.disabled=true;button.textContent="Submitting…";status.textContent="Recording your request…";
     try{
-      const response=await fetch(API+"/api/agent-marketplace/"+encodeURIComponent(new URLSearchParams(location.search).get("slug")||"")+"/interest",{
+      const response=await fetch(trackedUrl("/api/agent-marketplace/"+encodeURIComponent(new URLSearchParams(location.search).get("slug")||"")+"/interest"),{
         method:"POST",headers:{"content-type":"application/json"},
         body:JSON.stringify({email,consent,website:form.elements.website.value})
       });
