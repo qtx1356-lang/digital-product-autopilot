@@ -128,7 +128,7 @@
       const status=$("#customer-execution-status")?.value||"";if(status)query.set("status",status);
       const page=await api("/api/agent-factory/customer-executions?"+query.toString());
       customerExecutionItems.push(...(page.items||[]));customerExecutionCursor=page.next_cursor||null;
-      renderCustomerExecutions($("#customer-executions"),Boolean(customerExecutionCursor));
+      customerExecutionLoading=false;renderCustomerExecutions($("#customer-executions"),Boolean(customerExecutionCursor));
     }catch(error){toast(error.message||"Older execution history could not be loaded.");button.disabled=false;button.textContent="Retry loading older executions";}
     finally{customerExecutionLoading=false;}
   }
@@ -137,7 +137,7 @@
   }
   async function loadCustomerAccess(agentId){
     const credentials=$("#customer-credentials"), executions=$("#customer-executions");
-    if(!agentId){const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    if(!agentId){customerExecutionCursor=null;customerExecutionItems=[];const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
     const runnerLink=$("#customer-runner-link");
     if(runnerLink){const target=new URL("/agent-factory/customer.html",window.location.origin);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
     customerExecutionCursor=null;customerExecutionItems=[];credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
