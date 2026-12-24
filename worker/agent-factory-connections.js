@@ -3,7 +3,7 @@ const PROVIDERS = Object.freeze({
     label:"LinkedIn",
     authMode:"OAuth 2.0 authorization code",
     requirements:["LinkedIn developer app","w_member_social permission","Member or organization posting access"],
-    secretNames:["LINKEDIN_CLIENT_ID","LINKEDIN_CLIENT_SECRET"],
+    secretNames:["LINKEDIN_CLIENT_ID","LINKEDIN_CLIENT_SECRET","AGENT_FACTORY_OAUTH_ENCRYPTION_KEY"],
     missingCapabilities:["linkedin_oauth","linkedin_posts_permission","linkedin_destination_access"],
     docs:"https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow"
   },
@@ -11,7 +11,7 @@ const PROVIDERS = Object.freeze({
     label:"YouTube",
     authMode:"Google OAuth 2.0",
     requirements:["Google Cloud project with YouTube Data API v3 enabled","youtube.upload scope","Eligible channel and approved video asset"],
-    secretNames:["YOUTUBE_CLIENT_ID","YOUTUBE_CLIENT_SECRET"],
+    secretNames:["YOUTUBE_CLIENT_ID","YOUTUBE_CLIENT_SECRET","AGENT_FACTORY_OAUTH_ENCRYPTION_KEY"],
     missingCapabilities:["youtube_oauth","youtube_upload_scope","youtube_channel_access"],
     docs:"https://developers.google.com/youtube/data/guides/authentication"
   },
@@ -49,7 +49,7 @@ const PROVIDERS = Object.freeze({
   }
 });
 
-export function listAgentFactoryConnectionProviders(env = {}, records = []) {
+export function listAgentFactoryConnectionProviders(env = {}, records = [], oauthStorageReady = false) {
   const byProvider = new Map(records.map(row => [row.provider,row]));
   return Object.entries(PROVIDERS).map(([provider, config]) => {
     const record = byProvider.get(provider);
@@ -69,7 +69,7 @@ export function listAgentFactoryConnectionProviders(env = {}, records = []) {
       last_verified_at:record?.last_verified_at || null,
       documentation_url:config.docs || null,
       credentials_configured:config.secretNames.length > 0 && missing.length === 0,
-      oauth_flow_enabled:false,
+      oauth_flow_enabled:["linkedin","youtube"].includes(provider) && missing.length === 0 && oauthStorageReady,
       publishing_enabled:false,
       note:provider === "reddit"
         ? "Connection remains blocked until Reddit API/data access and commercial-use approvals are confirmed."
@@ -79,7 +79,7 @@ export function listAgentFactoryConnectionProviders(env = {}, records = []) {
             ? "Email sending remains disabled until provider connection and recipient-specific opt-in are verified."
             : provider === "seo"
               ? "CMS publishing is not connected; SEO output remains draft-only."
-              : "OAuth flow is not enabled yet. Credentials and platform permissions are prerequisites; connection status alone will never enable automatic publishing."
+              : "OAuth requires registered redirect URI, credentials and encrypted token storage. Connection status alone never enables automatic publishing."
     };
   });
 }
