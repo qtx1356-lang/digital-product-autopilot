@@ -28,7 +28,7 @@
   }
   async function verifySession(){
     if(!token){auth(true);return;}
-    try{const result=await api("/auth/session");if(!result.authenticated)throw new Error("Session expired.");await refresh();}
+    try{const result=await api("/auth/session");if(!result.authenticated)throw new Error("Session expired.");await refresh();const params=new URLSearchParams(window.location.search);const connectionStatus=params.get("connection_status");if(connectionStatus){toast(params.get("connection_message")||("Connection "+connectionStatus+"."));history.replaceState(null,"",window.location.pathname);}}
     catch{token="";sessionStorage.removeItem(TOKEN_KEY);auth(true);}
   }
   $("#login-form").addEventListener("submit",async e=>{
@@ -81,7 +81,7 @@
     $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status,q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     $("#promotion-analytics-list").innerHTML=!db.promotionAnalyticsAvailable?'<div class="empty">Analytics activation is pending migration 0026. Entered campaign metrics will appear here after activation.</div>':db.promotionAnalytics.length?db.promotionAnalytics.map(m=>row(m.listing_title,m.channel+" · "+(m.snapshot_date||"No snapshot")+" · "+Number(m.impressions||0).toLocaleString()+" impressions · "+Number(m.clicks||0).toLocaleString()+" clicks · "+(Number(m.ctr||0)*100).toFixed(1)+"% CTR · "+(m.cost_per_lead_minor==null?"CPL n/a":"₹"+(m.cost_per_lead_minor/100).toFixed(2)+" CPL"),m.status)).join(""):'<div class="empty">No approved campaigns yet. Approve a queue item for manual handling before recording metrics.</div>';
     $("#promotion-metrics-forms").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue migration is pending.</div>':db.promotionQueue.filter(q=>q.status==="approved").map(q=>'<form class="metrics-form" data-metrics-form="'+esc(q.id)+'"><b>'+esc(q.listing_title||q.channel)+' · '+esc(q.channel)+'</b><div class="form-grid"><label>Snapshot date<input name="snapshotDate" type="date" required></label><label>Impressions<input name="impressions" type="number" min="0" step="1" value="0" required></label><label>Clicks<input name="clicks" type="number" min="0" step="1" value="0" required></label><label>Leads<input name="leads" type="number" min="0" step="1" value="0" required></label><label>Conversions<input name="conversions" type="number" min="0" step="1" value="0" required></label><label>Spend (INR)<input name="spendRupees" type="number" min="0" step="0.01" value="0" required></label><label class="full">Source note<input name="note" maxlength="500" placeholder="e.g. copied from platform analytics export"></label></div><button class="small-btn" type="submit">Save cumulative snapshot</button></form>').join("")||'<div class="empty">Approve a queue item to enter its performance metrics.</div>';
-    $("#connection-provider-list").innerHTML=!db.connectionsAvailable?'<div class="empty">Connection registry activation is pending migration 0027.</div>':db.connections.map(c=>'<div class="setting"><div><b>'+esc(c.label)+'</b><small>'+esc(c.auth_mode)+' · '+esc(c.note)+(c.missing_configuration.length?' Missing Worker secrets: '+esc(c.missing_configuration.join(", ")):"")+(c.requirements.length?' Requirements: '+esc(c.requirements.join("; ")):"")+(c.granted_scopes.length?' Granted scopes: '+esc(c.granted_scopes.join(", ")):"")+(c.documentation_url?' · <a href="'+esc(c.documentation_url)+'" target="_blank" rel="noopener noreferrer">Official setup guide</a>':"")+'</small>'+(c.account_label?'<small>Account: '+esc(c.account_label)+'</small>':"")+'</div><div><span class="status '+(c.status==="connected"?"approval":"pending")+'">'+esc(c.status.replaceAll("_"," "))+'</span>'+(c.status==="connected"||c.status==="expired"||c.status==="action_required"?'<button class="small-btn" data-disconnect-provider="'+esc(c.provider)+'">Disconnect</button>':"")+'</div></div>').join("");
+    $("#connection-provider-list").innerHTML=!db.connectionsAvailable?'<div class="empty">Connection registry activation is pending migration 0027.</div>':db.connections.map(c=>'<div class="setting"><div><b>'+esc(c.label)+'</b><small>'+esc(c.auth_mode)+' · '+esc(c.note)+(c.missing_configuration.length?' Missing Worker secrets: '+esc(c.missing_configuration.join(", ")):"")+(c.requirements.length?' Requirements: '+esc(c.requirements.join("; ")):"")+(c.granted_scopes.length?' Granted scopes: '+esc(c.granted_scopes.join(", ")):"")+(c.documentation_url?' · <a href="'+esc(c.documentation_url)+'" target="_blank" rel="noopener noreferrer">Official setup guide</a>':"")+'</small>'+(c.account_label?'<small>Account: '+esc(c.account_label)+'</small>':"")+'</div><div><span class="status '+(c.status==="connected"?"approval":"pending")+'">'+esc(c.status.replaceAll("_"," "))+'</span>'+(c.oauth_flow_enabled?'<button class="small-btn" data-connect-provider="'+esc(c.provider)+'">Connect account</button>':"")+(c.status==="connected"||c.status==="expired"||c.status==="action_required"?'<button class="small-btn" data-disconnect-provider="'+esc(c.provider)+'">Disconnect locally</button>':"")+'</div></div>').join("");
     const customerCurrent=customerAgentSelect.value;
     customerAgentSelect.innerHTML='<option value="">Select an agent</option>'+db.agents.map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
     if(db.agents.some(a=>a.id===customerCurrent))customerAgentSelect.value=customerCurrent;
@@ -100,6 +100,7 @@
     document.querySelectorAll("[data-queue-promotion]").forEach(b=>b.addEventListener("click",()=>queuePromotion(b.dataset.queuePromotion,b)));
     document.querySelectorAll("[data-queue-decision]").forEach(b=>b.addEventListener("click",()=>decidePromotionQueue(b.dataset.queueId,b.dataset.queueDecision,b)));
     document.querySelectorAll("[data-disconnect-provider]").forEach(b=>b.addEventListener("click",()=>disconnectProvider(b.dataset.disconnectProvider,b)));
+    document.querySelectorAll("[data-connect-provider]").forEach(b=>b.addEventListener("click",()=>connectProvider(b.dataset.connectProvider,b)));
     document.querySelectorAll("[data-metrics-form]").forEach(form=>form.addEventListener("submit",savePromotionMetrics));
     document.querySelectorAll("[data-export-run]").forEach(b=>b.addEventListener("click",()=>downloadRun(b.dataset.exportRun)));
   }
@@ -216,6 +217,14 @@
     try{const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});await refresh();toast(result.note||"Queue decision saved.");}
     catch(error){toast(error.message);}
     finally{if(button)button.disabled=false;}
+  }
+  async function connectProvider(provider,button){
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/api/agent-factory/oauth/"+encodeURIComponent(provider)+"/start",{method:"POST",body:"{}"});
+      if(!result.authorizationUrl)throw new Error("The provider did not return an authorization URL.");
+      window.location.assign(result.authorizationUrl);
+    }catch(error){toast(error.message);if(button)button.disabled=false;}
   }
   async function disconnectProvider(provider,button){
     if(!confirm("Mark the "+provider+" connection as revoked in Agent Factory? This metadata-only action does not revoke access at the platform."))return;
