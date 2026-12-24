@@ -12,9 +12,11 @@ test("provider readiness reflects configured OAuth client credentials without cl
   const providers=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",YOUTUBE_CLIENT_ID:"id"});
   const linkedin=providers.find(p=>p.provider==="linkedin");
   const youtube=providers.find(p=>p.provider==="youtube");
-  assert.equal(linkedin.oauth_ready,true);
+  assert.equal(linkedin.credentials_configured,true);
+  assert.equal(linkedin.oauth_flow_enabled,false);
   assert.equal(linkedin.status,"not_connected");
-  assert.equal(youtube.oauth_ready,false);
+  assert.equal(youtube.credentials_configured,false);
+  assert.equal(youtube.oauth_flow_enabled,false);
   assert.deepEqual(youtube.missing_configuration,["YOUTUBE_CLIENT_SECRET"]);
 });
 
@@ -28,7 +30,8 @@ test("connection records expose only safe account metadata and bounded scopes", 
 
 test("Reddit stays gated and unsupported revocation is rejected", () => {
   const [reddit]=listAgentFactoryConnectionProviders({REDDIT_CLIENT_ID:"id",REDDIT_CLIENT_SECRET:"secret"}).filter(p=>p.provider==="reddit");
-  assert.equal(reddit.oauth_ready,false);
+  assert.equal(reddit.credentials_configured,true);
+  assert.equal(reddit.oauth_flow_enabled,false);
   assert.match(reddit.note,/commercial-use approvals/);
   assert.equal(validateConnectionRevocation("linkedin"),"linkedin");
   assert.throws(()=>validateConnectionRevocation("unknown"),/Unsupported/);
