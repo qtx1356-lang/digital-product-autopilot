@@ -3,7 +3,7 @@ const MEDIUMS = new Set(["community","social","organic-search","video","email"])
 const EVENTS = new Set(["page_view","demo_start","demo_complete","launch_interest"]);
 
 function bounded(value,max) {
-  return String(value ?? "").trim().toLowerCase().replace(/[^a-z0-9-]/g,"").slice(0,max);
+  return String(value ?? "").trim().toLowerCase().replace(/_/g,"-").replace(/[^a-z0-9-]/g,"").slice(0,max);
 }
 
 export function normalizeMarketplaceAttribution(params, eventType) {
