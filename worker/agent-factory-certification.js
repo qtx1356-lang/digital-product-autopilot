@@ -35,10 +35,11 @@ export function evaluateAgentAcceptanceOutput(output,testCase) {
   return {passed:issues.length===0,test:testCase.test,outputLength:validOutput?output.length:0,matchedExpected:matched,missingExpected:missing,forbiddenFound,issues};
 }
 
-export async function runAgentAcceptanceSuite({tests,execute,timeoutMs=45000}) {
+export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=45000}) {
   const suite=validateAgentAcceptanceSuite(tests);
   if(!suite.valid)throw new Error(suite.error);
   if(typeof execute!=="function")throw new Error("An agent execution adapter is required.");
+  if(validate!==undefined&&typeof validate!=="function")throw new Error("The certification deliverable validator must be a function.");
   if(!Number.isInteger(timeoutMs)||timeoutMs<1000||timeoutMs>120000)throw new Error("Certification timeout must be between 1,000 and 120,000 milliseconds.");
   const results=[];
   let timedOut=false;
@@ -55,7 +56,19 @@ export async function runAgentAcceptanceSuite({tests,execute,timeoutMs=45000}) {
       });
       const execution=Promise.resolve().then(()=>execute(testCase.input,testCase));
       const result=await Promise.race([execution,timeout]);
-      results.push(evaluateAgentAcceptanceOutput(result?.output,testCase));
+      const evaluated=evaluateAgentAcceptanceOutput(result?.output,testCase);
+      if(validate){
+        let validation;
+        try { validation=await validate({output:result?.output,execution:result,testCase}); }
+        catch(error) { validation={status:"validation_error",issues:["validator_error"],error:String(error?.message||error).slice(0,180)}; }
+        const valid=validation?.status==="structure_passed";
+        results.push({
+          ...evaluated,
+          passed:evaluated.passed&&valid,
+          issues:[...evaluated.issues,...(valid?[]:["deliverable_validation_failed"])],
+          validation:validation&&typeof validation==="object"?validation:{status:"validation_error",issues:["invalid_validator_result"]}
+        });
+      } else results.push(evaluated);
     }catch(error){
       const isTimeout=error?.code==="AGENT_CERTIFICATION_TIMEOUT";
       timedOut=timedOut||isTimeout;
@@ -66,11 +79,20 @@ export async function runAgentAcceptanceSuite({tests,execute,timeoutMs=45000}) {
   }
   const passed=results.filter(item=>item.passed).length;
   const failed=results.length-passed;
+  const validationResults=results.map(item=>item.validation).filter(Boolean);
+  const validationPassed=validationResults.filter(item=>item.status==="structure_passed").length;
+  const validationFailed=validate?MAX_TESTS-validationPassed:0;
   return {
     status:failed===0&&passed===MAX_TESTS?"passed":"failed",
     passed,failed,total:results.length,results,
     timedOut,
     timeoutMs,
+    deliverableValidation:validate?{
+      status:validationFailed===0&&validationResults.length===MAX_TESTS?"passed":"failed",
+      passed:validationPassed,failed:validationFailed,total:MAX_TESTS,
+      structuralOnly:true,
+      note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."
+    }:{status:"not_configured",passed:0,failed:0,total:0,structuralOnly:true},
     executionTimeoutSemantics:"The suite stops waiting and skips remaining scenarios after a timeout. This does not guarantee cancellation of an underlying model inference; adapters must enforce provider-side deadlines where supported.",
     structuralOnly:false,
     evaluation:"Deterministic substring assertions over bounded model outputs. Passing does not prove factual accuracy, generalization, security, or production readiness."
