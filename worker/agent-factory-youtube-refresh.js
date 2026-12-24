@@ -46,6 +46,9 @@ export async function refreshYouTubeConnection(env, {
   if (Number(lease?.meta?.changes || 0) !== 1) return { ok:true, status:"already_running" };
 
   try {
+    // Reload only after acquiring the lease so a delayed invocation never refreshes a stale token bundle.
+    connection = await env.DB.prepare("SELECT provider,status,expires_at,token_bundle_ciphertext,token_iv,key_version FROM af_platform_connections WHERE provider='youtube' AND refresh_lock_until=? LIMIT 1").bind(leaseUntil).first();
+    if (!connection?.token_bundle_ciphertext) return { ok:false, status:"action_required", message:"The YouTube connection changed while refresh was starting. Recheck the connection." };
     const previous = await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY);
     if (!previous.refresh_token) {
       await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',refresh_lock_until=NULL,updated_at=CURRENT_TIMESTAMP WHERE provider='youtube'").run();
