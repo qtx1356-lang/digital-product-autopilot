@@ -20,6 +20,7 @@ import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics } from "./agent-factory-promotion-analytics.js";
+import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
@@ -2582,6 +2583,27 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       await env.DB.prepare("INSERT INTO af_listings (id,agent_id,title,summary,one_time_price_minor,monthly_price_minor,status) VALUES (?,?,?,?,?,?,'draft')").bind(id,agentId,agent.name,agent.description,agent.one_time_price_minor,agent.monthly_price_minor).run();
       const listing = await env.DB.prepare("SELECT * FROM af_listings WHERE id=?").bind(id).first();
       return withCors(json({ ...listing, note: "Draft listing only. Checkout and customer delivery are not enabled." },201),origin,allowedOrigins);
+    }
+    if (path === "/connections" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT provider,status,account_label,granted_scopes_json,connected_at,expires_at,last_verified_at FROM af_platform_connections ORDER BY provider").all();
+        return withCors(json({ available:true, providers:listAgentFactoryConnectionProviders(env,rows.results || []) }),origin,allowedOrigins);
+      } catch {
+        return withCors(json({ available:false, providers:listAgentFactoryConnectionProviders(env), note:"Connection registry is awaiting database migration 0027." }),origin,allowedOrigins);
+      }
+    }
+    const connectionDisconnectMatch = path.match(/^\\/connections\\/([a-z-]+)$/);
+    if (connectionDisconnectMatch && request.method === "DELETE") {
+      let provider;
+      try { provider = validateConnectionRevocation(connectionDisconnectMatch[1]); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Unsupported provider.") },400),origin,allowedOrigins); }
+      try {
+        const result = await env.DB.prepare("UPDATE af_platform_connections SET status='revoked',disconnected_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE provider=? AND status IN ('connected','expired','action_required')").bind(provider).run();
+        if (!Number(result.meta?.changes || 0)) return withCors(json({ error:"No active connection record exists for this provider." },404),origin,allowedOrigins);
+        return withCors(json({ ok:true,provider,status:"revoked",note:"Connection metadata was marked revoked. No platform token revocation was performed by this metadata-only control." }),origin,allowedOrigins);
+      } catch {
+        return withCors(json({ error:"Connection registry is not active yet. Apply migration 0027 before managing connections." },503),origin,allowedOrigins);
+      }
     }
     if (path === "/promotion-analytics" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.status,q.scheduled_at,l.title AS listing_title,m.snapshot_date,m.impressions,m.clicks,m.leads,m.conversions,m.spend_minor,m.source,m.note FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' ORDER BY q.updated_at DESC LIMIT 100").all();
