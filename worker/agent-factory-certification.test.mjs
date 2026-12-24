@@ -67,3 +67,29 @@ test("rejects invalid certification timeout settings",async()=>{
   await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"x"}),timeoutMs:999}),/between 1,000 and 120,000/);
   await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"x"}),timeoutMs:120001}),/between 1,000 and 120,000/);
 });
+
+
+test("requires per-scenario deliverable validation when a validator is configured", async () => {
+  const seen=[];
+  const report=await runAgentAcceptanceSuite({
+    tests:suite,
+    execute:async input=>({output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",toolResults:[{result:{url:"https://sources.example.org/report"}}]}),
+    validate:async ({output,execution,testCase})=>{
+      seen.push(testCase.test);
+      assert.ok(output.length>100);
+      assert.equal(execution.toolResults.length,1);
+      return {status:testCase.test==="Invalid values"?"needs_review":"structure_passed",issues:[]};
+    }
+  });
+  assert.deepEqual(seen,suite.map(item=>item.test));
+  assert.equal(report.status,"failed");
+  assert.equal(report.deliverableValidation.status,"failed");
+  assert.equal(report.deliverableValidation.passed,2);
+  assert.equal(report.deliverableValidation.failed,1);
+  assert.ok(report.results[2].issues.includes("deliverable_validation_failed"));
+  assert.equal(report.results[0].validation.status,"structure_passed");
+});
+
+test("rejects a non-function deliverable validator", async () => {
+  await assert.rejects(()=>runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"A sufficiently long valid output."}),validate:true}),/validator must be a function/);
+});
