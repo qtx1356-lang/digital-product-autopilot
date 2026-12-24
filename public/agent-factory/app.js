@@ -227,9 +227,9 @@
     }catch(error){toast(error.message);if(button)button.disabled=false;}
   }
   async function disconnectProvider(provider,button){
-    if(!confirm("Mark the "+provider+" connection as revoked in Agent Factory? This metadata-only action does not revoke access at the platform."))return;
+    if(!confirm("Delete the locally stored encrypted "+provider+" tokens and mark the connection revoked? You must also revoke the app in the provider account to invalidate provider-side access."))return;
     if(button)button.disabled=true;
-    try{await api("/api/agent-factory/connections/"+encodeURIComponent(provider),{method:"DELETE"});await refresh();toast("Connection metadata marked revoked. Revoke the app in the platform account too.");}
+    try{await api("/api/agent-factory/connections/"+encodeURIComponent(provider),{method:"DELETE"});await refresh();toast("Local tokens cleared. Revoke the app in the provider account too.");}
     catch(error){toast(error.message);}
     finally{if(button)button.disabled=false;}
   }
