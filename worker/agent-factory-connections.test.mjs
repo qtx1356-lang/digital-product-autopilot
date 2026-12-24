@@ -9,7 +9,7 @@ test("connection catalogue defaults to disconnected and never enables publishing
 });
 
 test("provider readiness reflects configured OAuth client credentials without claiming connection", () => {
-  const providers=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",YOUTUBE_CLIENT_ID:"id"});
+  const providers=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",YOUTUBE_CLIENT_ID:"id",AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"x".repeat(40)});
   const linkedin=providers.find(p=>p.provider==="linkedin");
   const youtube=providers.find(p=>p.provider==="youtube");
   assert.equal(linkedin.credentials_configured,true);
@@ -18,6 +18,13 @@ test("provider readiness reflects configured OAuth client credentials without cl
   assert.equal(youtube.credentials_configured,false);
   assert.equal(youtube.oauth_flow_enabled,false);
   assert.deepEqual(youtube.missing_configuration,["YOUTUBE_CLIENT_SECRET"]);
+});
+
+test("OAuth connect is exposed only when client credentials, encryption key and state storage are ready", () => {
+  const env={LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"x".repeat(40)};
+  const providers=listAgentFactoryConnectionProviders(env,[],true);
+  assert.equal(providers.find(p=>p.provider==="linkedin").oauth_flow_enabled,true);
+  assert.equal(providers.find(p=>p.provider==="youtube").oauth_flow_enabled,false);
 });
 
 test("connection records expose only safe account metadata and bounded scopes", () => {
