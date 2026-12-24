@@ -2258,12 +2258,20 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         appliedMigrationNames = (rows.results || []).map(row => row.name);
         migrationTrackingAvailable = true;
       } catch {}
+      let platformConnections = [];
+      if (migrationTrackingAvailable && appliedMigrationNames.includes("0027_agent_factory_platform_connections.sql")) {
+        try {
+          const rows = await env.DB.prepare("SELECT provider,status,expires_at FROM af_platform_connections WHERE provider IN ('linkedin','youtube')").all();
+          platformConnections = rows.results || [];
+        } catch {}
+      }
       const readiness = buildAgentFactoryReadiness({
         appliedMigrationNames,
         migrationTrackingAvailable,
         env,
         hasR2Bucket:!!(env.AGENT_ARTIFACTS && typeof env.AGENT_ARTIFACTS.get === "function" && typeof env.AGENT_ARTIFACTS.put === "function"),
-        hasSandboxService:!!(env.AGENT_SANDBOX && typeof env.AGENT_SANDBOX.fetch === "function")
+        hasSandboxService:!!(env.AGENT_SANDBOX && typeof env.AGENT_SANDBOX.fetch === "function"),
+        platformConnections
       });
       return withCors(json(readiness),origin,allowedOrigins);
     }
