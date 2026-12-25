@@ -79,13 +79,13 @@ test("fails closed when a declared search tool has no trusted host adapter", asy
   const result = await executeCustomerAgentVersion({
     snapshotJson: snapshot({ tools: [{ name: "public_web_search", permission: "read_only", purpose: "Search" }] }),
     agentId: "agent-1",
-    input: "Research",
+    input: "Research public evidence",
     generate: async ({ system }) => system.includes("Use the tool results below")
       ? "I could not retrieve public evidence."
       : JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "public evidence" } }] })
   });
   assert.equal(result.mode, "tool-assisted");
-  assert.match(result.toolResults[0].error, /adapter is unavailable/);
+  assert.equal(result.toolResults[0].error, "Tool execution failed or returned an invalid result.");
 });
 
 test("customer task input must be bounded plain text", () => {
