@@ -67,8 +67,8 @@ function extractClaimEvidence(value) {
   for (const category of priority) {
     const patterns = CLAIM_PATTERNS[category];
     const match = sentences.find(sentence => patterns.some(pattern => pattern.test(sentence)));
-    if (match) result[category] = [match.slice(0, 80)];
-    if (Object.keys(result).length >= 4) break;
+    if (match) result[category] = [match.slice(0, 70)];
+    if (Object.keys(result).length >= 3) break;
   }
   return result;
 }
@@ -148,7 +148,7 @@ export function assessAgentFactoryDemandEvidence({
   return {
     independent_source_count: independentSourceCount,
     corroborating_sources: matched.slice(0, 2),
-    source_claims: sourceClaims.slice(0, 3),
+    source_claims: sourceClaims.slice(0, 2),
     claim_evidence_counts: claimTotals,
     counter_signals_present: counterSignalsPresent,
     corroborated,
@@ -178,7 +178,7 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
         const output = {};
         for (const [category, snippets] of Object.entries(claims)) {
           if (!allowedCategories.has(category) || !Array.isArray(snippets)) continue;
-          const safe = snippets.slice(0, 1).map(item => String(item || "").replace(/[\r\n]+/g, " ").slice(0, 80)).filter(Boolean);
+          const safe = snippets.slice(0, 1).map(item => String(item || "").replace(/[\r\n]+/g, " ").slice(0, 70)).filter(Boolean);
           if (safe.length) output[category] = safe;
         }
         return output;
