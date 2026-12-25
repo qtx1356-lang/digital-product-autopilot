@@ -50,7 +50,7 @@ const args = state => ({
   db: state.db, bucket: state.bucket, sandboxService: { async fetch(request) {
     const payload = await request.json();
     return Response.json({
-      ok: true, runId: payload.runId, agentVersionId: payload.agentVersionId,
+      ok: true, tenantId: payload.tenantId, runId: payload.runId, agentVersionId: payload.agentVersionId,
       codeSha256: payload.codeSha256, output: "Verified sandbox output."
     });
   } },
@@ -69,7 +69,7 @@ test("loads code only from the artifact pinned to the credential's immutable ver
       assert.equal(request.headers.get("authorization"), "Bearer " + TOKEN);
       requestPayload = await request.json();
       return Response.json({
-        ok: true, runId: "run-1", agentVersionId: "version-1",
+        ok: true, tenantId: "tenant-1", runId: "run-1", agentVersionId: "version-1",
         codeSha256: artifact.sha256, output: "Verified sandbox output."
       });
     } }
@@ -105,6 +105,21 @@ test("does not accept caller-supplied code or unverified sandbox responses", asy
   await assert.rejects(() => executePinnedSandboxArtifact({
     ...args(state), sandboxService: { async fetch() {
       return Response.json({ ok: true, runId: "other", agentVersionId: "version-1", codeSha256: "0".repeat(64), output: "Forged." });
+    } }
+  }), /integrity checks/);
+});
+
+
+test("rejects a sandbox response bound to a different tenant", async () => {
+  const state = setup();
+  await installCodeArtifact(state);
+  await assert.rejects(() => executePinnedSandboxArtifact({
+    ...args(state), sandboxService: { async fetch() {
+      return Response.json({
+        ok: true, tenantId: "tenant-other", runId: "run-1",
+        agentVersionId: "version-1", codeSha256: await digest(CODE),
+        output: "Wrong tenant output."
+      });
     } }
   }), /integrity checks/);
 });

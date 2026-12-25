@@ -7,6 +7,8 @@ export const MAX_OUTPUT_BYTES = 32 * 1024;
 
 export function validateSandboxRunRequest(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Request must be a JSON object.");
+  const allowedFields = new Set(["tenantId", "runId", "agentVersionId", "code", "codeSha256", "input"]);
+  if (Object.keys(value).some(field => !allowedFields.has(field))) throw new Error("Request contains an unsupported field.");
   for (const field of ["tenantId", "runId", "agentVersionId"]) {
     if (typeof value[field] !== "string" || !ID.test(value[field])) throw new Error("Invalid " + field + ".");
   }
