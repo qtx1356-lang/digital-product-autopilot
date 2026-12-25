@@ -122,7 +122,7 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
               }
             } catch {}
             const domain = String(source.source || "").slice(0, 200);
-            if (!domain) return null;
+            if (!domain || !url) return null;
             return {
               source: domain,
               opportunity_id: String(source.id || "").slice(0, 80),
