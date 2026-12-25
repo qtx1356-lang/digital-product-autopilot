@@ -104,16 +104,27 @@ export async function consumeClaimedCustomerCredential({ db, claim }) {
     "WHERE id=? AND credential_id=? AND status='running' RETURNING id,credential_id"
   ).bind(claim.id, claim.credentialId).first();
   if (!reserved) return null;
-  return db.prepare(
-    "UPDATE af_customer_access_credentials SET runs_used=runs_used+1,last_used_at=CURRENT_TIMESTAMP " +
+  const consumed = await db.prepare(
+    "UPDATE af_customer_access_credentials SET runs_used=runs_used+1,last_used_at=CURRENT_TIMESTAMP," +
+    "rate_window_count=CASE WHEN rate_window_started_at IS NULL OR rate_window_started_at<=datetime('now','-1 minute') THEN 1 ELSE rate_window_count+1 END," +
+    "rate_window_started_at=CASE WHEN rate_window_started_at IS NULL OR rate_window_started_at<=datetime('now','-1 minute') THEN CURRENT_TIMESTAMP ELSE rate_window_started_at END " +
     "WHERE id=? AND status='active' AND revoked_at IS NULL " +
     "AND (expires_at IS NULL OR julianday(expires_at)>julianday('now')) " +
     "AND runs_used<max_runs " +
+    "AND (rate_window_started_at IS NULL OR rate_window_started_at<=datetime('now','-1 minute') OR rate_window_count<10) " +
     "AND EXISTS (SELECT 1 FROM af_agent_versions v JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id " +
     "WHERE v.id=af_customer_access_credentials.agent_version_id AND v.agent_id=af_customer_access_credentials.agent_id AND l.status='published') " +
     "AND EXISTS (SELECT 1 FROM af_customer_execution_idempotency i WHERE i.id=? AND i.credential_id=af_customer_access_credentials.id AND i.status='executing') " +
     "RETURNING id,tenant_id,agent_id,agent_version_id,runs_used,max_runs"
   ).bind(claim.credentialId, claim.id).first();
+  if (consumed) return consumed;
+  const rate = await db.prepare(
+    "SELECT CASE WHEN status='active' AND revoked_at IS NULL " +
+    "AND (expires_at IS NULL OR julianday(expires_at)>julianday('now')) " +
+    "AND rate_window_started_at>datetime('now','-1 minute') AND rate_window_count>=10 " +
+    "THEN 1 ELSE 0 END AS rate_limited FROM af_customer_access_credentials WHERE id=?"
+  ).bind(claim.credentialId).first();
+  return Number(rate?.rate_limited) === 1 ? { status: "rate_limited" } : null;
 }
 
 export async function finishCustomerExecutionClaim({ db, claimId, status, httpStatus, response }) {
