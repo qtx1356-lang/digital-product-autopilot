@@ -215,6 +215,34 @@ test("counts an inline source link near substantive narrative without asserting 
   const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
   assert.equal(result.citationProximity.substantiveParagraphs, 1);
   assert.equal(result.citationProximity.paragraphsWithInlineSourceLink, 1);
-  assert.equal(result.citationProximity.status, "all_assessed_paragraphs_have_links");
+  assert.equal(result.citationProximity.status, "all_assessed_paragraphs_have_verified_links");
   assert.equal(result.status, "structure_passed");
+});
+test("separates run-matched citation links from unmatched links in substantive paragraphs", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const narrative = "The observed competitor positioning indicates a potential gap in onboarding clarity and product comparison. This is an interpretation of the supplied page content, not a measured market outcome or verified customer preference. ";
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n") +
+    "\n\n" + narrative + "https://sources.example.org/report?utm_source=writer" +
+    "\n\n" + narrative + "https://unseen.example.org/claim";
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(result.citationProximity.substantiveParagraphs, 2);
+  assert.equal(result.citationProximity.paragraphsWithInlineSourceLink, 2);
+  assert.equal(result.citationProximity.paragraphsWithVerifiedSourceLink, 1);
+  assert.equal(result.citationProximity.paragraphsWithUnverifiedSourceLink, 1);
+  assert.equal(result.citationProximity.paragraphsWithOnlyUnverifiedSourceLinks, 1);
+  assert.equal(result.citationProximity.status, "some_assessed_paragraphs_have_verified_links");
+  assert.equal(result.status, "structure_passed");
+});
+
+test("reports unmatched-only citation proximity without turning the advisory into a gate", () => {
+  const contract = buildAgentFactoryExecutionContract({ name: "Business Research Agent" });
+  const narrative = "The observed competitor positioning indicates a potential gap in onboarding clarity and product comparison. This is an interpretation of the supplied page content, not a measured market outcome or verified customer preference. https://unseen.example.org/claim";
+  const output = contract.sections.map(section => "## " + section + "\nEvidence, inference and unknowns are clearly separated with sufficient detail.").join("\n\n") + "\n\n" + narrative;
+  const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
+  assert.equal(result.citationProximity.paragraphsWithVerifiedSourceLink, 0);
+  assert.equal(result.citationProximity.paragraphsWithOnlyUnverifiedSourceLinks, 1);
+  assert.equal(result.citationProximity.status, "links_present_but_not_matched_to_run_evidence");
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.issues.includes("source_evidence_missing_or_unmatched"));
+  assert.equal(result.issues.includes("citation_proximity_low"), false);
 });
