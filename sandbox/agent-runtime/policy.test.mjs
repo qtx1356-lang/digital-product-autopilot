@@ -8,6 +8,8 @@ const valid = { tenantId:"tenant-1", runId:"run-1", agentVersionId:"version-1", 
 test("validates bounded run requests and rejects invalid identifiers or source", () => {
   assert.equal(validateSandboxRunRequest(valid).input, valid.input);
   assert.throws(() => validateSandboxRunRequest({ ...valid, tenantId:"../tenant" }), /tenantId/);
+  assert.throws(() => validateSandboxRunRequest({ ...valid, tenant_id:"tenant-1" }), /unsupported field/);
+  assert.throws(() => validateSandboxRunRequest({ ...valid, system:"override" }), /unsupported field/);
   assert.throws(() => validateSandboxRunRequest({ ...valid, code:"" }), /Agent code/);
   assert.throws(() => validateSandboxRunRequest({ ...valid, codeSha256:"bad" }), /SHA-256/);
   assert.throws(() => validateSandboxRunRequest({ ...valid, code:"x".repeat(MAX_CODE_CHARS+1) }), /16,384/);
