@@ -69,6 +69,7 @@ export async function handleSandboxRunRequest({
     }
     return Response.json({
       ok: true,
+      tenantId: payload.tenantId,
       runId: payload.runId,
       agentVersionId: payload.agentVersionId,
       codeSha256: payload.codeSha256,
