@@ -65,7 +65,7 @@
     const assessment=opportunity.demand_evidence;
     const sources=Array.isArray(assessment?.corroborating_sources)?assessment.corroborating_sources:[];
     const primaryUrl=safeEvidenceUrl(opportunity.evidence_url);
-    const primary=primaryUrl?'<li><b>Original source</b> · <a href="'+esc(primaryUrl)+'" target="_blank" rel="noopener noreferrer">Open verified source</a> · '+esc(opportunity.created_at||"date unavailable")+'</li>':'<li><b>Original source</b> · no safe source URL stored</li>';
+    const primary=primaryUrl?'<li><b>Original source</b> · <a href="'+esc(primaryUrl)+'" target="_blank" rel="noopener noreferrer">Open original source</a> · '+esc(opportunity.created_at||"date unavailable")+'</li>':'<li><b>Original source</b> · no safe source URL stored</li>';
     const related=sources.length?sources.map(source=>{
       const url=safeEvidenceUrl(source.url);
       return '<li><b>'+esc(source.source)+'</b> · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open source record</a>':'source URL unavailable')+' · '+esc(source.observed_at||"date unavailable")+'</li>';
