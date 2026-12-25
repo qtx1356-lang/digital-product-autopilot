@@ -3,7 +3,7 @@ import { runBusinessDiscovery, auditBusinessWebsite, runPageSpeedAudit, createBu
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { buildAgentFactoryResearchBrief } from "./agent-factory-research-brief.js";
-import { assessAgentFactoryDemandEvidence } from "./agent-factory-demand-evidence.js";
+import { assessAgentFactoryDemandEvidence, extractAgentFactoryDemandEvidenceAssessment } from "./agent-factory-demand-evidence.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
