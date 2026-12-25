@@ -31,13 +31,13 @@ function shingles(words, width = 5) {
 export function compareEvidenceText(left, right) {
   const leftShingles = shingles(normalizedWords(left));
   const rightShingles = shingles(normalizedWords(right));
-  const denominator = Math.min(leftShingles.size, rightShingles.size);
-  if (denominator < MIN_SHINGLES) {
+  const unionSize = new Set([...leftShingles, ...rightShingles]).size;
+  if (leftShingles.size < MIN_SHINGLES || rightShingles.size < MIN_SHINGLES) {
     return { isNearDuplicate: false, similarity: 0, sharedShingles: 0 };
   }
   let shared = 0;
   for (const item of leftShingles) if (rightShingles.has(item)) shared++;
-  const similarity = shared / denominator;
+  const similarity = unionSize ? shared / unionSize : 0;
   return {
     isNearDuplicate: similarity >= NEAR_DUPLICATE_THRESHOLD,
     similarity: Number(similarity.toFixed(3)),
