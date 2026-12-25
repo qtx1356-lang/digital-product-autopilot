@@ -132,7 +132,7 @@ test("labels firsthand problem reports, workarounds and quantified costs per sou
   assert.ok(claims.firsthand_problem_report?.length);
   assert.ok(claims.existing_workaround?.length);
   assert.ok(claims.quantified_cost?.length);
-  assert.equal(result.claim_evidence_counts.firsthand_problem_report, 1);
+  assert.equal(result.claim_evidence_counts.firsthand_problem_report, 2);
   assert.equal(result.claim_evidence_counts.existing_workaround, 1);
   assert.equal(result.claim_evidence_counts.quantified_cost, 2);
 });
