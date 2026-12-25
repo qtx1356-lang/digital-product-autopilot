@@ -32,7 +32,7 @@ export function buildAgentPackage(agent) {
     action: String(step?.action || "").slice(0, 700), output: String(step?.output || "").slice(0, 500)
   })) : [];
   const acceptanceTests = acceptance.tests.map(item => ({
-    test: item.test, input: item.input, expected_contains: item.expected_contains,
+    test: item.test, input: item.input, scenario_type: item.scenario_type, expected_contains: item.expected_contains,
     forbidden_contains: item.forbidden_contains, expected_tool_calls: item.expected_tool_calls,
     forbidden_tool_calls: item.forbidden_tool_calls,
     // Retain a concise legacy field for older package readers.
@@ -52,6 +52,7 @@ export function buildAgentPackage(agent) {
   };
   const acceptanceLines = manifest.specification.acceptance_tests.flatMap(item => [
     "- " + item.test,
+    ...(item.scenario_type ? ["  Scenario type: " + item.scenario_type] : []),
     "  Input: " + item.input,
     "  Expected: " + item.expected,
     ...(item.forbidden_contains.length ? ["  Must not: " + item.forbidden_contains.join("; ")] : []),
