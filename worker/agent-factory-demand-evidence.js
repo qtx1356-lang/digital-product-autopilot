@@ -63,15 +63,12 @@ function evidenceSentences(value) {
 function extractClaimEvidence(value) {
   const sentences = evidenceSentences(value);
   const result = {};
-  for (const [category, patterns] of Object.entries(CLAIM_PATTERNS)) {
-    const matches = [];
-    for (const sentence of sentences) {
-      if (patterns.some(pattern => pattern.test(sentence)) && !matches.includes(sentence)) {
-        matches.push(sentence.slice(0, 180));
-      }
-      if (matches.length >= 2) break;
-    }
-    if (matches.length) result[category] = matches;
+  const priority = ["counter_signal", "buying_signal", "firsthand_problem_report", "existing_workaround", "quantified_cost", "hypothetical_interest"];
+  for (const category of priority) {
+    const patterns = CLAIM_PATTERNS[category];
+    const match = sentences.find(sentence => patterns.some(pattern => pattern.test(sentence)));
+    if (match) result[category] = [match.slice(0, 80)];
+    if (Object.keys(result).length >= 4) break;
   }
   return result;
 }
@@ -139,9 +136,7 @@ export function assessAgentFactoryDemandEvidence({
       observed_at: String(item?.created_at || "").slice(0, 32)
     });
     sourceClaims.push({
-      source: identity.slice(0, 120),
-      url: sourceUrl,
-      observed_at: String(item?.created_at || "").slice(0, 32),
+      source: identity.slice(0, 80),
       claims
     });
   }
@@ -206,12 +201,9 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
       };
       const sourceClaims = Array.isArray(value.source_claims) ? value.source_claims.slice(0, 3).map(source => {
         if (!source || typeof source !== "object" || Array.isArray(source)) return null;
-        const url = safeEvidenceUrl(source.url);
-        const domain = String(source.source || "").slice(0, 120);
+        const domain = String(source.source || "").slice(0, 80);
         return {
           source: domain || "source unavailable",
-          url,
-          observed_at: String(source.observed_at || "").slice(0, 32),
           claims: normalizeClaims(source.claims)
         };
       }).filter(Boolean) : [];
