@@ -59,12 +59,12 @@ export function assessAgentFactoryDemandEvidence({
         parsed.password = "";
         parsed.search = "";
         parsed.hash = "";
-        sourceUrl = parsed.toString().slice(0, 500);
+        sourceUrl = parsed.toString().slice(0, 220);
       }
     } catch {}
     matched.push({
-      source: identity,
-      id: String(item?.id || "").slice(0, 80),
+      source: identity.slice(0, 120),
+      id: String(item?.id || "").slice(0, 60),
       url: sourceUrl,
       observed_at: String(item?.created_at || "").slice(0, 32)
     });
@@ -84,7 +84,7 @@ export function assessAgentFactoryDemandEvidence({
 
   return {
     independent_source_count: independentSourceCount,
-    corroborating_sources: matched,
+    corroborating_sources: matched.slice(0, 2),
     corroborated,
     willingness_to_pay_evidence: willingnessEvidence,
     willingness_to_pay_score_cap: willingnessCap,
@@ -108,7 +108,7 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
       const willingness = ["unknown", "indicated", "demonstrated"].includes(value.willingness_to_pay_evidence) ? value.willingness_to_pay_evidence : "unknown";
       if (!Number.isInteger(count) || count < 0 || count > 100) continue;
       const corroboratingSources = Array.isArray(value.corroborating_sources)
-        ? value.corroborating_sources.slice(0, 20).map(source => {
+        ? value.corroborating_sources.slice(0, 2).map(source => {
             if (!source || typeof source !== "object" || Array.isArray(source)) return null;
             let url = "";
             try {
@@ -118,14 +118,14 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
                 parsed.password = "";
                 parsed.search = "";
                 parsed.hash = "";
-                url = parsed.toString().slice(0, 500);
+                url = parsed.toString().slice(0, 220);
               }
             } catch {}
-            const domain = String(source.source || "").slice(0, 200);
+            const domain = String(source.source || "").slice(0, 120);
             if (!domain || !url) return null;
             return {
               source: domain,
-              opportunity_id: String(source.id || "").slice(0, 80),
+              opportunity_id: String(source.id || "").slice(0, 60),
               url,
               observed_at: String(source.observed_at || "").slice(0, 32)
             };
