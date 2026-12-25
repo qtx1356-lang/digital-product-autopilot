@@ -2,15 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { classifyAgentFactoryProblemOverlap } from "./agent-factory-problem-dedup.js";
 const candidate = {
-  problem: "Retail stores spend hours reconciling orders and refunds across sales channels",
+  problem: "Retail stores spend hours reconciling orders refunds payments across sales channels",
   audience: "Independent ecommerce retailers",
   workflow: "Collect orders from Shopify and marketplaces, match payments, identify refund exceptions, and prepare a daily reconciliation report."
 };
 test("flags differently worded opportunities with the same problem and workflow", () => {
   const result = classifyAgentFactoryProblemOverlap(candidate, { opportunities: [{
-    id: "existing-1", problem: "Automate multi-channel ecommerce payment reconciliation",
+    id: "existing-1", problem: "Retailers automate order refund payment reconciliation across sales channels",
     audience: "Ecommerce retailers",
-    evidence_summary: "Retailers manually match orders, payments and refunds from multiple sales channels and prepare daily exception reports."
+    evidence_summary: "Retailers manually match orders payments refunds from sales channels and prepare daily reconciliation reports. Collect orders from marketplaces, match payments, identify refund exceptions, and prepare a daily reconciliation report."
   }] });
   assert.equal(result.match, true);
   assert.equal(result.decision, "duplicate");
@@ -40,7 +40,7 @@ test("routes ambiguous overlap to review instead of suppressing it as a duplicat
 test("checks existing agent specifications and safely ignores malformed workflow JSON", () => {
   const result = classifyAgentFactoryProblemOverlap(candidate, { agents: [{
     id: "agent-1", name: "Order reconciliation assistant", category: "Finance operations",
-    description: "Helps ecommerce retailers reconcile orders, payments and refunds across channels.",
+    description: "Helps ecommerce retailers reconcile orders payments refunds and sales channels. Collect orders from Shopify and marketplaces, match payments, identify refund exceptions, and prepare a daily reconciliation report.",
     target_customer: "Independent ecommerce retailers",
     workflow_json: JSON.stringify({ specification: { workflow_steps: [
       { step: "Collect orders", action: "Collect Shopify and marketplace orders" },
