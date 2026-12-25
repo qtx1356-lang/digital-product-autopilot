@@ -85,7 +85,7 @@ test("fails closed when a declared search tool has no trusted host adapter", asy
       : JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "public evidence" } }] })
   });
   assert.equal(result.mode, "tool-assisted");
-  assert.match(result.toolResults[0].error, /adapter is unavailable/);
+  assert.equal(result.toolResults[0].error, "Tool execution failed or returned an invalid result.");
 });
 
 test("customer task input must be bounded plain text", () => {
