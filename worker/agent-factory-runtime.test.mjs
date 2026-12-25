@@ -113,6 +113,18 @@ test("rejects runtime tests for tools outside the deterministic runtime allowlis
 });
 
 
+test("does not treat bare tool names as executable permissions", async () => {
+  let invocations = 0;
+  const result = await executeAgentFactoryToolCalls({
+    calls: [{ name: "calculator", args: { expression: "2 + 2" } }],
+    allowedTools: ["calculator"],
+    invokeTool: async () => { invocations++; return { value: 4 }; }
+  });
+  assert.equal(invocations, 0);
+  assert.equal(result.rejected, 1);
+  assert.match(result.results[0].error, /not enabled/);
+});
+
 test("executes only declared tools with their exact bounded argument schema", async () => {
   const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
   const calls = [
@@ -122,7 +134,10 @@ test("executes only declared tools with their exact bounded argument schema", as
   const invoked = [];
   const result = await executeAgentFactoryToolCalls({
     calls,
-    allowedTools: ["calculator", "public_web_search"],
+    allowedTools: [
+      { name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" },
+      { name: "public_web_search", purpose: "Search public information.", permission: "read_only" }
+    ],
     invokeTool: async (name, args) => { invoked.push(name); return name === "calculator" ? { value: 42 } : [{ title: "Evidence" }]; }
   });
   assert.deepEqual(invoked, ["calculator", "public_web_search"]);
@@ -140,7 +155,10 @@ test("blocks undeclared tools, extra arguments and malformed tool inputs", async
       { name: "calculator", args: { expression: "2 + 2", code: "unsafe" } },
       { name: "public_web_search", args: { query: "x" } }
     ],
-    allowedTools: ["calculator", "public_web_search"],
+    allowedTools: [
+      { name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" },
+      { name: "public_web_search", purpose: "Search public information.", permission: "read_only" }
+    ],
     invokeTool: async () => { invocations++; return {}; }
   });
   assert.equal(invocations, 0);
@@ -156,7 +174,10 @@ test("rejects coercible non-string arguments before adapters run", async () => {
       { name: "public_web_search", args: { query: { toString: () => "accounting automation" } } },
       { name: "public_web_search", args: { query: ["accounting", "automation"] } }
     ],
-    allowedTools: ["calculator", "public_web_search"],
+    allowedTools: [
+      { name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" },
+      { name: "public_web_search", purpose: "Search public information.", permission: "read_only" }
+    ],
     invokeTool: async () => { invocations++; return {}; }
   });
   assert.equal(invocations, 0);
@@ -171,7 +192,10 @@ test("rejects altered tool-call envelopes before adapters run", async () => {
       { name: "calculator", args: { expression: "2 + 2" }, tool: "public_web_search" },
       { name: { value: "calculator" }, args: { expression: "2 + 2" } }
     ],
-    allowedTools: ["calculator", "public_web_search"],
+    allowedTools: [
+      { name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" },
+      { name: "public_web_search", purpose: "Search public information.", permission: "read_only" }
+    ],
     invokeTool: async () => { invocations++; return {}; }
   });
   assert.equal(invocations, 0);
@@ -207,7 +231,7 @@ test("caps model-requested tool calls at two and reports truncation", async () =
   const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
   const result = await executeAgentFactoryToolCalls({
     calls: [1, 2, 3].map(() => ({ name: "calculator", args: { expression: "1 + 1" } })),
-    allowedTools: ["calculator"],
+    allowedTools: [{ name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" }],
     invokeTool: async () => ({ value: 2 }),
     maxCalls: 99
   });
@@ -223,7 +247,7 @@ test("records tool failures without aborting the remaining bounded calls", async
       { name: "calculator", args: { expression: "1 / 0" } },
       { name: "calculator", args: { expression: "2 + 2" } }
     ],
-    allowedTools: ["calculator"],
+    allowedTools: [{ name: "calculator", purpose: "Calculate supplied task values.", permission: "local_only" }],
     invokeTool: async (name, args) => { if (args.expression === "1 / 0") throw new Error("division by zero"); return { value: 4 }; }
   });
   assert.match(result.results[0].error, /division by zero/);
