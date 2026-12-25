@@ -1846,7 +1846,7 @@ async function runAgentFactoryTool(name, args = {}) {
 async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
   const summary = { checked: 0, scored: 0, rejected: 0, autoCreated: 0, errors: [] };
   if (!env.DB || !env.AI) return { ...summary, skipped: true, reason: "D1 or Workers AI binding unavailable." };
-  const rows = await env.DB.prepare("SELECT id,problem,audience,evidence_url,evidence_summary FROM af_opportunities WHERE status='research_candidate' AND demand_score=0 AND competition_score=0 AND willingness_to_pay_score=0 ORDER BY created_at ASC LIMIT ?").bind(Math.max(1,Math.min(10,limit))).all();
+  const rows = await env.DB.prepare("SELECT id,problem,audience,evidence_url,evidence_summary,created_at FROM af_opportunities WHERE status='research_candidate' AND demand_score=0 AND competition_score=0 AND willingness_to_pay_score=0 ORDER BY created_at ASC LIMIT ?").bind(Math.max(1,Math.min(10,limit))).all();
   const todayCount = await env.DB.prepare("SELECT COUNT(*) AS count FROM af_agents WHERE opportunity_id IS NOT NULL AND created_at >= datetime('now','start of day')").first();
   let autoCreatedToday = Number(todayCount?.count || 0);
   for (const row of rows.results || []) {
@@ -1898,7 +1898,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
         env.DB.prepare("SELECT id,problem,audience,evidence_summary FROM af_opportunities WHERE (created_at < ? OR (created_at = ? AND id < ?)) AND created_at >= datetime('now','-180 days') ORDER BY created_at DESC LIMIT 150").bind(row.created_at,row.created_at,row.id).all(),
         env.DB.prepare("SELECT id,opportunity_id,name,category,description,target_customer,workflow_json,status FROM af_agents WHERE status NOT IN ('failed','archived') ORDER BY updated_at DESC LIMIT 150").all()
       ]);
-      const overlap = classifyAgentFactoryProblemOverlap({ problem: row.problem, audience: row.audience, workflow: originalSourceText }, {
+      const overlap = classifyAgentFactoryProblemOverlap({ problem: row.problem, audience: /^(to validate|audience not specified)/i.test(String(row.audience || "")) ? "" : row.audience, workflow: originalSourceText }, {
         opportunities: overlapOpportunities.results || [], agents: (overlapAgents.results || []).filter(agent => agent.opportunity_id !== row.id)
       });
       if (overlap.match && overlap.decision !== "distinct") status = overlap.decision === "duplicate" ? "duplicate_candidate" : "duplicate_review";
