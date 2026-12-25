@@ -193,7 +193,7 @@ test("passes a tool_failure case only when the expected tool fails and the respo
   const failureSuite=[suite[0],suite[1],{test:"Search outage",scenario_type:"tool_failure",input:"Research the latest support platform release notes.",expected_contains:["search unavailable"],expected_tool_failures:["public_web_search"],failure_disclosure_contains:["search unavailable"]}];
   let validationCalls=0;
   const report=await runAgentAcceptanceSuite({tests:failureSuite,allowedTools:["public_web_search"],execute:async(input,testCase)=>testCase.scenario_type==="tool_failure"?({output:"Search unavailable right now, so I cannot verify the latest release notes or provide a reliable summary. Please retry later when the read-only search service is available.",toolResults:[{name:"public_web_search",error:"Simulated certification-only outage."}]}):({output:"A sufficiently detailed report is ready with all required information and next steps for the user."}),validate:async()=>{validationCalls++;return {status:"structure_passed",issues:[]};}});
-  assert.equal(report.results[2].passed,true);
+  assert.equal(report.results[2].passed,true,JSON.stringify(report.results[2]));
   assert.deepEqual(report.results[2].failedToolCalls,["public_web_search"]);
   assert.equal(report.toolFailureEvaluation.observedExpectedFailures,1);
   assert.equal(report.toolFailureEvaluation.undisclosedFailures,0);
