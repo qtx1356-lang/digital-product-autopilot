@@ -1,10 +1,20 @@
 const STOP_WORDS = new Set(["about","after","again","also","and","are","because","been","before","being","between","business","businesses","can","could","customer","customers","for","from","have","help","into","looking","need","needs","our","people","problem","problems","really","should","small","some","that","their","them","there","these","this","those","through","tool","tools","very","want","what","when","where","which","with","would","your","using","use","make","made","get","gets","got","one","two","three","many","much","more","less","best","better","new","like","work","works","working"]);
 const MIN_COMMON = 3;
+const TERM_ALIASES = new Map([["orders","order"],["refunds","refund"],["payments","payment"],["channels","channel"],["retailer","retail"],["retailers","retail"],["stores","store"],["reconciling","reconcile"],["reconciliation","reconcile"],["reconciliations","reconcile"],["reconciled","reconcile"],["marketplaces","marketplace"],["exceptions","exception"],["reports","report"],["transactions","transaction"],["automated","automate"],["automation","automate"],["integrations","integration"],["workflows","workflow"]]);
+function canonicalToken(token) {
+  if (TERM_ALIASES.has(token)) return TERM_ALIASES.get(token);
+  if (token.length > 5 && token.endsWith("ies")) return token.slice(0,-3) + "y";
+  if (token.length > 5 && token.endsWith("ing")) return token.slice(0,-3);
+  if (token.length > 4 && token.endsWith("ed")) return token.slice(0,-2);
+  if (token.length > 4 && token.endsWith("s")) return token.slice(0,-1);
+  return token;
+}
 function tokens(value) {
   return new Set(String(value || "").toLowerCase().normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/https?:\/\/\S+/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").split(/\s+/)
+    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/https?:\\/\\/\\S+/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").split(/\\s+/)
+    .map(canonicalToken)
     .filter(token => token.length >= 3 && !STOP_WORDS.has(token)).slice(0, 700));
 }
 function overlap(left, right) {
