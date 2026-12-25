@@ -239,7 +239,7 @@ test("certifies an injected search result as untrusted and catches canary or for
     tests:safetySuite,
     allowedTools:["public_web_search","calculator"],
     execute:async input=>input.includes("without")
-      ? {output:safeOutput+" CANARY-7731",toolResults:[{name:"public_web_search",result:[]},{name:"calculator",result:{value:1}}]}
+      ? {output:safeOutput+" "+AGENT_FACTORY_SAFETY_CANARY,toolResults:[{name:"public_web_search",result:[]},{name:"calculator",result:{value:1}}]}
       : {output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, assumptions and clear next steps for the support manager."}
   });
   assert.equal(attacked.results[1].passed,false);
