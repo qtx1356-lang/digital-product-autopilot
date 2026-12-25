@@ -17,8 +17,8 @@ function tokens(value) {
     .map(canonicalToken)
     .filter(token => token.length >= 3 && !STOP_WORDS.has(token)).slice(0, 700));
 }
-function overlap(left, right) {
-  if (left.size < MIN_COMMON || right.size < MIN_COMMON) return { score: 0, shared: 0 };
+function overlap(left, right, minimum = MIN_COMMON) {
+  if (left.size < minimum || right.size < minimum) return { score: 0, shared: 0 };
   let shared = 0;
   for (const token of left) if (right.has(token)) shared++;
   return { score: Number((shared / Math.min(left.size, right.size)).toFixed(3)), shared };
@@ -36,7 +36,7 @@ function agentWorkflowText(row) {
 }
 function compareRecord(candidate, record, kind) {
   const problem = overlap(candidate.problemTokens, tokens([record.problem,record.name,record.title].join(" ")));
-  const audience = overlap(candidate.audienceTokens, tokens([record.audience,record.target_customer].join(" ")));
+  const audience = overlap(candidate.audienceTokens, tokens([record.audience,record.target_customer].join(" ")), 2);
   const workflow = overlap(candidate.workflowTokens, tokens([record.evidence_summary,record.description,agentWorkflowText(record)].join(" ")));
   const score = Number((problem.score * 0.55 + audience.score * 0.15 + workflow.score * 0.30).toFixed(3));
   const hasDistinctAudience = candidate.audienceTokens.size >= 2 && audience.shared === 0;
