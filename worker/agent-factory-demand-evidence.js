@@ -183,7 +183,8 @@ export function assessAgentFactoryDemandEvidence({
 
 
 export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
-  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\s*(\{[^\n]*\})/g) || [];
+  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\\s*(\\{[^\\n]*\\})/g) || [];
+  const allowedCategories = new Set(Object.keys(CLAIM_PATTERNS));
   for (let index = matches.length - 1; index >= 0; index--) {
     const jsonStart = matches[index].indexOf("{");
     try {
@@ -193,20 +194,38 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
       const confidence = ["low", "moderate", "high"].includes(value.confidence) ? value.confidence : "low";
       const willingness = ["unknown", "indicated", "demonstrated"].includes(value.willingness_to_pay_evidence) ? value.willingness_to_pay_evidence : "unknown";
       if (!Number.isInteger(count) || count < 0 || count > 100) continue;
+      const normalizeClaims = claims => {
+        if (!claims || typeof claims !== "object" || Array.isArray(claims)) return {};
+        const output = {};
+        for (const [category, snippets] of Object.entries(claims)) {
+          if (!allowedCategories.has(category) || !Array.isArray(snippets)) continue;
+          const safe = snippets.slice(0, 2).map(item => String(item || "").replace(/[\\r\\n]+/g, " ").slice(0, 180)).filter(Boolean);
+          if (safe.length) output[category] = safe;
+        }
+        return output;
+      };
+      const sourceClaims = Array.isArray(value.source_claims) ? value.source_claims.slice(0, 3).map(source => {
+        if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+        const url = safeEvidenceUrl(source.url);
+        const domain = String(source.source || "").slice(0, 120);
+        return {
+          source: domain || "source unavailable",
+          url,
+          observed_at: String(source.observed_at || "").slice(0, 32),
+          claims: normalizeClaims(source.claims)
+        };
+      }).filter(Boolean) : [];
+      const claimCounts = {};
+      if (value.claim_evidence_counts && typeof value.claim_evidence_counts === "object" && !Array.isArray(value.claim_evidence_counts)) {
+        for (const [category, amount] of Object.entries(value.claim_evidence_counts)) {
+          const number = Number(amount);
+          if (allowedCategories.has(category) && Number.isInteger(number) && number >= 0 && number <= 100) claimCounts[category] = number;
+        }
+      }
       const corroboratingSources = Array.isArray(value.corroborating_sources)
         ? value.corroborating_sources.slice(0, 2).map(source => {
             if (!source || typeof source !== "object" || Array.isArray(source)) return null;
-            let url = "";
-            try {
-              const parsed = new URL(String(source.url || ""));
-              if (["http:", "https:"].includes(parsed.protocol)) {
-                parsed.username = "";
-                parsed.password = "";
-                parsed.search = "";
-                parsed.hash = "";
-                url = parsed.toString().slice(0, 220);
-              }
-            } catch {}
+            const url = safeEvidenceUrl(source.url);
             const domain = String(source.source || "").slice(0, 120);
             if (!domain || !url) return null;
             return {
@@ -223,7 +242,10 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
         willingness_to_pay_evidence: willingness,
         corroborated: Boolean(value.corroborated),
         auto_create_eligible: Boolean(value.auto_create_eligible),
-        corroborating_sources: corroboratingSources
+        corroborating_sources: corroboratingSources,
+        source_claims: sourceClaims,
+        claim_evidence_counts: claimCounts,
+        counter_signals_present: Boolean(value.counter_signals_present)
       };
     } catch {}
   }
