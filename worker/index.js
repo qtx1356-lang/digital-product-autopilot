@@ -32,7 +32,7 @@ import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
 import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
-import { executeCustomerAgentVersion, validateCustomerTaskInput, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
+import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
@@ -3275,10 +3275,9 @@ export default {
       let body={};
       try { body=await readBoundedCustomerJson(request); }
       catch(error) { const status=Number(error?.status)||400; return withCors(json({error:String(error?.message || "Send valid JSON.")},status),origin,allowedOrigins); }
-      if (!body || typeof body !== "object" || Array.isArray(body)) return withCors(json({error:"JSON request body must be an object."},400),origin,allowedOrigins);
       let task, idempotencyKey;
       try {
-        task=validateCustomerTaskInput(body?.input);
+        task=validateCustomerTaskRequestBody(body);
         idempotencyKey=validateCustomerIdempotencyKey(request.headers.get("Idempotency-Key"));
       } catch(error) { return withCors(json({error:String(error?.message || error)},Number(error?.status)||400),origin,allowedOrigins); }
 
