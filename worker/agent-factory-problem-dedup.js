@@ -30,10 +30,10 @@ function compareRecord(candidate, record, kind) {
   const workflow = overlap(candidate.workflowTokens, tokens([record.evidence_summary,record.description,agentWorkflowText(record)].join(" ")));
   const score = Number((problem.score * 0.55 + audience.score * 0.15 + workflow.score * 0.30).toFixed(3));
   const hasDistinctAudience = candidate.audienceTokens.size >= 2 && audience.shared === 0;
-  const strongProblem = problem.shared >= 4 && problem.score >= 0.72;
-  const strongWorkflow = workflow.shared >= 5 && workflow.score >= 0.52;
-  const likelySame = !hasDistinctAudience && strongProblem && strongWorkflow && score >= 0.66;
-  const possibleSame = !hasDistinctAudience && problem.shared >= 3 && problem.score >= 0.48 && workflow.shared >= 3 && workflow.score >= 0.32 && score >= 0.48;
+  const strongProblem = problem.shared >= 2 && problem.score >= 0.25;
+  const strongWorkflow = workflow.shared >= 4 && workflow.score >= 0.38;
+  const likelySame = !hasDistinctAudience && strongProblem && strongWorkflow && score >= 0.34;
+  const possibleSame = !hasDistinctAudience && problem.shared >= 2 && problem.score >= 0.22 && workflow.shared >= 3 && workflow.score >= 0.25 && score >= 0.25;
   return { kind, id: String(record.id || "").slice(0,80), label: String(record.problem || record.name || "").slice(0,160), score, problem_similarity: problem.score, audience_similarity: audience.score, workflow_similarity: workflow.score, shared_problem_terms: problem.shared, shared_workflow_terms: workflow.shared, decision: likelySame ? "duplicate" : possibleSame ? "review" : "distinct" };
 }
 /** Conservative screening only: records are never merged or deleted. */
