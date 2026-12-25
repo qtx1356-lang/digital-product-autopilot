@@ -1894,7 +1894,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
       const status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
       const evidenceNote = "Demand evidence assessment: " + JSON.stringify(evidenceAssessment);
-      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,(String(row.evidence_summary || "") + "\nAI re-score: " + rationale + "\n" + evidenceNote).slice(0,2000),row.id).run();
+      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,([String(row.evidence_summary || "").slice(0,850), "AI re-score: " + rationale, evidenceNote].join("\n")).slice(0,2000),row.id).run();
       summary.scored++;
       if (autoCreatedToday < 2 && status === "research_candidate" && demand >= 60 && competition >= 45 && evidenceAssessment.auto_create_eligible) {
         const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
@@ -2331,7 +2331,10 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     }
     if (path === "/opportunities" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM af_opportunities ORDER BY created_at DESC LIMIT 200").all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      return withCors(json((rows.results || []).map(row => ({
+        ...row,
+        demand_evidence: extractAgentFactoryDemandEvidenceAssessment(row.evidence_summary)
+      }))),origin,allowedOrigins);
     }
     if (path === "/opportunities" && request.method === "POST") {
       const body = await jsonBody();
