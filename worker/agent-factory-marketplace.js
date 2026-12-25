@@ -20,6 +20,23 @@ export function resolvePublishedAgentProduct({ listing, version }) {
         permission: String(item?.permission || "read_only").slice(0, 40)
       })).filter(item => item.name)
     : [];
+  const readinessChecks = {
+    productSummaryPresent: Boolean(String(workflow.product_summary || "").trim()),
+    workflowStepsPresent: steps.length > 0,
+    requiredInputsDisclosed: Array.isArray(workflow.required_inputs),
+    limitationsDisclosed: Array.isArray(workflow.limitations) && workflow.limitations.length > 0,
+    approvalPointsDisclosed: Array.isArray(workflow.human_approval_points),
+    dataHandlingDisclosed: Array.isArray(workflow.data_handling) && workflow.data_handling.length > 0,
+    toolPermissionsDisclosed: tools.length === 0 || tools.every(tool => ["read_only", "write_limited", "human_approved"].includes(tool.permission))
+  };
+  const readinessItems = Object.values(readinessChecks);
+  const buyerReadiness = {
+    advisoryOnly: true,
+    checks: readinessChecks,
+    completedChecks: readinessItems.filter(Boolean).length,
+    totalChecks: readinessItems.length,
+    status: readinessItems.every(Boolean) ? "details_disclosed" : "some_details_missing"
+  };
   return {
     id: String(listing.id),
     slug: String(listing.slug || ""),
@@ -42,6 +59,7 @@ export function resolvePublishedAgentProduct({ listing, version }) {
     human_approval_points: boundedList(workflow.human_approval_points, 20, 300),
     data_handling: boundedList(workflow.data_handling, 20, 300),
     allowed_tools: tools,
+    buyer_readiness: buyerReadiness,
     demo_endpoint: "/api/agent-marketplace/" + encodeURIComponent(String(listing.slug || "")) + "/versions/" + encodeURIComponent(resolved.version) + "/demo"
   };
 }
