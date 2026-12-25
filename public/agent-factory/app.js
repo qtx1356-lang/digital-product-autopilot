@@ -58,6 +58,22 @@
   document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.view)));
   document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));
   function row(title,description,status,actions=""){return '<div class="record"><div><b>'+esc(title)+'</b><p>'+esc(description||"")+'</p><span class="pill">'+esc(status)+'</span></div><div class="record-actions">'+actions+'</div></div>';}
+  function safeEvidenceUrl(value){
+    try{const url=new URL(String(value||""));return ["http:","https:"].includes(url.protocol)?url.href:"";}catch{return "";}
+  }
+  function renderOpportunityEvidence(opportunity){
+    const assessment=opportunity.demand_evidence;
+    const sources=Array.isArray(assessment?.corroborating_sources)?assessment.corroborating_sources:[];
+    const primaryUrl=safeEvidenceUrl(opportunity.evidence_url);
+    const primary=primaryUrl?'<li><b>Original source</b> · <a href="'+esc(primaryUrl)+'" target="_blank" rel="noopener noreferrer">Open verified source</a> · '+esc(opportunity.created_at||"date unavailable")+'</li>':'<li><b>Original source</b> · no safe source URL stored</li>';
+    const related=sources.length?sources.map(source=>{
+      const url=safeEvidenceUrl(source.url);
+      return '<li><b>'+esc(source.source)+'</b> · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open source record</a>':'source URL unavailable')+' · '+esc(source.observed_at||"date unavailable")+'</li>';
+    }).join(""):'<li>No additional independent source records were stored for this assessment.</li>';
+    const raw=String(opportunity.evidence_summary||"No evidence notes stored.");
+    return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul><b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand. Open source pages to confirm context and dates.</small></div></details>';
+  }
+
   function render(){
     const o=db.overview||{};
     $("#stat-opps").textContent=Number(o.opportunities||0);
@@ -85,7 +101,7 @@
     $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
-    $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>{const evidence=o.demand_evidence;const evidenceText=evidence?" · "+evidence.independent_source_count+" independent sources · "+evidence.confidence+" confidence · WTP "+evidence.willingness_to_pay_evidence:" · evidence assessment unavailable";return row(o.problem,o.audience+" · "+(o.evidence_url||"No source URL")+evidenceText,o.status+" · demand "+o.demand_score+" · differentiation "+o.competition_score+" · WTP evidence score "+o.willingness_to_pay_score);}).join(""):'<div class="empty">No opportunities saved yet.</div>';
+    $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>{const evidence=o.demand_evidence;const evidenceText=evidence?" · "+evidence.independent_source_count+" independent sources · "+evidence.confidence+" heuristic confidence · WTP "+evidence.willingness_to_pay_evidence:" · evidence assessment unavailable";return '<div class="record opportunity-record"><div><b>'+esc(o.problem)+'</b><p>'+esc(o.audience||"Audience not specified")+evidenceText+'</p><span class="pill">'+esc(o.status)+" · demand "+esc(o.demand_score)+" · differentiation "+esc(o.competition_score)+" · WTP evidence score "+esc(o.willingness_to_pay_score)+'</span>'+renderOpportunityEvidence(o)+'</div></div>';}).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button>'+(db.promotionQueueAvailable?'<button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>':""))).join(""):'<div class="empty">No promotion drafts yet.</div>';
     $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status+" · "+q.timing_label+(q.overdue_minutes>0?" ("+q.overdue_minutes+" min elapsed)":""),q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     $("#promotion-channel-summary").innerHTML=!db.promotionAnalyticsAvailable?'<div class="empty">Channel comparison is awaiting migration 0026.</div>':!db.promotionChannelSummaryAvailable?'<div class="empty">Channel comparison is temporarily unavailable.</div>':db.promotionChannelSummary.length?db.promotionChannelSummary.map(m=>row(m.channel,m.campaigns+" campaigns · "+m.campaigns_with_metrics+" with metrics · "+Number(m.impressions||0).toLocaleString()+" impressions · "+Number(m.clicks||0).toLocaleString()+" clicks · "+(Number(m.ctr||0)*100).toFixed(1)+"% CTR · "+Number(m.conversions||0).toLocaleString()+" conversions · "+(m.cost_per_conversion_minor==null?"CPA n/a":m.cost_per_conversion_minor.toLocaleString()+" minor-unit CPA"),"Channel comparison")).join(""):'<div class="empty">No approved campaign channels yet.</div>';
