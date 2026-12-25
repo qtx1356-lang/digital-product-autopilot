@@ -10,6 +10,8 @@ on:
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-demand-evidence.js"
       - "worker/agent-factory-demand-evidence.test.mjs"
+      - "worker/agent-factory-source-independence.js"
+      - "worker/agent-factory-source-independence.test.mjs"
       - "worker/agent-factory-relevance.js"
       - "worker/agent-factory-relevance.test.mjs"
       - "worker/agent-factory-source.js"
@@ -166,6 +168,8 @@ on:
       - "worker/agent-factory-research.js"
       - "worker/agent-factory-demand-evidence.js"
       - "worker/agent-factory-demand-evidence.test.mjs"
+      - "worker/agent-factory-source-independence.js"
+      - "worker/agent-factory-source-independence.test.mjs"
       - "worker/agent-factory-research.test.mjs"
       - "worker/agent-factory-source.js"
       - "worker/agent-factory-source.test.mjs"
@@ -215,6 +219,8 @@ jobs:
           node --check worker/agent-factory-research.js
           node --check worker/agent-factory-demand-evidence.js
           node --experimental-default-type=module --test worker/agent-factory-demand-evidence.test.mjs
+          node --check worker/agent-factory-source-independence.js
+          node --experimental-default-type=module --test worker/agent-factory-source-independence.test.mjs
           node --check worker/agent-factory-relevance.js
           node --experimental-default-type=module --test worker/agent-factory-relevance.test.mjs
           node --check worker/agent-factory-source.js

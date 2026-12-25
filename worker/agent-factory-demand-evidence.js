@@ -1,3 +1,5 @@
+import { compareEvidenceText } from "./agent-factory-source-independence.js";
+
 const STOP_WORDS = new Set([
   "about","after","again","also","and","are","because","been","before","being","between","business","businesses","can","could","customer","customers","for","from","have","help","into","looking","need","needs","our","people","problem","problems","really","should","small","some","that","their","them","there","these","this","those","through","tool","tools","very","want","wanted","what","when","where","which","with","would","your"
 ]);
@@ -108,6 +110,7 @@ export function assessAgentFactoryDemandEvidence({
   const currentSource = sourceIdentity(url);
   const matched = [];
   const sourceClaims = [];
+  const duplicateSources = [];
   const claimTotals = countClaimEvidence(currentText);
   const seenSources = new Set(currentSource ? [currentSource] : []);
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
@@ -124,6 +127,17 @@ export function assessAgentFactoryDemandEvidence({
     const priorText = String(item?.problem || "") + ". " + String(item?.evidence_summary || "").slice(0, 1200);
     const priorTokens = tokens(priorText);
     if (!hasOverlap(currentTokens, priorTokens)) continue;
+    const duplicateMatch = compareEvidenceText(currentText, priorText);
+    if (duplicateMatch.isNearDuplicate) {
+      duplicateSources.push({
+        source: identity.slice(0, 120),
+        id: String(item?.id || "").slice(0, 60),
+        url: safeEvidenceUrl(item?.evidence_url),
+        observed_at: String(item?.created_at || "").slice(0, 32),
+        similarity: duplicateMatch.similarity
+      });
+      continue;
+    }
     seenSources.add(identity);
     const sourceUrl = safeEvidenceUrl(item?.evidence_url);
     matched.push({
@@ -161,6 +175,7 @@ export function assessAgentFactoryDemandEvidence({
   return {
     independent_source_count: independentSourceCount,
     corroborating_sources: matched.slice(0, 2),
+    duplicate_sources: duplicateSources.slice(0, 3),
     source_claims: sourceClaims.slice(0, 2),
     claim_evidence_counts: claimTotals,
     counter_signals_present: counterSignalsPresent,
@@ -211,6 +226,22 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
           if (allowedCategories.has(category) && Number.isInteger(number) && number >= 0 && number <= 100) claimCounts[category] = number;
         }
       }
+      const duplicateSources = Array.isArray(value.duplicate_sources)
+        ? value.duplicate_sources.slice(0, 3).map(source => {
+            if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+            const url = safeEvidenceUrl(source.url);
+            const domain = String(source.source || "").slice(0, 120);
+            const similarity = Number(source.similarity);
+            if (!domain || !url || !Number.isFinite(similarity) || similarity < 0 || similarity > 1) return null;
+            return {
+              source: domain,
+              opportunity_id: String(source.id || "").slice(0, 60),
+              url,
+              observed_at: String(source.observed_at || "").slice(0, 32),
+              similarity
+            };
+          }).filter(Boolean)
+        : [];
       const corroboratingSources = Array.isArray(value.corroborating_sources)
         ? value.corroborating_sources.slice(0, 2).map(source => {
             if (!source || typeof source !== "object" || Array.isArray(source)) return null;
@@ -232,6 +263,7 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
         corroborated: Boolean(value.corroborated),
         auto_create_eligible: Boolean(value.auto_create_eligible),
         corroborating_sources: corroboratingSources,
+        duplicate_sources: duplicateSources,
         source_claims: sourceClaims,
         claim_evidence_counts: claimCounts,
         counter_signals_present: Boolean(value.counter_signals_present),
