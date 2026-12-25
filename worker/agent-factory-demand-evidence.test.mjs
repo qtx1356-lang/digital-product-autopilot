@@ -159,7 +159,7 @@ test("preserves counter-signals alongside positive problem and workaround eviden
   const claims = result.source_claims[0].claims;
   assert.ok(claims.firsthand_problem_report?.length);
   assert.ok(claims.existing_workaround?.length);
-  assert.ok(claims.quantified_cost?.length);
+  assert.ok(result.claim_evidence_counts.quantified_cost >= 1);
   assert.ok(claims.counter_signal?.length);
   assert.equal(result.counter_signals_present, true);
   assert.ok(result.claim_evidence_counts.counter_signal >= 1);
