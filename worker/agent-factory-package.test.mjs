@@ -26,7 +26,7 @@ test("builds a portable specification package with only supported tools", () => 
   assert.deepEqual(acceptance[1].forbidden_tool_calls, ["calculator"]);
   assert.match(pkg.files["README.md"], /## Acceptance suite/);
   assert.match(pkg.files["README.md"], /Required successful tools: calculator/);
-  assert.match(pkg.files["README.md"], /## Deterministic runtime checks/);
+  assert.match(pkg.files["README.md"], /## Calculator runtime test vectors/);
 });
 
 test("refuses packages for agents that have not passed specification review", () => {
