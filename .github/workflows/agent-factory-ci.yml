@@ -8,6 +8,10 @@ on:
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
+      - "worker/agent-factory-problem-dedup.js"
+      - "worker/agent-factory-problem-dedup.test.mjs"
+      - "worker/agent-factory-problem-dedup.js"
+      - "worker/agent-factory-problem-dedup.test.mjs"
       - "worker/agent-factory-demand-evidence.js"
       - "worker/agent-factory-demand-evidence.test.mjs"
       - "worker/agent-factory-source-independence.js"
@@ -217,6 +221,8 @@ jobs:
           node --check worker/public-search-results.js
           node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
+          node --check worker/agent-factory-problem-dedup.js
+          node --experimental-default-type=module --test worker/agent-factory-problem-dedup.test.mjs
           node --check worker/agent-factory-demand-evidence.js
           node --experimental-default-type=module --test worker/agent-factory-demand-evidence.test.mjs
           node --check worker/agent-factory-source-independence.js
