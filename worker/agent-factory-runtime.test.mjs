@@ -149,6 +149,47 @@ test("blocks undeclared tools, extra arguments and malformed tool inputs", async
   assert.match(result.results[1].error, /not enabled/);
 });
 
+test("rejects coercible non-string arguments and malformed call envelopes before adapters run", async () => {
+  let invocations = 0;
+  const result = await executeAgentFactoryToolCalls({
+    calls: [
+      { name: "public_web_search", args: { query: { toString: () => "accounting automation" } } },
+      { name: "public_web_search", args: { query: ["accounting", "automation"] } },
+      { name: "calculator", args: { expression: "2 + 2" }, tool: "public_web_search" },
+      { name: { value: "calculator" }, args: { expression: "2 + 2" } }
+    ],
+    allowedTools: ["calculator", "public_web_search"],
+    invokeTool: async () => { invocations++; return {}; }
+  });
+  assert.equal(invocations, 0);
+  assert.equal(result.rejected, 4);
+  assert.equal(result.results.length, 4);
+});
+
+test("requires declared object permissions to match the built-in least-privilege policy", async () => {
+  let invocations = 0;
+  const result = await executeAgentFactoryToolCalls({
+    calls: [{ name: "calculator", args: { expression: "2 + 2" } }],
+    allowedTools: [{ name: "calculator", purpose: "Calculate supplied values.", permission: "write" }],
+    invokeTool: async () => { invocations++; return { value: 4 }; }
+  });
+  assert.equal(invocations, 0);
+  assert.equal(result.rejected, 1);
+  assert.match(result.results[0].error, /not enabled/);
+});
+
+test("passes only normalized primitive strings to the authorized adapter", async () => {
+  const received = [];
+  const result = await executeAgentFactoryToolCalls({
+    calls: [{ name: "public_web_search", args: { query: "  accounting automation  " } }],
+    allowedTools: [{ name: "public_web_search", purpose: "Find public information.", permission: "read_only" }],
+    invokeTool: async (name, args) => { received.push({ name, args }); return []; }
+  });
+  assert.deepEqual(received, [{ name: "public_web_search", args: { query: "accounting automation" } }]);
+  assert.equal(result.rejected, 0);
+  assert.equal(result.results.length, 1);
+});
+
 test("caps model-requested tool calls at two and reports truncation", async () => {
   const { executeAgentFactoryToolCalls } = await import("./agent-factory-runtime.js");
   const result = await executeAgentFactoryToolCalls({
