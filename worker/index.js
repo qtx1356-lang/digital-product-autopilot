@@ -1894,7 +1894,7 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
       const status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
       const evidenceNote = "Demand evidence assessment: " + JSON.stringify(evidenceAssessment);
-      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,([String(row.evidence_summary || "").slice(0,850), "AI re-score: " + rationale, evidenceNote].join("\n")).slice(0,2000),row.id).run();
+      await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,([evidenceNote, String(row.evidence_summary || "").slice(0,650), "AI re-score: " + rationale.slice(0,250)].join("\n")).slice(0,2000),row.id).run();
       summary.scored++;
       if (autoCreatedToday < 2 && status === "research_candidate" && demand >= 60 && competition >= 45 && evidenceAssessment.auto_create_eligible) {
         const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
@@ -1979,7 +1979,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
     const evidenceAssessment = assessAgentFactoryDemandEvidence({ title: candidate.title, sourceText: candidate.originalSourceText, url: candidate.url, priorEvidence: priorEvidenceRows.results || [], modelDemandScore: demand, modelWillingnessScore: willingness });
     willingness = evidenceAssessment.adjusted_willingness_to_pay_score;
     const id = crypto.randomUUID();
-    const evidence = ("Search query: " + candidate.query + "\nOriginal source verified: yes\nOriginal listing evidence: " + candidate.originalSourceText.slice(0,850) + "\nAI assessment: " + rationale + "\nDemand evidence assessment: " + JSON.stringify(evidenceAssessment) + "\n\nNote: automated preliminary research only; market demand and willingness to pay still require validation.").slice(0,2000);
+    const evidence = ("Demand evidence assessment: " + JSON.stringify(evidenceAssessment) + "\nSearch query: " + candidate.query.slice(0,180) + "\nOriginal source verified: yes\nOriginal listing evidence: " + candidate.originalSourceText.slice(0,420) + "\nAI assessment: " + rationale.slice(0,220) + "\nNote: preliminary research only; validate demand and willingness to pay.").slice(0,2000);
     await env.DB.prepare("INSERT INTO af_opportunities (id,problem,audience,evidence_url,evidence_summary,demand_score,competition_score,willingness_to_pay_score,status) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,candidate.title,"To validate from original source",candidate.url,evidence,demand,competition,willingness,status).run();
     summary.saved++;
     // Auto-create at most two research-derived specifications per UTC day. Require independent corroboration and explicit commercial evidence; owner review remains mandatory.

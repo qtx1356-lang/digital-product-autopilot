@@ -12,7 +12,9 @@ test("counts corroboration only across distinct source communities", () => {
   const result = assessAgentFactoryDemandEvidence({ title: "Order reconciliation for retailers", sourceText: source, url: "https://www.reddit.com/r/smallbusiness/comments/current", priorEvidence: prior, modelDemandScore: 82, modelWillingnessScore: 90 });
   assert.equal(result.independent_source_count, 3);
   assert.equal(result.corroborated, true);
-  assert.deepEqual(result.corroborating_sources.sort(), ["community.shopify.com", "reddit.com/r/ecommerce"].sort());
+  assert.deepEqual(result.corroborating_sources.map(item => item.source).sort(), ["community.shopify.com", "reddit.com/r/ecommerce"].sort());
+  assert.ok(result.corroborating_sources.every(item => item.url.startsWith("https://")));
+  assert.ok(result.corroborating_sources.every(item => item.id && item.observed_at));
 });
 
 test("does not count duplicate posts from the same Reddit community as independent", () => {
@@ -91,7 +93,7 @@ test("rejects malformed URLs as corroborating sources", () => {
 test("extracts only safe display fields from persisted evidence assessment", () => {
   const summary = "Old note\\nDemand evidence assessment: " + JSON.stringify({
     independent_source_count: 3,
-    corroborating_sources: ["community.example"],
+    corroborating_sources: [{ source: "community.example", id: "source-1", url: "https://community.example/topic/1?token=private#reply", observed_at: "2026-12-20 10:00:00" }, { source: "unsafe.example", id: "source-2", url: "javascript:alert(1)", observed_at: "2026-12-19" }],
     confidence: "high",
     willingness_to_pay_evidence: "indicated",
     auto_create_eligible: true,
@@ -102,7 +104,13 @@ test("extracts only safe display fields from persisted evidence assessment", () 
     confidence: "high",
     willingness_to_pay_evidence: "indicated",
     corroborated: false,
-    auto_create_eligible: true
+    auto_create_eligible: true,
+    corroborating_sources: [{
+      source: "community.example",
+      opportunity_id: "source-1",
+      url: "https://community.example/topic/1",
+      observed_at: "2026-12-20 10:00:00"
+    }]
   });
 });
 
