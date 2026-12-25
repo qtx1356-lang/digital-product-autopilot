@@ -168,7 +168,7 @@ export function createAgentRuntime(manifest, adapters = {}) {
 }
 
 export function buildPortableRuntimeSource() {
-  return ["const MAX_OUTPUT_CHARS = 8000;", safeCalculate, parsePlan, validateManifest, createAgentRuntime]
+  return ["const MAX_OUTPUT_CHARS = 8000;", safeCalculate, parsePlan, validateManifest, formatUntrustedToolResults, createAgentRuntime]
     .map(fn => typeof fn === "string" ? fn : "export " + fn.toString())
     .join("\n\n") + "\n";
 }
