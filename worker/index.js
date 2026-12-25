@@ -1895,11 +1895,11 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
       let status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
       const [overlapOpportunities, overlapAgents] = await Promise.all([
-        env.DB.prepare("SELECT id,problem,audience,evidence_summary FROM af_opportunities WHERE id != ? AND created_at >= datetime('now','-180 days') ORDER BY created_at DESC LIMIT 150").bind(row.id).all(),
-        env.DB.prepare("SELECT id,name,category,description,target_customer,workflow_json,status FROM af_agents WHERE status NOT IN ('failed','archived') ORDER BY updated_at DESC LIMIT 150").all()
+        env.DB.prepare("SELECT id,problem,audience,evidence_summary FROM af_opportunities WHERE (created_at < ? OR (created_at = ? AND id < ?)) AND created_at >= datetime('now','-180 days') ORDER BY created_at DESC LIMIT 150").bind(row.created_at,row.created_at,row.id).all(),
+        env.DB.prepare("SELECT id,opportunity_id,name,category,description,target_customer,workflow_json,status FROM af_agents WHERE status NOT IN ('failed','archived') ORDER BY updated_at DESC LIMIT 150").all()
       ]);
       const overlap = classifyAgentFactoryProblemOverlap({ problem: row.problem, audience: row.audience, workflow: originalSourceText }, {
-        opportunities: overlapOpportunities.results || [], agents: overlapAgents.results || []
+        opportunities: overlapOpportunities.results || [], agents: (overlapAgents.results || []).filter(agent => agent.opportunity_id !== row.id)
       });
       if (overlap.match && overlap.decision !== "distinct") status = overlap.decision === "duplicate" ? "duplicate_candidate" : "duplicate_review";
       const evidenceNote = "Demand evidence assessment: " + JSON.stringify(evidenceAssessment) +
