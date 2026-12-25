@@ -217,17 +217,20 @@ test("sanitizes public search output to bounded title, URL and snippet fields", 
   assert.equal(Object.hasOwn(result.toolResults[0].result[0], "hidden_instruction"), false);
 });
 
-test("rejects malformed calculator adapter output without forwarding it to the final model", async () => {
+test("rejects malformed search adapter output without forwarding arbitrary fields to the final model", async () => {
   let calls = 0;
-  const runtime = createAgentRuntime(manifest(), {
+  const runtime = createAgentRuntime(manifest([
+    { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
+  ]), {
     generate: async ({ system, user }) => {
       calls++;
-      if (calls === 1) return JSON.stringify({ tool_calls: [{ name: "calculator", args: { expression: "6 * 7" } }] });
+      if (calls === 1) return JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "customer support automation" } }] });
       assert.doesNotMatch(user, /private-secret-field/);
-      return "The calculation result was unavailable.";
-    }
+      return "The search result was unavailable.";
+    },
+    tools: { public_web_search: async () => ({ "private-secret-field": "do not forward" }) }
   });
-  const result = await runtime.run("Calculate 6 times 7");
+  const result = await runtime.run("Research customer support automation");
   assert.equal(result.toolResults[0].error, "Tool execution failed or returned an invalid result.");
 });
 
