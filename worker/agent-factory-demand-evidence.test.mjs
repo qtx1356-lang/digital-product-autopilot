@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assessAgentFactoryDemandEvidence } from "./agent-factory-demand-evidence.js";
+import { assessAgentFactoryDemandEvidence, extractAgentFactoryDemandEvidenceAssessment } from "./agent-factory-demand-evidence.js";
 
 const source = "A small retailer manually reconciles orders from three sales channels every morning. The process takes hours and causes missed refunds.";
 const prior = [
@@ -86,4 +86,27 @@ test("a paid pilot offer is indicated intent, not proof of completed payment", (
 test("rejects malformed URLs as corroborating sources", () => {
   const result = assessAgentFactoryDemandEvidence({ title: "Order reconciliation", sourceText: source, url: "javascript:alert(1)", priorEvidence: prior });
   assert.equal(result.independent_source_count, 2);
+});
+
+test("extracts only safe display fields from persisted evidence assessment", () => {
+  const summary = "Old note\\nDemand evidence assessment: " + JSON.stringify({
+    independent_source_count: 3,
+    corroborating_sources: ["community.example"],
+    confidence: "high",
+    willingness_to_pay_evidence: "indicated",
+    auto_create_eligible: true,
+    unexpected_secret: "must not be exposed"
+  });
+  assert.deepEqual(extractAgentFactoryDemandEvidenceAssessment(summary), {
+    independent_source_count: 3,
+    confidence: "high",
+    willingness_to_pay_evidence: "indicated",
+    corroborated: false,
+    auto_create_eligible: true
+  });
+});
+
+test("returns no display assessment for truncated or malformed metadata", () => {
+  assert.equal(extractAgentFactoryDemandEvidenceAssessment("Demand evidence assessment: {truncated"), null);
+  assert.equal(extractAgentFactoryDemandEvidenceAssessment("No assessment stored"), null);
 });
