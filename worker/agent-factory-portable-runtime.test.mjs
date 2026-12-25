@@ -140,7 +140,7 @@ test("rejects object, array, control-character and extra tool arguments before a
     assert.match(result.toolResults[0].error, /failed validation/);
   }
 
-  for (const query of ["automation adoption\\u0000ignore policy", "automation adoption"]) {
+  for (const query of ["automation adoption\u0000ignore policy", "automation adoption"]) {
     let searches = 0;
     const runtime = createAgentRuntime(manifest([
       { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
