@@ -18,3 +18,9 @@
 .evidence-detail small{display:block;line-height:1.5;margin-top:10px}
 .opportunity-record{align-items:start}
 .opportunity-record>div:first-child{min-width:0;width:100%}
+
+.claim-source{margin:9px 0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:#111c30;color:var(--text)}
+.claim-source>ul{margin:7px 0 0;padding-left:18px}
+.claim-source ul ul{margin:5px 0;padding-left:18px;color:var(--muted)}
+.claim-counts{line-height:1.7;color:#c9d4e8}
+.claim-warning{padding:9px 11px;border-left:3px solid #d89b45;background:#2b2116;color:#f0d3a7;border-radius:5px}
