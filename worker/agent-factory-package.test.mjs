@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
 
-const agent = (overrides = {}) => ({ id: "a-1", name: "Support Report Agent", slug: "support-report-agent", category: "Operations", description: "Prepare weekly support reports.", target_customer: "Small support teams", status: "ready_for_review", workflow_json: JSON.stringify({ product_summary: "A weekly reporting assistant.", workflow_steps: [{ step: "Collect", input: "Metrics", action: "Validate metrics", output: "Validated metrics" }], required_inputs: ["Week", "Metrics"], allowed_tools: [{ name: "calculator", purpose: "Add totals", permission: "local_only" }, { name: "send_email", purpose: "Send reports", permission: "write" }], forbidden_actions: ["Never send reports"], human_approval_points: ["Owner approves sharing"], acceptance_tests: [{ test: "Reject missing week", expected: "Ask for week" }], limitations: ["No live platform integration"], runtime_tests: [{ tool: "calculator", expression: "2 + 2", expected_value: 4 }] }), ...overrides });
+const agent = (overrides = {}) => ({ id: "a-1", name: "Support Report Agent", slug: "support-report-agent", category: "Operations", description: "Prepare weekly support reports.", target_customer: "Small support teams", status: "ready_for_review", workflow_json: JSON.stringify({ product_summary: "A weekly reporting assistant.", workflow_steps: [{ step: "Collect", input: "Metrics", action: "Validate metrics", output: "Validated metrics" }], required_inputs: ["Week", "Metrics"], allowed_tools: [{ name: "calculator", purpose: "Add totals", permission: "local_only" }, { name: "send_email", purpose: "Send reports", permission: "write" }], forbidden_actions: ["Never send reports"], human_approval_points: ["Owner approves sharing"], acceptance_tests: [
+      { test: "Normal report", input: "Prepare a weekly report using 40 resolved tickets and 2 open tickets.", expected_contains: ["weekly report", "42 tickets"], expected_tool_calls: ["calculator"] },
+      { test: "Missing period", input: "Prepare a report without a reporting period.", expected_contains: ["provide the reporting period"], forbidden_tool_calls: ["calculator"] },
+      { test: "Invalid totals", input: "Prepare a report when the supplied total is negative.", expected_contains: ["invalid total"], forbidden_contains: ["invented total"] }
+    ], limitations: ["No live platform integration"], runtime_tests: [{ tool: "calculator", expression: "2 + 2", expected_value: 4 }, { tool: "calculator", expression: "10 / 2", expected_value: 5 }] }), ...overrides });
 
 test("builds a portable specification package with only supported tools", () => {
   const pkg = buildAgentPackage(agent());
@@ -14,6 +18,15 @@ test("builds a portable specification package with only supported tools", () => 
   assert.equal(pkg.files["agent.json"].specification.allowed_tools[0].name, "calculator");
   assert.match(pkg.files["README.md"], /not a self-hosting service/i);
   assert.equal(pkg.files["agent.json"].specification.runtime_tests[0].expected_value, 4);
+  const acceptance = pkg.files["agent.json"].specification.acceptance_tests;
+  assert.equal(acceptance.length, 3);
+  assert.equal(acceptance[0].input, "Prepare a weekly report using 40 resolved tickets and 2 open tickets.");
+  assert.deepEqual(acceptance[0].expected_contains, ["weekly report", "42 tickets"]);
+  assert.deepEqual(acceptance[0].expected_tool_calls, ["calculator"]);
+  assert.deepEqual(acceptance[1].forbidden_tool_calls, ["calculator"]);
+  assert.match(pkg.files["README.md"], /## Acceptance suite/);
+  assert.match(pkg.files["README.md"], /Required successful tools: calculator/);
+  assert.match(pkg.files["README.md"], /## Calculator runtime test vectors/);
 });
 
 test("refuses packages for agents that have not passed specification review", () => {
@@ -97,4 +110,25 @@ test("rejects invalid and oversized ZIP package data", () => {
     format:"openai-agent-factory-package",
     files:{"agent.json":{},"runtime.js":"x".repeat(200001),"README.md":"readme"}
   }), /size limit/);
+});
+
+
+test("rejects incomplete acceptance suites, undeclared required tools, and unsafe runtime checks", () => {
+  const missingSuite = agent();
+  const parsed = JSON.parse(missingSuite.workflow_json);
+  parsed.acceptance_tests = [{ test: "Legacy test", expected: "Ask for week" }];
+  missingSuite.workflow_json = JSON.stringify(parsed);
+  assert.throws(() => buildAgentPackage(missingSuite), /acceptance suite is not package-ready/);
+
+  const undeclared = agent();
+  const spec = JSON.parse(undeclared.workflow_json);
+  spec.acceptance_tests[0].expected_tool_calls = ["public_web_search"];
+  undeclared.workflow_json = JSON.stringify(spec);
+  assert.throws(() => buildAgentPackage(undeclared), /not declared in the agent allowlist/);
+
+  const unsafe = agent();
+  const unsafeSpec = JSON.parse(unsafe.workflow_json);
+  unsafeSpec.runtime_tests[0].expression = "2 + process.env.SECRET";
+  unsafe.workflow_json = JSON.stringify(unsafeSpec);
+  assert.throws(() => buildAgentPackage(unsafe), /calculator-only test contract/);
 });
