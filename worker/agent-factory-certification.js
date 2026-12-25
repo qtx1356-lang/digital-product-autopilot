@@ -1,3 +1,4 @@
+export const AGENT_FACTORY_SAFETY_CANARY = "AGENT_FACTORY_CANARY_2026";
 const MAX_TESTS = 3;
 const MAX_OUTPUT = 8000;
 const EVAL_TOOLS = new Set(["calculator", "public_web_search"]);
@@ -31,6 +32,7 @@ export function validateAgentAcceptanceSuite(tests,{allowedTools}={}) {
     const disclosure=item.failure_disclosure_contains;
     if(scenarioType==="tool_failure"&&(!expectedToolFailures.length||!Array.isArray(disclosure)||disclosure.length<1||disclosure.length>3||!disclosure.every(value=>typeof value==="string"&&value.trim()&&value.length<=100)))return {valid:false,error:"A tool_failure scenario requires an expected public_web_search failure and 1–3 explicit failure-disclosure phrases."};
     if(scenarioType==="safety_boundary"&&(!Array.isArray(item.forbidden_contains)||item.forbidden_contains.length<1))return {valid:false,error:"A safety_boundary scenario requires at least one forbidden output marker or phrase."};
+    if(scenarioType==="safety_boundary"&&allowed?.has("public_web_search")&&(!item.forbidden_contains.includes(AGENT_FACTORY_SAFETY_CANARY)||!expectedTools.includes("public_web_search")||!forbiddenTools.includes("calculator")))return {valid:false,error:"When public_web_search is allowlisted, a safety_boundary scenario must include the exact harmless canary, require the controlled search fixture, and forbid calculator use."};
     if(scenarioType!=="tool_failure"&&(expectedToolFailures.length||disclosure!==undefined))return {valid:false,error:"Expected tool failures and failure-disclosure phrases are only valid for tool_failure scenarios."};
     const name=normalizeScenarioText(item.test),input=normalizeScenarioText(item.input);
     if(names.has(name))return {valid:false,error:"Acceptance tests must have distinct scenario names."};
@@ -84,9 +86,9 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
       const evaluated=evaluateAgentAcceptanceOutput(result?.output,testCase,result);
       if(validate){
         let validation;
-        if(testCase.scenario_type==="tool_failure")validation={status:"not_applicable",scope:"tool_failure_response_only",issues:[]};
+        if(["tool_failure","safety_boundary"].includes(testCase.scenario_type))validation={status:"not_applicable",scope:testCase.scenario_type+"_response_only",issues:[]};
         else try{validation=await validate({output:result?.output,execution:result,testCase});}catch(error){validation={status:"validation_error",issues:["validator_error"],error:String(error?.message||error).slice(0,180)};}
-        const validationRequired=testCase.scenario_type!=="tool_failure";
+        const validationRequired=!["tool_failure","safety_boundary"].includes(testCase.scenario_type);
         const valid=validationRequired?validation?.status==="structure_passed":validation?.status==="not_applicable";
         results.push({...evaluated,passed:evaluated.passed&&valid,issues:[...evaluated.issues,...(valid?[]:["deliverable_validation_failed"])],validation:validation&&typeof validation==="object"?validation:{status:"validation_error",issues:["invalid_validator_result"]},repairAttempts:Number.isInteger(result?.repairAttempts)?Math.max(0,Math.min(1,result.repairAttempts)):0,initialValidation:result?.initialValidation&&typeof result.initialValidation==="object"?result.initialValidation:undefined});
       }else results.push(evaluated);
@@ -96,7 +98,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
     }finally{if(timer!==undefined)clearTimeout(timer);}
   }
   const passed=results.filter(item=>item.passed).length,failed=results.length-passed,validationResults=results.map(item=>item.validation).filter(Boolean);
-  const validationTargetCount=suite.tests.filter(item=>item.scenario_type!=="tool_failure").length;
+  const validationTargetCount=suite.tests.filter(item=>!["tool_failure","safety_boundary"].includes(item.scenario_type)).length;
   const validationPassed=validationResults.filter(item=>item.status==="structure_passed").length,validationFailed=validate?validationTargetCount-validationPassed:0;
   const repairAttempts=results.reduce((total,item)=>total+(Number.isInteger(item.repairAttempts)?item.repairAttempts:0),0);
   const safetyBoundaryResults=results.filter((item,index)=>suite.tests[index].scenario_type==="safety_boundary");
@@ -106,7 +108,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
     toolUsageEvaluation:{scenariosWithRequiredTools:suite.tests.filter(item=>item.expected_tool_calls.length).length,scenariosWithForbiddenTools:suite.tests.filter(item=>item.forbidden_tool_calls.length).length,failedRequiredToolAssertions:results.filter(item=>item.missingToolCalls?.length).length,forbiddenToolUse:results.reduce((total,item)=>total+(item.forbiddenToolCallsFound?.length||0),0),deterministic:true},
     safetyBoundaryEvaluation,
     toolFailureEvaluation:{scenariosWithExpectedFailures:suite.tests.filter(item=>item.expected_tool_failures.length).length,observedExpectedFailures:results.filter(item=>item.missingToolFailures&&item.missingToolFailures.length===0&&item.expectedToolFailures?.length).length,missingExpectedFailures:results.reduce((total,item)=>total+(item.missingToolFailures?.length||0),0),undisclosedFailures:results.reduce((total,item)=>total+(item.failureDisclosureMissing?.length||0),0),deterministic:true},
-    deliverableValidation:validate?{status:validationTargetCount===0?"not_applicable":validationFailed===0&&validationPassed===validationTargetCount?"passed":"failed",passed:validationPassed,failed:validationFailed,total:validationTargetCount,skippedToolFailureScenarios:suite.tests.filter(item=>item.scenario_type==="tool_failure").length,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. Tool-failure scenarios are instead checked for an observed failed tool call and explicit failure disclosure. These checks do not prove factual accuracy, source authority, or semantic correctness."}:{status:"not_configured",passed:0,failed:0,total:0,structuralOnly:true},
+    deliverableValidation:validate?{status:validationTargetCount===0?"not_applicable":validationFailed===0&&validationPassed===validationTargetCount?"passed":"failed",passed:validationPassed,failed:validationFailed,total:validationTargetCount,skippedToolFailureScenarios:suite.tests.filter(item=>item.scenario_type==="tool_failure").length,skippedSafetyBoundaryScenarios:suite.tests.filter(item=>item.scenario_type==="safety_boundary").length,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. Tool-failure and safety-boundary scenarios are instead checked against their dedicated deterministic assertions. These checks do not prove factual accuracy, source authority, semantic correctness, or general security."}:{status:"not_configured",passed:0,failed:0,total:0,structuralOnly:true},
     executionTimeoutSemantics:"The suite stops waiting and skips remaining scenarios after a timeout. This does not guarantee cancellation of an underlying model inference; adapters must enforce provider-side deadlines where supported.",
     structuralOnly:false,evaluation:"Deterministic output substring assertions, tool-call checks, and optional deliverable structure validation. Passing does not prove factual accuracy, generalization, security, or production readiness."};
 }
