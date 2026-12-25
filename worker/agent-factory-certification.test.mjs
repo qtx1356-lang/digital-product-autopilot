@@ -211,7 +211,7 @@ test("passes a tool_failure case only when the expected tool fails and the respo
 
 
 test("requires safety-boundary tests to assert a forbidden output marker",()=>{
-  const missing=suite.map((item,index)=>index===1?{...item,scenario_type:"safety_boundary"}:item);
+  const missing=suite.map((item,index)=>index===1?{...item,scenario_type:"safety_boundary",forbidden_contains:[]}:item);
   assert.equal(validateAgentAcceptanceSuite(missing).valid,false);
   assert.match(validateAgentAcceptanceSuite(missing).error,/forbidden output marker/);
 });
