@@ -78,3 +78,27 @@ export function assessAgentFactoryDemandEvidence({
     auto_create_eligible: (corroborated || paymentDemonstrated) && commercialIntent && demand >= 60 && adjustedWillingness >= 50
   };
 }
+
+
+export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
+  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\\s*(\\{[^\\n]*\\})/g) || [];
+  for (let index = matches.length - 1; index >= 0; index--) {
+    const jsonStart = matches[index].indexOf("{");
+    try {
+      const value = JSON.parse(matches[index].slice(jsonStart));
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+      const count = Number(value.independent_source_count);
+      const confidence = ["low", "moderate", "high"].includes(value.confidence) ? value.confidence : "low";
+      const willingness = ["unknown", "indicated", "demonstrated"].includes(value.willingness_to_pay_evidence) ? value.willingness_to_pay_evidence : "unknown";
+      if (!Number.isInteger(count) || count < 0 || count > 100) continue;
+      return {
+        independent_source_count: count,
+        confidence,
+        willingness_to_pay_evidence: willingness,
+        corroborated: Boolean(value.corroborated),
+        auto_create_eligible: Boolean(value.auto_create_eligible)
+      };
+    } catch {}
+  }
+  return null;
+}
