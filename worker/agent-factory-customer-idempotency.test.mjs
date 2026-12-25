@@ -83,6 +83,7 @@ test("quota consumption atomically reserves a claim once before incrementing usa
         runsUsed++;
         return { id: "credential-1", runs_used: runsUsed, max_runs: 10 };
       }
+      if (sql.includes("SELECT CASE WHEN status='active'")) return { rate_limited: 0 };
       throw new Error("Unexpected query");
     }};
   }}; }};
@@ -92,10 +93,30 @@ test("quota consumption atomically reserves a claim once before incrementing usa
   assert.ok(calls[0].sql.includes("status='running'"));
   assert.ok(calls[1].sql.includes("i.status='executing'"));
   assert.ok(calls[1].sql.includes("runs_used<max_runs"));
+  assert.ok(calls[1].sql.includes("rate_window_count<10"));
+  assert.ok(calls[1].sql.includes("rate_window_started_at"));
   assert.deepEqual(calls[0].args, ["claim-1", "credential-1"]);
   assert.deepEqual(calls[1].args, ["credential-1", "claim-1"]);
   assert.equal(await consumeClaimedCustomerCredential({ db, claim }), null);
   assert.equal(runsUsed, 2);
+});
+
+
+test("customer credential is capped at ten executions per rolling minute", async () => {
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) {
+    calls.push({sql,args});
+    return { async first() {
+      if (sql.includes("UPDATE af_customer_execution_idempotency SET status='executing'")) return {id:args[0],credential_id:args[1]};
+      if (sql.includes("UPDATE af_customer_access_credentials")) return null;
+      if (sql.includes("SELECT CASE WHEN status='active'")) return {rate_limited:1};
+      throw new Error("Unexpected query");
+    }, async run(){return {meta:{changes:0}}} };
+  }}; }};
+  const result = await consumeClaimedCustomerCredential({db,claim:{id:"claim-rate",credentialId:"credential-rate"}});
+  assert.deepEqual(result,{status:"rate_limited"});
+  assert.match(calls[1].sql,/rate_window_count<10/);
+  assert.match(calls[2].sql,/rate_window_count>=10/);
 });
 
 test("completion caches only bounded responses and valid terminal statuses", async () => {
