@@ -99,22 +99,126 @@ test("extracts only safe display fields from persisted evidence assessment", () 
     auto_create_eligible: true,
     unexpected_secret: "must not be exposed"
   });
-  assert.deepEqual(extractAgentFactoryDemandEvidenceAssessment(summary), {
-    independent_source_count: 3,
-    confidence: "high",
-    willingness_to_pay_evidence: "indicated",
-    corroborated: false,
-    auto_create_eligible: true,
-    corroborating_sources: [{
-      source: "community.example",
-      opportunity_id: "source-1",
-      url: "https://community.example/topic/1",
-      observed_at: "2026-12-20 10:00:00"
-    }]
-  });
+  const extracted = extractAgentFactoryDemandEvidenceAssessment(summary);
+  assert.equal(extracted.independent_source_count, 3);
+  assert.equal(extracted.confidence, "high");
+  assert.equal(extracted.willingness_to_pay_evidence, "indicated");
+  assert.equal(extracted.corroborated, false);
+  assert.equal(extracted.auto_create_eligible, true);
+  assert.deepEqual(extracted.corroborating_sources, [{
+    source: "community.example",
+    opportunity_id: "source-1",
+    url: "https://community.example/topic/1",
+    observed_at: "2026-12-20 10:00:00"
+  }]);
+  assert.deepEqual(extracted.source_claims, []);
+  assert.deepEqual(extracted.claim_evidence_counts, {});
+  assert.equal(extracted.counter_signals_present, false);
 });
 
 test("returns no display assessment for truncated or malformed metadata", () => {
   assert.equal(extractAgentFactoryDemandEvidenceAssessment("Demand evidence assessment: {truncated"), null);
   assert.equal(extractAgentFactoryDemandEvidenceAssessment("No assessment stored"), null);
+});
+
+
+test("labels firsthand problem reports, workarounds and quantified costs per source", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation problem",
+    sourceText: "I spend 4 hours each week manually reconciling orders in Excel. We lose 12 orders every month because the process is slow.",
+    url: "https://community.example/topic/1"
+  });
+  const claims = result.source_claims[0].claims;
+  assert.ok(claims.firsthand_problem_report?.length);
+  assert.ok(claims.existing_workaround?.length);
+  assert.ok(claims.quantified_cost?.length);
+  assert.equal(result.claim_evidence_counts.firsthand_problem_report, 2);
+  assert.equal(result.claim_evidence_counts.existing_workaround, 1);
+  assert.equal(result.claim_evidence_counts.quantified_cost, 2);
+});
+
+test("hypothetical enthusiasm is recorded separately and never becomes buying evidence", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order automation idea",
+    sourceText: "I would buy a tool that makes order reconciliation easier. It sounds useful.",
+    url: "https://community.example/topic/2",
+    modelWillingnessScore: 95
+  });
+  assert.ok(result.source_claims[0].claims.hypothetical_interest?.length);
+  assert.equal(result.willingness_to_pay_evidence, "unknown");
+  assert.equal(result.adjusted_willingness_to_pay_score, 20);
+  assert.equal(result.auto_create_eligible, false);
+});
+
+test("preserves counter-signals alongside positive problem and workaround evidence", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation",
+    sourceText: "I spend 3 hours each week manually reconciling orders in a spreadsheet. We no longer need a paid tool because a free alternative already solves this.",
+    url: "https://community.example/topic/3"
+  });
+  const claims = result.source_claims[0].claims;
+  assert.ok(claims.firsthand_problem_report?.length);
+  assert.ok(claims.existing_workaround?.length);
+  assert.ok(result.claim_evidence_counts.quantified_cost >= 1);
+  assert.ok(claims.counter_signal?.length);
+  assert.equal(result.counter_signals_present, true);
+  assert.ok(result.claim_evidence_counts.counter_signal >= 1);
+});
+
+test("keeps claim snippets bounded and treats source markup as inert text", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation",
+    sourceText: "I spend <script>3</script> hours manually reconciling orders and the process fails." ,
+    url: "https://community.example/topic/4"
+  });
+  const snippet = result.source_claims[0].claims.firsthand_problem_report[0];
+  assert.ok(snippet.length <= 180);
+  assert.ok(snippet.includes("<script>"));
+});
+
+test("extractor allowlists claim categories and bounds untrusted source metadata", () => {
+  const summary = "Demand evidence assessment: " + JSON.stringify({
+    independent_source_count: 1,
+    confidence: "low",
+    willingness_to_pay_evidence: "unknown",
+    source_claims: [{
+      source: "community.example",
+      url: "https://community.example/topic/1?token=secret",
+      observed_at: "2026-12-25",
+      claims: {
+        firsthand_problem_report: ["I spend 3 hours manually reconciling orders."],
+        made_up_category: ["secret"],
+        counter_signal: ["A free alternative already solved this."]
+      },
+      private_token: "never expose"
+    }],
+    claim_evidence_counts: { firsthand_problem_report: 1, counter_signal: 1, made_up_category: 99 },
+    counter_signals_present: true
+  });
+  const extracted = extractAgentFactoryDemandEvidenceAssessment(summary);
+  assert.deepEqual(extracted.source_claims, [{
+    source: "community.example",
+    claims: {
+      firsthand_problem_report: ["I spend 3 hours manually reconciling orders."],
+      counter_signal: ["A free alternative already solved this."]
+    }
+  }]);
+  assert.deepEqual(extracted.claim_evidence_counts, { firsthand_problem_report: 1, counter_signal: 1 });
+  assert.equal(extracted.counter_signals_present, true);
+});
+
+
+test("counter-signals temper confidence without changing the existing creation gate", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation pilot",
+    sourceText: source + " We already paid for a pilot last month. We no longer need this because a free alternative solved the problem.",
+    url: "https://example.com/current",
+    priorEvidence: prior,
+    modelDemandScore: 75,
+    modelWillingnessScore: 92
+  });
+  assert.equal(result.counter_signals_present, true);
+  assert.equal(result.evidence_balance, "mixed");
+  assert.equal(result.confidence, "moderate");
+  assert.equal(result.auto_create_eligible, true);
 });

@@ -70,8 +70,28 @@
       const url=safeEvidenceUrl(source.url);
       return '<li><b>'+esc(source.source)+'</b> · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open source record</a>':'source URL unavailable')+' · record added '+esc(source.observed_at||"date unavailable")+'</li>';
     }).join(""):'<li>No additional independent source records were stored for this assessment.</li>';
+    const categoryLabels={
+      firsthand_problem_report:"Firsthand problem report",
+      existing_workaround:"Existing workaround",
+      quantified_cost:"Quantified time, money or volume",
+      buying_signal:"Commercial / buying signal",
+      hypothetical_interest:"Hypothetical interest",
+      counter_signal:"Counter-signal"
+    };
+    const claimSources=Array.isArray(assessment?.source_claims)?assessment.source_claims:[];
+    const claimEvidence=claimSources.map(source=>{
+      const groups=Object.entries(source.claims||{}).filter(([key,items])=>categoryLabels[key]&&Array.isArray(items)&&items.length);
+      if(!groups.length)return "";
+      const heading=esc(source.source||"Source");
+      const snippets=groups.map(([key,items])=>'<li><b>'+esc(categoryLabels[key])+'</b><ul>'+items.slice(0,2).map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul></li>').join("");
+      return '<section class="claim-source"><b>'+heading+'</b>'+ (source.observed_at?' · record added '+esc(source.observed_at):"")+'<ul>'+snippets+'</ul></section>';
+    }).filter(Boolean).join("");
+    const totals=assessment?.claim_evidence_counts||{};
+    const countSummary=Object.entries(categoryLabels).filter(([key])=>Number(totals[key]||0)>0).map(([key,label])=>esc(label)+": "+Number(totals[key])).join(" · ");
+    const claims=claimEvidence?'<b>Claim-level evidence (heuristic extraction)</b>'+ (countSummary?'<p class="claim-counts">'+countSummary+'</p>':"")+claimEvidence:'<p>No claim-level evidence phrases were detected in the stored source text.</p>';
+    const counterWarning=assessment?.counter_signals_present?'<p class="claim-warning"><b>Contradictory evidence detected.</b> Review the counter-signals alongside positive reports; they are not averaged away.</p>':"";
     const raw=String(opportunity.evidence_summary||"No evidence notes stored.");
-    return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul><b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Supporting source links are capped at two examples. Record-added dates are not necessarily publication dates. Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand; open source pages to confirm context and publication dates.</small></div></details>';
+    return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul>'+claims+counterWarning+'<b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Claim labels are conservative pattern-based screening hints, not verified facts or proof that a source supports a claim. Snippets are untrusted source text. Supporting source links are capped at two examples. Record-added dates are not necessarily publication dates. Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand; open source pages to confirm context and publication dates.</small></div></details>';
   }
 
   function render(){
@@ -101,7 +121,7 @@
     $("#interest-list").querySelectorAll("[data-mark-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.markInterest,"notified")));
     $("#interest-list").querySelectorAll("[data-unsubscribe-interest]").forEach(button=>button.addEventListener("click",()=>updateInterest(button.dataset.unsubscribeInterest,"unsubscribed")));
 
-    $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>{const evidence=o.demand_evidence;const evidenceText=evidence?" · "+evidence.independent_source_count+" independent sources · "+evidence.confidence+" heuristic confidence · WTP "+evidence.willingness_to_pay_evidence:" · evidence assessment unavailable";return '<div class="record opportunity-record"><div><b>'+esc(o.problem)+'</b><p>'+esc(o.audience||"Audience not specified")+evidenceText+'</p><span class="pill">'+esc(o.status)+" · demand "+esc(o.demand_score)+" · differentiation "+esc(o.competition_score)+" · WTP evidence score "+esc(o.willingness_to_pay_score)+'</span>'+renderOpportunityEvidence(o)+'</div></div>';}).join(""):'<div class="empty">No opportunities saved yet.</div>';
+    $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>{const evidence=o.demand_evidence;const evidenceText=evidence?" · "+evidence.independent_source_count+" independent sources · "+evidence.confidence+" heuristic confidence"+(evidence.evidence_balance==="mixed"?" · mixed evidence":"")+(evidence.evidence_balance==="unresolved"?" · evidence unresolved":"")+" · WTP "+evidence.willingness_to_pay_evidence:" · evidence assessment unavailable";return '<div class="record opportunity-record"><div><b>'+esc(o.problem)+'</b><p>'+esc(o.audience||"Audience not specified")+evidenceText+'</p><span class="pill">'+esc(o.status)+" · demand "+esc(o.demand_score)+" · differentiation "+esc(o.competition_score)+" · WTP evidence score "+esc(o.willingness_to_pay_score)+'</span>'+renderOpportunityEvidence(o)+'</div></div>';}).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button>'+(db.promotionQueueAvailable?'<button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>':""))).join(""):'<div class="empty">No promotion drafts yet.</div>';
     $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status+" · "+q.timing_label+(q.overdue_minutes>0?" ("+q.overdue_minutes+" min elapsed)":""),q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     $("#promotion-channel-summary").innerHTML=!db.promotionAnalyticsAvailable?'<div class="empty">Channel comparison is awaiting migration 0026.</div>':!db.promotionChannelSummaryAvailable?'<div class="empty">Channel comparison is temporarily unavailable.</div>':db.promotionChannelSummary.length?db.promotionChannelSummary.map(m=>row(m.channel,m.campaigns+" campaigns · "+m.campaigns_with_metrics+" with metrics · "+Number(m.impressions||0).toLocaleString()+" impressions · "+Number(m.clicks||0).toLocaleString()+" clicks · "+(Number(m.ctr||0)*100).toFixed(1)+"% CTR · "+Number(m.conversions||0).toLocaleString()+" conversions · "+(m.cost_per_conversion_minor==null?"CPA n/a":m.cost_per_conversion_minor.toLocaleString()+" minor-unit CPA"),"Channel comparison")).join(""):'<div class="empty">No approved campaign channels yet.</div>';
