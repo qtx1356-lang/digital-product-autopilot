@@ -1,7 +1,7 @@
 const MAX_TESTS = 3;
 const MAX_OUTPUT = 8000;
 const EVAL_TOOLS = new Set(["calculator", "public_web_search"]);
-function normalizeScenarioText(value) { return String(value || "").toLowerCase().replace(/\\s+/g, " ").trim(); }
+function normalizeScenarioText(value) { return String(value || "").toLowerCase().replace(/\s+/g, " ").trim(); }
 function phrasesConflict(expected, forbidden) { const left=normalizeScenarioText(expected),right=normalizeScenarioText(forbidden);return left===right||left.includes(right)||right.includes(left); }
 function normalizeToolNames(value,label) {
   if(value===undefined)return [];
