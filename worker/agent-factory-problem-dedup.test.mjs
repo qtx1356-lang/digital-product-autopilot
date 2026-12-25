@@ -32,7 +32,7 @@ test("keeps similar wording separate when the underlying workflow is different",
 test("routes ambiguous overlap to review instead of suppressing it as a duplicate", () => {
   const result = classifyAgentFactoryProblemOverlap(candidate, { opportunities: [{
     id: "possible", problem: "Retailer order matching and payment exception management", audience: "Retail businesses",
-    evidence_summary: "Match orders and payments, review transaction exceptions."
+    evidence_summary: "Match orders and payments."
   }] });
   if (result.match) assert.equal(result.decision, "review");
   else assert.equal(result.decision, "distinct");
