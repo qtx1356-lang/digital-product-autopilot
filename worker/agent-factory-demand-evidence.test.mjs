@@ -14,7 +14,7 @@ test("counts corroboration only across distinct source communities", () => {
   assert.equal(result.corroborated, true);
   assert.deepEqual(result.corroborating_sources.map(item => item.source).sort(), ["community.shopify.com", "reddit.com/r/ecommerce"].sort());
   assert.ok(result.corroborating_sources.every(item => item.url.startsWith("https://")));
-  assert.ok(result.corroborating_sources.every(item => item.opportunity_id && item.observed_at));
+  assert.ok(result.corroborating_sources.every(item => item.id && item.observed_at));
 });
 
 test("does not count duplicate posts from the same Reddit community as independent", () => {
