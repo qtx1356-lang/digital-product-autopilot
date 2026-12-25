@@ -251,8 +251,8 @@ test("keeps distinct firsthand reports independent even when they describe the s
     url: "https://retailer-one.example/post",
     priorEvidence: [{
       id: "different-experience",
-      problem: "Our team spends several hours each week matching customer payments to orders and correcting refund errors.",
-      evidence_summary: "We built a spreadsheet to track orders from multiple sales channels.",
+      problem: "We manually reconcile orders and refund errors for our store each week and the work still takes hours.",
+      evidence_summary: "A spreadsheet tracks each payment exception separately.",
       evidence_url: "https://retailer-two.example/topic",
       created_at: new Date().toISOString()
     }]
