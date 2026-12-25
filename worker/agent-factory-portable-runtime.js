@@ -166,19 +166,20 @@ export function createAgentRuntime(manifest, adapters = {}) {
   const allowed = validateManifest(manifest);
   const hostInstructions = adapters.instructions === undefined ? "" : adapters.instructions;
   if (typeof hostInstructions !== "string" || hostInstructions.length > 4000) throw new Error("Host runtime instructions must be text of at most 4,000 characters.");
+  // Correction feedback is trusted only when supplied by the host at runtime construction,
+  // never through per-task options that an end user can control.
+  const hostRevisionFeedback = adapters.revisionFeedback === undefined ? "" : adapters.revisionFeedback;
+  if (typeof hostRevisionFeedback !== "string" || hostRevisionFeedback.length > 1600) throw new Error("Host correction feedback must be text of at most 1,600 characters.");
   if (typeof adapters.generate !== "function") throw new Error("A trusted model generate adapter is required.");
   const search = adapters.tools && adapters.tools.public_web_search;
   if (allowed.has("public_web_search") && typeof search !== "function") {
     throw new Error("A host-provided read-only public_web_search adapter is required.");
   }
   return {
-    async run(input, options = {}) {
+    async run(input) {
       if (typeof input !== "string" || !input.trim() || input.length > 4000) {
         throw new Error("Task input must be non-empty plain text of at most 4,000 characters.");
       }
-      if (!options || typeof options !== "object" || Array.isArray(options) || Object.keys(options).some(key => key !== "revisionFeedback")) throw new Error("Runtime options are invalid.");
-      const revisionFeedback = options.revisionFeedback === undefined ? "" : options.revisionFeedback;
-      if (typeof revisionFeedback !== "string" || revisionFeedback.length > 1600) throw new Error("Revision feedback must be text of at most 1,600 characters.");
       const spec = manifest.specification;
       const system = [
         "You are a bounded assistant operating from the supplied agent specification.",
@@ -193,7 +194,7 @@ export function createAgentRuntime(manifest, adapters = {}) {
         "Limitations: " + JSON.stringify(spec.limitations || []).slice(0, 2000),
         "Allowed tools: " + JSON.stringify([...allowed]),
         hostInstructions ? "Trusted host execution contract:\n" + hostInstructions : "",
-        revisionFeedback ? "Trusted host-generated correction instructions (validation feedback only):\n" + revisionFeedback : ""
+        hostRevisionFeedback ? "Trusted host-generated correction instructions (validation feedback only):\n" + hostRevisionFeedback : ""
       ].join("\n");
       const first = await adapters.generate({ system, user: input.trim() });
       const firstText = typeof first === "string" ? first : String(first && first.text || "");
