@@ -4,6 +4,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { selectAgentFactoryResearchQueries } from "./agent-factory-research.js";
 import { buildAgentFactoryResearchBrief } from "./agent-factory-research-brief.js";
 import { assessAgentFactoryDemandEvidence, extractAgentFactoryDemandEvidenceAssessment } from "./agent-factory-demand-evidence.js";
+import { classifyAgentFactoryProblemOverlap } from "./agent-factory-problem-dedup.js";
 import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js";
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
@@ -1950,6 +1951,18 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
     const originalSourceText = await fetchOriginalAgentFactorySource(candidate.url);
     if (!originalSourceText || originalSourceText.length < 180) { summary.errors.push("Original source unavailable or too short: " + candidate.url.slice(0,100)); continue; }
     if (!isRelevantAgentFactorySearchResult(candidate.query,candidate.title,originalSourceText,candidate.url)) { summary.errors.push("Rejected after original-source verification: " + candidate.url.slice(0,100)); continue; }
+    const [existingOpportunityRows, existingAgentRows] = await Promise.all([
+      env.DB.prepare("SELECT id,problem,audience,evidence_summary FROM af_opportunities WHERE created_at >= datetime('now','-180 days') ORDER BY created_at DESC LIMIT 150").all(),
+      env.DB.prepare("SELECT id,name,category,description,target_customer,workflow_json,status FROM af_agents WHERE status NOT IN ('failed','archived') ORDER BY updated_at DESC LIMIT 150").all()
+    ]);
+    const overlap = classifyAgentFactoryProblemOverlap({
+      problem: candidate.title,
+      audience: "To validate from original source",
+      workflow: originalSourceText
+    }, {
+      opportunities: existingOpportunityRows.results || [],
+      agents: existingAgentRows.results || []
+    });
     candidate.originalSourceText = originalSourceText.slice(0,12000);
     let demand = 0, competition = 0, willingness = 0, status = "research_candidate";
     let rationale = "Unscored public search lead. Verify the original page and buyer intent.";
@@ -1979,11 +1992,13 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
     const evidenceAssessment = assessAgentFactoryDemandEvidence({ title: candidate.title, sourceText: candidate.originalSourceText, url: candidate.url, priorEvidence: priorEvidenceRows.results || [], modelDemandScore: demand, modelWillingnessScore: willingness });
     willingness = evidenceAssessment.adjusted_willingness_to_pay_score;
     const id = crypto.randomUUID();
-    const evidence = ("Demand evidence assessment: " + JSON.stringify(evidenceAssessment) + "\nSearch query: " + candidate.query.slice(0,180) + "\nOriginal source verified: yes\nOriginal listing evidence: " + candidate.originalSourceText.slice(0,420) + "\nAI assessment: " + rationale.slice(0,220) + "\nNote: preliminary research only; validate demand and willingness to pay.").slice(0,2000);
+    const overlapNote = overlap.match ? "Problem overlap assessment: " + JSON.stringify(overlap) : "";
+    if (overlap.match && overlap.decision !== "distinct") status = overlap.decision === "duplicate" ? "duplicate_candidate" : "duplicate_review";
+    const evidence = ("Demand evidence assessment: " + JSON.stringify(evidenceAssessment) + (overlapNote ? "\\n" + overlapNote : "") + "\nSearch query: " + candidate.query.slice(0,180) + "\nOriginal source verified: yes\nOriginal listing evidence: " + candidate.originalSourceText.slice(0,420) + "\nAI assessment: " + rationale.slice(0,220) + "\nNote: preliminary research only; validate demand and willingness to pay.").slice(0,2000);
     await env.DB.prepare("INSERT INTO af_opportunities (id,problem,audience,evidence_url,evidence_summary,demand_score,competition_score,willingness_to_pay_score,status) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,candidate.title,"To validate from original source",candidate.url,evidence,demand,competition,willingness,status).run();
     summary.saved++;
     // Auto-create at most two research-derived specifications per UTC day. Require independent corroboration and explicit commercial evidence; owner review remains mandatory.
-    if (autoCreatedToday < 2 && evidenceAssessment.auto_create_eligible && competition >= 45) {
+    if (autoCreatedToday < 2 && !overlap.match && evidenceAssessment.auto_create_eligible && competition >= 45) {
       const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
       const name = candidate.title.replace(/\s+/g," ").trim().slice(0,88) || "Research-derived AI assistant";
       const slug = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
