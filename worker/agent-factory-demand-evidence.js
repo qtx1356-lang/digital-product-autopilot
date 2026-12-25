@@ -152,8 +152,11 @@ export function assessAgentFactoryDemandEvidence({
   const demand = Math.max(0, Math.min(100, Math.round(Number(modelDemandScore) || 0)));
   const modelWillingness = Math.max(0, Math.min(100, Math.round(Number(modelWillingnessScore) || 0)));
   const adjustedWillingness = Math.min(modelWillingness, willingnessCap);
-  const confidence = corroborated && commercialIntent ? "high" : corroborated || commercialIntent ? "moderate" : "low";
+  const baseConfidence = corroborated && commercialIntent ? "high" : corroborated || commercialIntent ? "moderate" : "low";
   const counterSignalsPresent = Boolean(claimTotals.counter_signal);
+  // Contradictory evidence tempers the displayed confidence without changing the score or auto-create gate.
+  const confidence = counterSignalsPresent && baseConfidence === "high" ? "moderate" : baseConfidence;
+  const evidenceBalance = counterSignalsPresent ? "mixed" : Object.keys(claimTotals).length ? "supporting_only" : "unresolved";
 
   return {
     independent_source_count: independentSourceCount,
@@ -161,6 +164,7 @@ export function assessAgentFactoryDemandEvidence({
     source_claims: sourceClaims.slice(0, 2),
     claim_evidence_counts: claimTotals,
     counter_signals_present: counterSignalsPresent,
+    evidence_balance: evidenceBalance,
     corroborated,
     willingness_to_pay_evidence: willingnessEvidence,
     willingness_to_pay_score_cap: willingnessCap,
@@ -230,7 +234,8 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
         corroborating_sources: corroboratingSources,
         source_claims: sourceClaims,
         claim_evidence_counts: claimCounts,
-        counter_signals_present: Boolean(value.counter_signals_present)
+        counter_signals_present: Boolean(value.counter_signals_present),
+        evidence_balance: ["mixed", "supporting_only", "unresolved"].includes(value.evidence_balance) ? value.evidence_balance : (value.counter_signals_present ? "mixed" : "unresolved")
       };
     } catch {}
   }
