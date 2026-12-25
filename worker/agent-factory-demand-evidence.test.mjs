@@ -168,7 +168,7 @@ test("preserves counter-signals alongside positive problem and workaround eviden
 test("keeps claim snippets bounded and treats source markup as inert text", () => {
   const result = assessAgentFactoryDemandEvidence({
     title: "Order reconciliation",
-    sourceText: "I spend 2 hours every day manually reconciling orders. <script>alert('x')</script>",
+    sourceText: "I spend <script>3</script> hours manually reconciling orders and the process fails." ,
     url: "https://community.example/topic/4"
   });
   const snippet = result.source_claims[0].claims.firsthand_problem_report[0];
@@ -198,8 +198,6 @@ test("extractor allowlists claim categories and bounds untrusted source metadata
   const extracted = extractAgentFactoryDemandEvidenceAssessment(summary);
   assert.deepEqual(extracted.source_claims, [{
     source: "community.example",
-    url: "https://community.example/topic/1",
-    observed_at: "2026-12-25",
     claims: {
       firsthand_problem_report: ["I spend 3 hours manually reconciling orders."],
       counter_signal: ["A free alternative already solved this."]
