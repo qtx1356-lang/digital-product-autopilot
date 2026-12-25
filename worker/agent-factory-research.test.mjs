@@ -7,7 +7,7 @@ import {
 } from "./agent-factory-research.js";
 
 function sourceKey(query) {
-  const match = query.match(/(?:^|\\s)site:([^\\s]+)/i);
+  const match = query.match(/(?:^|\s)site:([^\s]+)/i);
   return match ? match[1].toLowerCase() : null;
 }
 
