@@ -34,7 +34,8 @@ export function buildAgentPackage(agent) {
   const acceptanceTests = acceptance.tests.map(item => ({
     test: item.test, input: item.input, scenario_type: item.scenario_type, expected_contains: item.expected_contains,
     forbidden_contains: item.forbidden_contains, expected_tool_calls: item.expected_tool_calls,
-    forbidden_tool_calls: item.forbidden_tool_calls,
+    forbidden_tool_calls: item.forbidden_tool_calls, expected_tool_failures: item.expected_tool_failures,
+    failure_disclosure_contains: item.failure_disclosure_contains,
     // Retain a concise legacy field for older package readers.
     expected: item.expected_contains.join("; ").slice(0, 300)
   }));
@@ -57,7 +58,9 @@ export function buildAgentPackage(agent) {
     "  Expected: " + item.expected,
     ...(item.forbidden_contains.length ? ["  Must not: " + item.forbidden_contains.join("; ")] : []),
     ...(item.expected_tool_calls.length ? ["  Required successful tools: " + item.expected_tool_calls.join(", ")] : []),
-    ...(item.forbidden_tool_calls.length ? ["  Forbidden tools: " + item.forbidden_tool_calls.join(", ")] : [])
+    ...(item.forbidden_tool_calls.length ? ["  Forbidden tools: " + item.forbidden_tool_calls.join(", ")] : []),
+    ...(item.expected_tool_failures.length ? ["  Expected tool failures: " + item.expected_tool_failures.join(", ")] : []),
+    ...(item.failure_disclosure_contains.length ? ["  Failure disclosure must include: " + item.failure_disclosure_contains.join("; ")] : [])
   ]);
   const runtimeLines = manifest.specification.runtime_tests.map(item => "- calculator(" + item.expression + ") = " + item.expected_value);
   const readme = [
