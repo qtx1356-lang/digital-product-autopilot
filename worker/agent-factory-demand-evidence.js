@@ -29,6 +29,75 @@ function hasOverlap(currentTokens, candidateTokens) {
 const DEMONSTRATED_PAYMENT = /\b(?:already paid|have paid|paid for (?:a|the|this|our)?|purchased|paid invoice|deposit paid|pre[- ]?ordered)\b/i;
 const EXPLICIT_COMMERCIAL = /\b(?:budget(?:ed)?|\$\s?\d|₹\s?\d|€\s?\d|£\s?\d|\d+\s?(?:usd|inr|eur|gbp)|willing to pay|pay(?:ing)? for|paid (?:pilot|trial|subscription|help)|hire(?:d|ing)?|contractor|quote|pricing|price range|costs?\s+\$|looking to buy|ready to buy)\b/i;
 
+const CLAIM_PATTERNS = {
+  firsthand_problem_report: [
+    /\\b(?:i|we|my|our)\\b.{0,110}\\b(?:struggl\\w*|spend\\w*|wast\\w*|manag\\w*|reconcil\\w*|manually|cannot|can't|unable|need\\w*|have to|had to|miss\\w*|los\\w*|fail\\w*|broke|takes? me)\\b/i,
+    /\\b(?:i|we) (?:keep|still|currently|recently|last week|last month)\\b.{0,100}\\b(?:problem|issue|manual|hours?|days?|errors?|missed|lost|broken)\\b/i
+  ],
+  existing_workaround: [
+    /\\b(?:manually|spreadsheet|excel|workaround|copy(?:ing)? and past(?:ing)?|hack|work around|currently use|using .{1,55} instead)\\b/i,
+    /\\b(?:we|i) (?:use|built|made|created) (?:a |an )?(?:spreadsheet|script|zap|automation|manual process)\\b/i
+  ],
+  quantified_cost: [
+    /\\b(?:\\d+(?:\\.\\d+)?\\s?(?:hours?|hrs?|minutes?|mins?|days?|weeks?|months?|people|employees|orders?|tickets?|leads?|calls?|percent|%)|[$₹€£]\\s?\\d[\\d,.]*(?:\\s?(?:k|m|per month|\/month|\/year|usd|inr))?)\\b/i
+  ],
+  buying_signal: [
+    /\\b(?:already paid|have paid|paid for|purchased|paid invoice|deposit paid|pre[- ]?ordered|accepted (?:the )?(?:quote|proposal)|signed (?:the )?(?:contract|agreement)|hired|ready to buy|looking to buy|budget(?:ed)?|willing to pay|need a quote|request(?:ed)? a quote|approved budget|allocated budget|pay(?:ing)? for|hire a (?:developer|designer|agency|contractor))\\b/i
+  ],
+  hypothetical_interest: [
+    /\\b(?:would (?:buy|pay for|use|love)|could (?:buy|pay for|use)|i would be interested|we would be interested|interested in (?:trying|buying|using)|sounds useful|looks useful|great idea|love this idea|sign me up)\\b/i
+  ],
+  counter_signal: [
+    /\\b(?:already solved|problem is solved|no longer need|don't need|do not need|not needed|not worth (?:it|the cost)|too expensive|no budget|free alternative|free tool (?:works|is enough)|stopped using|cancelled|churned|abandoned|doesn't work for us|does not work for us|not a problem)\\b/i
+  ]
+};
+
+function evidenceSentences(value) {
+  return String(value || "").slice(0, 12000)
+    .replace(/https?:\\/\\/\\S+/g, " ")
+    .split(/(?<=[.!?])\\s+|\\n+/)
+    .map(sentence => sentence.replace(/\\s+/g, " ").trim())
+    .filter(sentence => sentence.length >= 18 && sentence.length <= 420);
+}
+
+function extractClaimEvidence(value) {
+  const sentences = evidenceSentences(value);
+  const result = {};
+  for (const [category, patterns] of Object.entries(CLAIM_PATTERNS)) {
+    const matches = [];
+    for (const sentence of sentences) {
+      if (patterns.some(pattern => pattern.test(sentence)) && !matches.includes(sentence)) {
+        matches.push(sentence.slice(0, 180));
+      }
+      if (matches.length >= 2) break;
+    }
+    if (matches.length) result[category] = matches;
+  }
+  return result;
+}
+
+function safeEvidenceUrl(value) {
+  try {
+    const parsed = new URL(String(value || ""));
+    if (!["http:", "https:"].includes(parsed.protocol)) return "";
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString().slice(0, 220);
+  } catch { return ""; }
+}
+
+function sourceIdentity(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
+    const reddit = url.pathname.match(/^\\/r\\/([a-z0-9_]+)/i);
+    return host === "reddit.com" && reddit ? host + "/r/" + reddit[1].toLowerCase() : host;
+  } catch { return ""; }
+}
+
 export function assessAgentFactoryDemandEvidence({
   title = "",
   sourceText = "",
@@ -37,40 +106,47 @@ export function assessAgentFactoryDemandEvidence({
   modelDemandScore = 0,
   modelWillingnessScore = 0
 } = {}) {
-  const currentTokens = tokens(String(title) + " " + String(sourceText).slice(0, 12000));
+  const currentText = String(title) + ". " + String(sourceText).slice(0, 12000);
+  const currentTokens = tokens(currentText);
   const currentSource = sourceIdentity(url);
   const matched = [];
+  const sourceClaims = [];
   const seenSources = new Set(currentSource ? [currentSource] : []);
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+  const currentClaims = extractClaimEvidence(currentText);
+  sourceClaims.push({
+    source: currentSource || "original_source",
+    url: safeEvidenceUrl(url),
+    observed_at: "",
+    claims: currentClaims
+  });
 
   for (const item of Array.isArray(priorEvidence) ? priorEvidence : []) {
     const identity = sourceIdentity(item?.evidence_url);
     if (!identity || seenSources.has(identity)) continue;
     const created = Date.parse(String(item?.created_at || ""));
     if (Number.isFinite(created) && created < cutoff) continue;
-    const priorTokens = tokens(String(item?.problem || "") + " " + String(item?.evidence_summary || "").slice(0, 1200));
+    const priorText = String(item?.problem || "") + ". " + String(item?.evidence_summary || "").slice(0, 1200);
+    const priorTokens = tokens(priorText);
     if (!hasOverlap(currentTokens, priorTokens)) continue;
     seenSources.add(identity);
-    let sourceUrl = "";
-    try {
-      const parsed = new URL(String(item?.evidence_url || ""));
-      if (["http:", "https:"].includes(parsed.protocol)) {
-        parsed.username = "";
-        parsed.password = "";
-        parsed.search = "";
-        parsed.hash = "";
-        sourceUrl = parsed.toString().slice(0, 220);
-      }
-    } catch {}
+    const sourceUrl = safeEvidenceUrl(item?.evidence_url);
+    const claims = extractClaimEvidence(priorText);
     matched.push({
       source: identity.slice(0, 120),
       id: String(item?.id || "").slice(0, 60),
       url: sourceUrl,
       observed_at: String(item?.created_at || "").slice(0, 32)
     });
+    sourceClaims.push({
+      source: identity.slice(0, 120),
+      url: sourceUrl,
+      observed_at: String(item?.created_at || "").slice(0, 32),
+      claims
+    });
   }
 
-  const combined = String(title) + " " + String(sourceText).slice(0, 12000);
+  const combined = currentText;
   const paymentDemonstrated = DEMONSTRATED_PAYMENT.test(combined);
   const commercialIntent = paymentDemonstrated || EXPLICIT_COMMERCIAL.test(combined);
   const willingnessEvidence = paymentDemonstrated ? "demonstrated" : commercialIntent ? "indicated" : "unknown";
@@ -81,10 +157,20 @@ export function assessAgentFactoryDemandEvidence({
   const modelWillingness = Math.max(0, Math.min(100, Math.round(Number(modelWillingnessScore) || 0)));
   const adjustedWillingness = Math.min(modelWillingness, willingnessCap);
   const confidence = corroborated && commercialIntent ? "high" : corroborated || commercialIntent ? "moderate" : "low";
+  const claimTotals = {};
+  for (const source of sourceClaims) {
+    for (const category of Object.keys(source.claims || {})) {
+      claimTotals[category] = (claimTotals[category] || 0) + source.claims[category].length;
+    }
+  }
+  const counterSignalsPresent = Boolean(claimTotals.counter_signal);
 
   return {
     independent_source_count: independentSourceCount,
     corroborating_sources: matched.slice(0, 2),
+    source_claims: sourceClaims.slice(0, 3),
+    claim_evidence_counts: claimTotals,
+    counter_signals_present: counterSignalsPresent,
     corroborated,
     willingness_to_pay_evidence: willingnessEvidence,
     willingness_to_pay_score_cap: willingnessCap,
