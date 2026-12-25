@@ -75,6 +75,6 @@ export function assessAgentFactoryDemandEvidence({
     adjusted_willingness_to_pay_score: adjustedWillingness,
     confidence,
     demand_score: demand,
-    auto_create_eligible: corroborated && commercialIntent && demand >= 60 && adjustedWillingness >= 50
+    auto_create_eligible: (corroborated || paymentDemonstrated) && commercialIntent && demand >= 60 && adjustedWillingness >= 50
   };
 }
