@@ -206,3 +206,19 @@ test("extractor allowlists claim categories and bounds untrusted source metadata
   assert.deepEqual(extracted.claim_evidence_counts, { firsthand_problem_report: 1, counter_signal: 1 });
   assert.equal(extracted.counter_signals_present, true);
 });
+
+
+test("counter-signals temper confidence without changing the existing creation gate", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation pilot",
+    sourceText: source + " We already paid for a pilot last month. We no longer need this because a free alternative solved the problem.",
+    url: "https://example.com/current",
+    priorEvidence: prior,
+    modelDemandScore: 75,
+    modelWillingnessScore: 92
+  });
+  assert.equal(result.counter_signals_present, true);
+  assert.equal(result.evidence_balance, "mixed");
+  assert.equal(result.confidence, "moderate");
+  assert.equal(result.auto_create_eligible, true);
+});
