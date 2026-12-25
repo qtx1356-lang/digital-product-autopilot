@@ -26,8 +26,8 @@ function hasOverlap(currentTokens, candidateTokens) {
   return common >= 3 && common / Math.min(currentTokens.size, candidateTokens.size) >= 0.42;
 }
 
-const DEMONSTRATED_PAYMENT = /\b(?:paid (?:pilot|trial|subscription|for|customer)|already pay(?:ing)?|purchased|purchase(?:d)?|paid invoice|deposit paid|pre[- ]?order(?:ed)?)\b/i;
-const EXPLICIT_COMMERCIAL = /\b(?:budget(?:ed)?|\$\s?\d|₹\s?\d|€\s?\d|£\s?\d|\d+\s?(?:usd|inr|eur|gbp)|willing to pay|pay(?:ing)? for|paid help|hire(?:d|ing)?|contractor|quote|pricing|price range|costs?\s+\$|looking to buy|ready to buy)\b/i;
+const DEMONSTRATED_PAYMENT = /\b(?:already paid|have paid|paid for (?:a|the|this|our)?|purchased|paid invoice|deposit paid|pre[- ]?ordered)\b/i;
+const EXPLICIT_COMMERCIAL = /\b(?:budget(?:ed)?|\$\s?\d|₹\s?\d|€\s?\d|£\s?\d|\d+\s?(?:usd|inr|eur|gbp)|willing to pay|pay(?:ing)? for|paid (?:pilot|trial|subscription|help)|hire(?:d|ing)?|contractor|quote|pricing|price range|costs?\s+\$|looking to buy|ready to buy)\b/i;
 
 export function assessAgentFactoryDemandEvidence({
   title = "",
