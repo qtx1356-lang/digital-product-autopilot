@@ -1893,11 +1893,20 @@ async function rescoreUnscoredAgentFactoryOpportunities(env, limit = 4) {
       const evidenceAssessment = assessAgentFactoryDemandEvidence({ title: row.problem, sourceText: originalSourceText, url: row.evidence_url, priorEvidence: priorEvidenceRows.results || [], modelDemandScore: demand, modelWillingnessScore: modelWillingness });
       const willingness = evidenceAssessment.adjusted_willingness_to_pay_score;
       const rationale = String(score.rationale || "No rationale returned.").slice(0,700);
-      const status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
-      const evidenceNote = "Demand evidence assessment: " + JSON.stringify(evidenceAssessment);
+      let status = score.commercial_fit === "low" ? "low_priority" : "research_candidate";
+      const [overlapOpportunities, overlapAgents] = await Promise.all([
+        env.DB.prepare("SELECT id,problem,audience,evidence_summary FROM af_opportunities WHERE id != ? AND created_at >= datetime('now','-180 days') ORDER BY created_at DESC LIMIT 150").bind(row.id).all(),
+        env.DB.prepare("SELECT id,name,category,description,target_customer,workflow_json,status FROM af_agents WHERE status NOT IN ('failed','archived') ORDER BY updated_at DESC LIMIT 150").all()
+      ]);
+      const overlap = classifyAgentFactoryProblemOverlap({ problem: row.problem, audience: row.audience, workflow: originalSourceText }, {
+        opportunities: overlapOpportunities.results || [], agents: overlapAgents.results || []
+      });
+      if (overlap.match && overlap.decision !== "distinct") status = overlap.decision === "duplicate" ? "duplicate_candidate" : "duplicate_review";
+      const evidenceNote = "Demand evidence assessment: " + JSON.stringify(evidenceAssessment) +
+        (overlap.match ? "\\nProblem overlap assessment: " + JSON.stringify(overlap) : "");
       await env.DB.prepare("UPDATE af_opportunities SET demand_score=?,competition_score=?,willingness_to_pay_score=?,status=?,evidence_summary=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(demand,competition,willingness,status,([evidenceNote, String(row.evidence_summary || "").slice(0,650), "AI re-score: " + rationale.slice(0,250)].join("\n")).slice(0,2000),row.id).run();
       summary.scored++;
-      if (autoCreatedToday < 2 && status === "research_candidate" && demand >= 60 && competition >= 45 && evidenceAssessment.auto_create_eligible) {
+      if (autoCreatedToday < 2 && !overlap.match && status === "research_candidate" && demand >= 60 && competition >= 45 && evidenceAssessment.auto_create_eligible) {
         const agentId = crypto.randomUUID(), runId = crypto.randomUUID();
         const name = String(row.problem || "Research-derived AI assistant").replace(/\s+/g," ").trim().slice(0,88);
         const slug = name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55) + "-" + crypto.randomUUID().slice(0,8);
@@ -1957,7 +1966,7 @@ async function runAgentFactoryResearch(env, queryLimit = 2, candidateLimit = 4) 
     ]);
     const overlap = classifyAgentFactoryProblemOverlap({
       problem: candidate.title,
-      audience: "To validate from original source",
+      audience: "",
       workflow: originalSourceText
     }, {
       opportunities: existingOpportunityRows.results || [],
