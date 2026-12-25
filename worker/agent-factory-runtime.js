@@ -182,7 +182,7 @@ export async function executeAgentFactoryToolCalls({ calls, allowedTools, invoke
     const value = args[expectedArgument].trim();
     const valid = value.length > 0 &&
       value.length <= (name === "calculator" ? 120 : 240) &&
-      !/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(value) &&
+      !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(value) &&
       (name !== "public_web_search" || value.length >= 4);
     if (!valid) {
       results.push({ name, error: "Tool input is missing or outside the allowed length or character policy." });
