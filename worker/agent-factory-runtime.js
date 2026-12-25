@@ -146,17 +146,20 @@ const AGENT_TOOL_ARGUMENTS = Object.freeze({
 
 export async function executeAgentFactoryToolCalls({ calls, allowedTools, invokeTool, maxCalls = 2 } = {}) {
   if (typeof invokeTool !== "function") throw new Error("A tool executor is required.");
+  // Authorization must come from a complete, reviewed manifest descriptor.
+  // Bare tool names are not capabilities and must never grant execution rights.
   const declared = new Set((Array.isArray(allowedTools) ? allowedTools : [])
     .filter(item => {
-      if (typeof item === "string") return Object.hasOwn(AGENT_TOOL_ARGUMENTS, item);
       if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const keys = Object.keys(item);
+      if (keys.some(key => !["name", "purpose", "permission"].includes(key))) return false;
       const name = item.name;
       return typeof name === "string" &&
         Object.hasOwn(AGENT_TOOL_ARGUMENTS, name) &&
         item.permission === TOOL_POLICIES[name] &&
         nonEmptyText(item.purpose, 300);
     })
-    .map(item => typeof item === "string" ? item : item.name));
+    .map(item => item.name));
   const requested = Array.isArray(calls) ? calls : [];
   const limit = Math.max(0, Math.min(2, Number.isFinite(maxCalls) ? Math.floor(maxCalls) : 2));
   const results = [];
