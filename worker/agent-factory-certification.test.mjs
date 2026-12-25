@@ -62,7 +62,7 @@ test("bounds certification wall-clock wait and skips remaining tests after timeo
   assert.deepEqual(report.results.slice(1).map(item=>item.issues[0]),["not_run_after_timeout","not_run_after_timeout"]);
   assert.equal(inputs.length,1);
   assert.equal(report.executionTimeoutSemantics.includes("does not guarantee cancellation"),true);
-  assert.deepEqual(report.deliverableValidation,{status:"failed",passed:0,failed:3,total:3,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."});
+  assert.deepEqual(report.deliverableValidation,{status:"failed",passed:0,failed:3,total:3,skippedToolFailureScenarios:0,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. Tool-failure scenarios are instead checked for an observed failed tool call and explicit failure disclosure. These checks do not prove factual accuracy, source authority, or semantic correctness."});
 });
 
 test("rejects invalid certification timeout settings",async()=>{
