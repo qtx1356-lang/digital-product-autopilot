@@ -52,6 +52,8 @@ on:
       - "scripts/generate-agent-marketplace-sitemap.mjs"
       - "scripts/generate-agent-marketplace-sitemap.test.mjs"
       - "public/agent-marketplace/product.js"
+      - "public/agent-marketplace/buyer-readiness.js"
+      - "public/agent-marketplace/buyer-readiness.test.mjs"
       - "worker/agent-factory-public-demo.test.mjs"
       - "worker/agent-factory-customer-access.js"
       - "worker/agent-factory-customer-access.test.mjs"
@@ -257,6 +259,8 @@ jobs:
           test -s worker/migrations/0023_agent_marketplace_interest.sql
           node --check public/agent-marketplace/app.js
           node --experimental-default-type=module --check public/agent-marketplace/product.js
+          node --experimental-default-type=module --check public/agent-marketplace/buyer-readiness.js
+          node --experimental-default-type=module --test public/agent-marketplace/buyer-readiness.test.mjs
           node --experimental-default-type=module --check public/agent-marketplace/seo.js
           node --experimental-default-type=module --test public/agent-marketplace/seo.test.mjs
           node --test scripts/generate-agent-marketplace-sitemap.test.mjs

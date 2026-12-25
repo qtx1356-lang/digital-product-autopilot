@@ -22,3 +22,16 @@
 .interest-submit:disabled{opacity:.6;cursor:wait}
 .interest-status{min-height:16px;margin:9px 0 0;color:#c9c2ff;font-size:10px;line-height:1.5}
 .interest-trap{position:absolute!important;left:-10000px!important;width:1px!important;height:1px!important;opacity:0!important}
+
+.buyer-readiness{border:1px solid #34415d;border-radius:13px;background:linear-gradient(145deg,#151f35,#111a2d);padding:22px;margin-top:22px}
+.buyer-readiness[hidden]{display:none}
+.buyer-readiness-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.buyer-readiness-heading h2{margin:0;font:700 20px Manrope}
+.buyer-readiness-heading p{margin:7px 0 0;color:var(--muted);font-size:11px;line-height:1.6}
+.readiness-score{flex:none;padding:7px 10px;border:1px solid #466b61;border-radius:99px;color:#b8f0d5;font-size:10px;font-weight:700}
+.readiness-score[data-status="some_details_missing"]{border-color:#766342;color:#f1d8a5}
+.readiness-checks{list-style:none;padding:0;margin:17px 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.readiness-check{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:8px;padding:10px;background:#0d1729;border:1px solid #293750;border-radius:8px;font-size:11px}
+.readiness-mark{color:#8fe0b7;font-weight:800}.readiness-state{color:#9aabc2;font-size:9px;text-align:right}
+.readiness-caveat{margin:14px 0 0;padding-top:12px;border-top:1px solid #2c3a53;color:#9aa9bf;font-size:10px;line-height:1.6}
+@media(max-width:560px){.buyer-readiness{padding:16px}.buyer-readiness-heading{display:block}.readiness-score{display:inline-block;margin-top:12px}.readiness-checks{grid-template-columns:1fr}.readiness-check{grid-template-columns:18px minmax(0,1fr) auto}}

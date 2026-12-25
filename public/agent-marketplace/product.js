@@ -1,4 +1,5 @@
 import { buildAgentSeoMetadata } from "./seo.js";
+import { buildBuyerReadinessViewModel } from "./buyer-readiness.js";
 
 (() => {
   const API="https://businessfix-ai-api.sanjivsinha06.workers.dev";
@@ -42,6 +43,31 @@ import { buildAgentSeoMetadata } from "./seo.js";
     const node=$(id),values=Array.isArray(items)?items:[];
     node.innerHTML=values.length?values.map(item=>"<li>"+esc(item)+"</li>").join(""):"<li>"+esc(emptyText)+"</li>";
   }
+  function renderBuyerReadiness(readiness){
+    const view=buildBuyerReadinessViewModel(readiness);
+    const section=$("buyer-readiness");
+    if(!view){section.hidden=true;return;}
+    section.hidden=false;
+    $("buyer-readiness-score").textContent=view.scoreLabel;
+    $("buyer-readiness-score").dataset.status=view.status;
+    const listNode=$("buyer-readiness-checks");
+    listNode.replaceChildren();
+    view.items.forEach(item=>{
+      const row=document.createElement("li");
+      row.className="readiness-check";
+      const mark=document.createElement("span");
+      mark.className="readiness-mark";
+      mark.setAttribute("aria-hidden","true");
+      mark.textContent=item.complete?"✓":"—";
+      const label=document.createElement("span");
+      label.textContent=item.label;
+      const state=document.createElement("span");
+      state.className="readiness-state";
+      state.textContent=item.complete?"Disclosed":"Not disclosed";
+      row.append(mark,label,state);
+      listNode.append(row);
+    });
+  }
   function render(data){
     product=data;
     applySeo(data);
@@ -64,6 +90,7 @@ import { buildAgentSeoMetadata } from "./seo.js";
     list("allowed-tools",(data.allowed_tools||[]).map(tool=>tool.name+" — "+tool.purpose+" ("+tool.permission+")"),"No external tools are declared.");
     list("limitations",data.limitations,"No additional limitations were listed. The demo remains informational only.");
     list("safety-boundaries",[...(data.forbidden_actions||[]),...(data.human_approval_points||[]).map(x=>"Approval required: "+x),...(data.data_handling||[]).map(x=>"Data handling: "+x)],"No additional safety notes were provided.");
+    renderBuyerReadiness(data.buyer_readiness);
   }
   async function load(){
     const slug=new URLSearchParams(location.search).get("slug")||"";
