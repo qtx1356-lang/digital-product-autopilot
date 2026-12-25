@@ -59,6 +59,19 @@ test("paid pilot or completed purchase is stronger evidence than a budget", () =
   assert.equal(result.auto_create_eligible, true);
 });
 
+test("a demonstrated paid pilot can qualify without repeated public posts", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Paid pilot for order reconciliation",
+    sourceText: source + " We already paid for a pilot.",
+    url: "https://example.com/post",
+    modelDemandScore: 75,
+    modelWillingnessScore: 92
+  });
+  assert.equal(result.independent_source_count, 1);
+  assert.equal(result.willingness_to_pay_evidence, "demonstrated");
+  assert.equal(result.auto_create_eligible, true);
+});
+
 test("rejects malformed URLs as corroborating sources", () => {
   const result = assessAgentFactoryDemandEvidence({ title: "Order reconciliation", sourceText: source, url: "javascript:alert(1)", priorEvidence: prior });
   assert.equal(result.independent_source_count, 2);
