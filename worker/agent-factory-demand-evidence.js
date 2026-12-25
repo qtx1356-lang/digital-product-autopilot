@@ -51,7 +51,23 @@ export function assessAgentFactoryDemandEvidence({
     const priorTokens = tokens(String(item?.problem || "") + " " + String(item?.evidence_summary || "").slice(0, 1200));
     if (!hasOverlap(currentTokens, priorTokens)) continue;
     seenSources.add(identity);
-    matched.push({ source: identity, id: String(item?.id || "").slice(0, 80) });
+    let sourceUrl = "";
+    try {
+      const parsed = new URL(String(item?.evidence_url || ""));
+      if (["http:", "https:"].includes(parsed.protocol)) {
+        parsed.username = "";
+        parsed.password = "";
+        parsed.search = "";
+        parsed.hash = "";
+        sourceUrl = parsed.toString().slice(0, 500);
+      }
+    } catch {}
+    matched.push({
+      source: identity,
+      id: String(item?.id || "").slice(0, 80),
+      url: sourceUrl,
+      observed_at: String(item?.created_at || "").slice(0, 32)
+    });
   }
 
   const combined = String(title) + " " + String(sourceText).slice(0, 12000);
@@ -68,7 +84,7 @@ export function assessAgentFactoryDemandEvidence({
 
   return {
     independent_source_count: independentSourceCount,
-    corroborating_sources: matched.map(item => item.source),
+    corroborating_sources: matched,
     corroborated,
     willingness_to_pay_evidence: willingnessEvidence,
     willingness_to_pay_score_cap: willingnessCap,
@@ -91,12 +107,37 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
       const confidence = ["low", "moderate", "high"].includes(value.confidence) ? value.confidence : "low";
       const willingness = ["unknown", "indicated", "demonstrated"].includes(value.willingness_to_pay_evidence) ? value.willingness_to_pay_evidence : "unknown";
       if (!Number.isInteger(count) || count < 0 || count > 100) continue;
+      const corroboratingSources = Array.isArray(value.corroborating_sources)
+        ? value.corroborating_sources.slice(0, 20).map(source => {
+            if (!source || typeof source !== "object" || Array.isArray(source)) return null;
+            let url = "";
+            try {
+              const parsed = new URL(String(source.url || ""));
+              if (["http:", "https:"].includes(parsed.protocol)) {
+                parsed.username = "";
+                parsed.password = "";
+                parsed.search = "";
+                parsed.hash = "";
+                url = parsed.toString().slice(0, 500);
+              }
+            } catch {}
+            const domain = String(source.source || "").slice(0, 200);
+            if (!domain) return null;
+            return {
+              source: domain,
+              opportunity_id: String(source.id || "").slice(0, 80),
+              url,
+              observed_at: String(source.observed_at || "").slice(0, 32)
+            };
+          }).filter(Boolean)
+        : [];
       return {
         independent_source_count: count,
         confidence,
         willingness_to_pay_evidence: willingness,
         corroborated: Boolean(value.corroborated),
-        auto_create_eligible: Boolean(value.auto_create_eligible)
+        auto_create_eligible: Boolean(value.auto_create_eligible),
+        corroborating_sources: corroboratingSources
       };
     } catch {}
   }
