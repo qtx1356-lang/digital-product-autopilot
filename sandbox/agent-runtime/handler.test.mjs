@@ -76,6 +76,7 @@ test("dispatches only validated code and returns a bounded result contract", asy
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.ok, true);
+  assert.equal(body.tenantId, payload.tenantId);
   assert.equal(body.runId, payload.runId);
   assert.equal(body.output, "Completed safely.");
   assert.match(calledName, /^af-run-[a-f0-9]{48}$/);
