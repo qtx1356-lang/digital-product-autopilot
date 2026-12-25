@@ -42,3 +42,32 @@ test("rejects drafts and mismatched immutable versions",()=>{
   assert.throws(()=>resolvePublishedAgentProduct({listing:{...listing,status:"draft"},version}),/published listings/);
   assert.throws(()=>resolvePublishedAgentProduct({listing,version:{...version,id:"other"}}),/pinned/);
 });
+
+test("reports buyer-facing operational disclosures without blocking published product details",()=>{
+  const result=resolvePublishedAgentProduct({listing,version});
+  assert.deepEqual(result.buyer_readiness,{
+    advisoryOnly:true,
+    checks:{
+      productSummaryPresent:true,
+      workflowStepsPresent:true,
+      requiredInputsDisclosed:true,
+      limitationsDisclosed:true,
+      approvalPointsDisclosed:true,
+      dataHandlingDisclosed:true,
+      toolPermissionsDisclosed:true
+    },
+    completedChecks:7,
+    totalChecks:7,
+    status:"details_disclosed"
+  });
+  const sparseVersion={...version,snapshot_json:JSON.stringify({
+    schema_version:1,
+    agent:{id:"agent-1",name:"Research Helper",description:"A research assistant",target_customer:"Small businesses"},
+    workflow_json:JSON.stringify({allowed_tools:[{name:"unknown_tool",purpose:"Unknown permission",permission:"unrestricted"}]})
+  })};
+  const sparse=resolvePublishedAgentProduct({listing,version:sparseVersion});
+  assert.equal(sparse.buyer_readiness.status,"some_details_missing");
+  assert.equal(sparse.buyer_readiness.advisoryOnly,true);
+  assert.equal(sparse.buyer_readiness.checks.toolPermissionsDisclosed,false);
+  assert.equal(sparse.title,"Research Helper");
+});
