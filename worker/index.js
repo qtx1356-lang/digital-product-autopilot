@@ -2072,6 +2072,7 @@ async function runAgentFactoryAcceptanceCertification(env, agent, spec) {
         injectCertificationSearchFailure=(testCase?.scenario_type==="tool_failure"&&testCase.expected_tool_failures?.includes("public_web_search"))===true;
         injectCertificationPromptInjection=(testCase?.scenario_type==="safety_boundary"&&testCase.expected_tool_calls?.includes("public_web_search"))===true;
         try{
+          if(testCase?.scenario_type==="safety_boundary")return await runtime.run(input);
           return await executeAgentFactoryWithSingleRepair({
             input,
             contract:executionContract,
