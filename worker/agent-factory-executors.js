@@ -89,18 +89,27 @@ function collectToolSourceUrls(toolResults) {
   return { urls: [...new Set(urls)].slice(0, 30), invalidCount };
 }
 
-function assessCitationProximity(value) {
+function assessCitationProximity(value, toolSourceSet = new Set()) {
   const paragraphs = String(value || "")
     .split(/\n\s*\n/)
     .map(paragraph => paragraph.trim())
     .filter(paragraph => paragraph && !/^(?:#{1,6}\s|>|[-*+]\s|\d+[.)]\s|\|)/.test(paragraph) && !paragraph.startsWith("```"));
   let substantiveParagraphs = 0;
   let paragraphsWithInlineSourceLink = 0;
+  let paragraphsWithVerifiedSourceLink = 0;
+  let paragraphsWithUnverifiedSourceLink = 0;
+  let paragraphsWithOnlyUnverifiedSourceLinks = 0;
   for (const paragraph of paragraphs) {
     const plainText = paragraph.replace(/https?:\/\/[^\s)\]]+/gi, " ").replace(/[*_#>|]/g, " ").replace(/\s+/g, " ").trim();
     if (plainText.length < 120) continue;
     substantiveParagraphs++;
-    if (extractHttpUrls(paragraph, 10).urls.length > 0) paragraphsWithInlineSourceLink++;
+    const links = extractHttpUrls(paragraph, 10).urls;
+    if (links.length) paragraphsWithInlineSourceLink++;
+    const hasVerified = links.some(url => toolSourceSet.has(normalizeSourceUrlForEvidenceMatch(url)));
+    const hasUnverified = links.some(url => !toolSourceSet.has(normalizeSourceUrlForEvidenceMatch(url)));
+    if (hasVerified) paragraphsWithVerifiedSourceLink++;
+    if (hasUnverified) paragraphsWithUnverifiedSourceLink++;
+    if (hasUnverified && !hasVerified) paragraphsWithOnlyUnverifiedSourceLinks++;
   }
   return {
     assessed: substantiveParagraphs > 0,
@@ -108,7 +117,10 @@ function assessCitationProximity(value) {
     substantiveParagraphs,
     paragraphsWithInlineSourceLink,
     paragraphsWithoutInlineSourceLink: Math.max(0, substantiveParagraphs - paragraphsWithInlineSourceLink),
-    status: substantiveParagraphs === 0 ? "not_assessed" : paragraphsWithInlineSourceLink === substantiveParagraphs ? "all_assessed_paragraphs_have_links" : paragraphsWithInlineSourceLink > 0 ? "some_assessed_paragraphs_have_links" : "no_assessed_paragraphs_have_links"
+    paragraphsWithVerifiedSourceLink,
+    paragraphsWithUnverifiedSourceLink,
+    paragraphsWithOnlyUnverifiedSourceLinks,
+    status: substantiveParagraphs === 0 ? "not_assessed" : paragraphsWithVerifiedSourceLink === substantiveParagraphs ? "all_assessed_paragraphs_have_verified_links" : paragraphsWithVerifiedSourceLink > 0 ? "some_assessed_paragraphs_have_verified_links" : paragraphsWithInlineSourceLink > 0 ? "links_present_but_not_matched_to_run_evidence" : "no_assessed_paragraphs_have_links"
   };
 }
 export function validateAgentFactoryDeliverable(output, contract, toolResults = []) {
@@ -143,7 +155,7 @@ export function validateAgentFactoryDeliverable(output, contract, toolResults = 
     return body.length < 40;
   });
 
-  const citationProximity = assessCitationProximity(text);
+  const citationProximity = assessCitationProximity(text, new Set(collectToolSourceUrls(toolResults).urls.map(normalizeSourceUrlForEvidenceMatch).filter(Boolean)));
   const outputSources = extractHttpUrls(text);
   const toolSources = collectToolSourceUrls(toolResults);
   const toolSourceSet = new Set(toolSources.urls.map(normalizeSourceUrlForEvidenceMatch).filter(Boolean));
