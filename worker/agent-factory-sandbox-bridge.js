@@ -79,7 +79,7 @@ export async function executePinnedSandboxArtifact({
   let body;
   try { body = JSON.parse(bodyText); }
   catch { throw new Error("Isolated sandbox returned an invalid response."); }
-  if (!response.ok || !body || body.ok !== true || body.runId !== runId ||
+  if (!response.ok || !body || body.ok !== true || body.tenantId !== tenantId || body.runId !== runId ||
       body.agentVersionId !== agentVersionId || body.codeSha256 !== artifactRow.sha256 ||
       typeof body.output !== "string" || !body.output.trim() || body.output.length > 32768) {
     throw new Error("Isolated sandbox execution failed its response integrity checks.");
