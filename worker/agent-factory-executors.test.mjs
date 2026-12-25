@@ -215,7 +215,7 @@ test("counts an inline source link near substantive narrative without asserting 
   const result = validateAgentFactoryDeliverable(output, contract, [{ result: { url: "https://sources.example.org/report" } }]);
   assert.equal(result.citationProximity.substantiveParagraphs, 1);
   assert.equal(result.citationProximity.paragraphsWithInlineSourceLink, 1);
-  assert.equal(result.citationProximity.status, "all_assessed_paragraphs_have_links");
+  assert.equal(result.citationProximity.status, "all_assessed_paragraphs_have_verified_links");
   assert.equal(result.status, "structure_passed");
 });
 test("separates run-matched citation links from unmatched links in substantive paragraphs", () => {
