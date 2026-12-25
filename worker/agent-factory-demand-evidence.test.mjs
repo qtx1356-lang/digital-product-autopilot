@@ -222,3 +222,61 @@ test("counter-signals temper confidence without changing the existing creation g
   assert.equal(result.confidence, "moderate");
   assert.equal(result.auto_create_eligible, true);
 });
+
+
+test("does not count cross-domain copied text as independent corroboration", () => {
+  const copied = "A small retailer manually reconciles orders from three sales channels every morning. The process takes hours and causes missed refunds.";
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation for retailers",
+    sourceText: copied,
+    url: "https://original.example/post",
+    priorEvidence: [{
+      id: "syndicated-1",
+      problem: "A small retailer manually reconciles orders from three sales channels every morning.",
+      evidence_summary: "The process takes hours and causes missed refunds.",
+      evidence_url: "https://syndicated.example/copied-post",
+      created_at: new Date().toISOString()
+    }]
+  });
+  assert.equal(result.independent_source_count, 1);
+  assert.equal(result.corroborated, false);
+  assert.equal(result.duplicate_sources.length, 1);
+  assert.equal(result.duplicate_sources[0].source, "syndicated.example");
+});
+
+test("keeps distinct firsthand reports independent even when they describe the same problem", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Order reconciliation",
+    sourceText: "I manually reconcile orders every morning and spend three hours fixing refund mistakes for my store.",
+    url: "https://retailer-one.example/post",
+    priorEvidence: [{
+      id: "different-experience",
+      problem: "Our team spends several hours each week matching customer payments to orders and correcting refund errors.",
+      evidence_summary: "We built a spreadsheet to track orders from multiple sales channels.",
+      evidence_url: "https://retailer-two.example/topic",
+      created_at: new Date().toISOString()
+    }]
+  });
+  assert.equal(result.independent_source_count, 2);
+  assert.equal(result.duplicate_sources.length, 0);
+});
+
+test("extractor exposes only bounded safe duplicate-source metadata", () => {
+  const summary = "Demand evidence assessment: " + JSON.stringify({
+    independent_source_count: 1,
+    confidence: "low",
+    willingness_to_pay_evidence: "unknown",
+    duplicate_sources: [
+      { source: "mirror.example", id: "copy-1", url: "https://mirror.example/post?secret=x", observed_at: "2026-12-25", similarity: 0.91, token: "hidden" },
+      { source: "unsafe.example", url: "javascript:alert(1)", similarity: 0.99 }
+    ]
+  });
+  const extracted = extractAgentFactoryDemandEvidenceAssessment(summary);
+  assert.deepEqual(extracted.duplicate_sources, [{
+    source: "mirror.example",
+    opportunity_id: "copy-1",
+    url: "https://mirror.example/post",
+    observed_at: "2026-12-25",
+    similarity: 0.91
+  }]);
+});
