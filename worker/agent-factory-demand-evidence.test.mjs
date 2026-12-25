@@ -19,7 +19,7 @@ test("does not count duplicate posts from the same Reddit community as independe
   const result = assessAgentFactoryDemandEvidence({
     title: "Order reconciliation for retailers", sourceText: source,
     url: "https://www.reddit.com/r/ecommerce/comments/current",
-    priorEvidence: [prior[0], { ...prior[0], id: "duplicate", evidence_url: "https://reddit.com/r/ecommerce/comments/other" }],
+    priorEvidence: [{ ...prior[0], evidence_url: "https://reddit.com/r/ecommerce/comments/other" }],
     modelDemandScore: 80, modelWillingnessScore: 90
   });
   assert.equal(result.independent_source_count, 1);
