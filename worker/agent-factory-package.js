@@ -21,7 +21,7 @@ export function buildAgentPackage(agent) {
   if (!calculatorDeclared && runtimeTests.length) throw new Error("Runtime tests cannot declare calculator checks when calculator is not allowlisted.");
   for (const [index, item] of runtimeTests.entries()) {
     if (!item || item.tool !== "calculator" || typeof item.expression !== "string" || item.expression.length < 1 ||
-        item.expression.length > 120 || !/^[0-9+*/().\\s-]+$/.test(item.expression) ||
+        item.expression.length > 120 || !/^[0-9+*/().\s-]+$/.test(item.expression) ||
         !Number.isFinite(item.expected_value) || Math.abs(item.expected_value) > 1e15) {
       throw new Error("Runtime test " + (index + 1) + " is invalid or exceeds the calculator-only test contract.");
     }
