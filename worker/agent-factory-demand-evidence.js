@@ -73,6 +73,16 @@ function extractClaimEvidence(value) {
   return result;
 }
 
+function countClaimEvidence(value) {
+  const sentences = evidenceSentences(value);
+  const counts = {};
+  for (const [category, patterns] of Object.entries(CLAIM_PATTERNS)) {
+    const count = sentences.filter(sentence => patterns.some(pattern => pattern.test(sentence))).length;
+    if (count) counts[category] = count;
+  }
+  return counts;
+}
+
 function safeEvidenceUrl(value) {
   try {
     const parsed = new URL(String(value || ""));
@@ -98,6 +108,7 @@ export function assessAgentFactoryDemandEvidence({
   const currentSource = sourceIdentity(url);
   const matched = [];
   const sourceClaims = [];
+  const claimTotals = countClaimEvidence(currentText);
   const seenSources = new Set(currentSource ? [currentSource] : []);
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
   sourceClaims.push({
@@ -121,10 +132,15 @@ export function assessAgentFactoryDemandEvidence({
       url: sourceUrl,
       observed_at: String(item?.created_at || "").slice(0, 32)
     });
-    sourceClaims.push({
-      source: identity.slice(0, 80),
-      claims: extractClaimEvidence(priorText)
-    });
+    if (sourceClaims.length < 2) {
+      sourceClaims.push({
+        source: identity.slice(0, 80),
+        claims: extractClaimEvidence(priorText)
+      });
+      for (const [category, count] of Object.entries(countClaimEvidence(priorText))) {
+        claimTotals[category] = (claimTotals[category] || 0) + count;
+      }
+    }
   }
 
   const paymentDemonstrated = DEMONSTRATED_PAYMENT.test(currentText);
@@ -137,12 +153,6 @@ export function assessAgentFactoryDemandEvidence({
   const modelWillingness = Math.max(0, Math.min(100, Math.round(Number(modelWillingnessScore) || 0)));
   const adjustedWillingness = Math.min(modelWillingness, willingnessCap);
   const confidence = corroborated && commercialIntent ? "high" : corroborated || commercialIntent ? "moderate" : "low";
-  const claimTotals = {};
-  for (const source of sourceClaims) {
-    for (const category of Object.keys(source.claims || {})) {
-      claimTotals[category] = (claimTotals[category] || 0) + source.claims[category].length;
-    }
-  }
   const counterSignalsPresent = Boolean(claimTotals.counter_signal);
 
   return {
