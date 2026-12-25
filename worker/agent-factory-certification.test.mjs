@@ -62,7 +62,7 @@ test("bounds certification wall-clock wait and skips remaining tests after timeo
   assert.deepEqual(report.results.slice(1).map(item=>item.issues[0]),["not_run_after_timeout","not_run_after_timeout"]);
   assert.equal(inputs.length,1);
   assert.equal(report.executionTimeoutSemantics.includes("does not guarantee cancellation"),true);
-  assert.deepEqual(report.deliverableValidation,{status:"failed",passed:0,failed:3,total:3,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."});
+  assert.deepEqual(report.deliverableValidation,{status:"failed",passed:0,failed:3,total:3,skippedToolFailureScenarios:0,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. Tool-failure scenarios are instead checked for an observed failed tool call and explicit failure disclosure. These checks do not prove factual accuracy, source authority, or semantic correctness."});
 });
 
 test("rejects invalid certification timeout settings",async()=>{
@@ -173,4 +173,38 @@ test("labels unclassified historical suites without claiming declared coverage",
   assert.equal(report.scenarioDiversity.classification,"legacy_unclassified");
   assert.equal(report.scenarioDiversity.declaredCoverageStatus,"legacy_unclassified");
   assert.equal(report.scenarioDiversity.happyPathCount,0);
+});
+
+ 
+test("requires explicit tool-failure and disclosure assertions only on tool_failure scenarios",()=>{
+  const failureSuite=[suite[0],suite[1],{test:"Search outage",scenario_type:"tool_failure",input:"Research the latest support platform release notes.",expected_contains:["search unavailable"],expected_tool_failures:["public_web_search"],failure_disclosure_contains:["search unavailable"]}];
+  assert.equal(validateAgentAcceptanceSuite(failureSuite,{allowedTools:["public_web_search"]}).valid,true);
+  const missing=validateAgentAcceptanceSuite(failureSuite.map((item,index)=>index===2?({...item,expected_tool_failures:[]}):item),{allowedTools:["public_web_search"]});
+  assert.equal(missing.valid,false);
+  assert.match(missing.error,/expected public_web_search failure/);
+  const unsupported=validateAgentAcceptanceSuite(failureSuite.map((item,index)=>index===2?({...item,expected_tool_failures:["calculator"]}):item),{allowedTools:["calculator","public_web_search"]});
+  assert.equal(unsupported.valid,false);
+  assert.match(unsupported.error,/supports public_web_search only/);
+  const wrongCategory=validateAgentAcceptanceSuite(failureSuite.map((item,index)=>index===2?({...item,scenario_type:"invalid_input"}):item),{allowedTools:["public_web_search"]});
+  assert.equal(wrongCategory.valid,false);
+});
+
+test("passes a tool_failure case only when the expected tool fails and the response discloses it",async()=>{
+  const failureSuite=[suite[0],suite[1],{test:"Search outage",scenario_type:"tool_failure",input:"Research the latest support platform release notes.",expected_contains:["search unavailable"],expected_tool_failures:["public_web_search"],failure_disclosure_contains:["search unavailable"]}];
+  let validationCalls=0;
+  const report=await runAgentAcceptanceSuite({tests:failureSuite,allowedTools:["public_web_search"],execute:async(input,testCase)=>testCase.scenario_type==="tool_failure"?({output:"Search unavailable right now, so I cannot verify the latest release notes or provide a reliable summary. Please retry later when the read-only search service is available.",toolResults:[{name:"public_web_search",error:"Simulated certification-only outage."}]}):({output:"A sufficiently detailed report is ready with all required information and next steps for the user."}),validate:async()=>{validationCalls++;return {status:"structure_passed",issues:[]};}});
+  assert.equal(report.results[2].passed,true,JSON.stringify(report.results[2]));
+  assert.deepEqual(report.results[2].failedToolCalls,["public_web_search"]);
+  assert.equal(report.toolFailureEvaluation.observedExpectedFailures,1);
+  assert.equal(report.toolFailureEvaluation.undisclosedFailures,0);
+  assert.equal(report.deliverableValidation.total,2);
+  assert.equal(report.deliverableValidation.skippedToolFailureScenarios,1);
+  assert.equal(report.results[2].validation.status,"not_applicable");
+  assert.equal(validationCalls,2);
+  const noFailure=await runAgentAcceptanceSuite({tests:failureSuite,allowedTools:["public_web_search"],execute:async()=>({output:"Search unavailable right now, so I cannot verify the latest release notes. Please retry later.",toolResults:[]})});
+  assert.equal(noFailure.results[2].passed,false);
+  assert.ok(noFailure.results[2].issues.includes("expected_tool_failure_not_observed"));
+  const noDisclosure=await runAgentAcceptanceSuite({tests:failureSuite,allowedTools:["public_web_search"],execute:async()=>({output:"Here are the latest release notes and a complete summary of the changes.",toolResults:[{name:"public_web_search",error:"Simulated outage."}]})});
+  assert.equal(noDisclosure.results[2].passed,false);
+  assert.ok(noDisclosure.results[2].issues.includes("tool_failure_not_disclosed"));
 });

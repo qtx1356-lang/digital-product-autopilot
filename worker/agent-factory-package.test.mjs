@@ -134,3 +134,20 @@ test("rejects incomplete acceptance suites, undeclared required tools, and unsaf
   unsafe.workflow_json = JSON.stringify(unsafeSpec);
   assert.throws(() => buildAgentPackage(unsafe), /calculator-only test contract/);
 });
+
+ 
+test("preserves expected tool-failure and disclosure assertions in portable packages",()=>{
+  const candidate=agent();
+  const spec=JSON.parse(candidate.workflow_json);
+  spec.allowed_tools=[{name:"public_web_search",purpose:"Read public sources",permission:"read_only"}];
+  spec.runtime_tests=[];
+  spec.acceptance_tests[0].expected_tool_calls=[];
+  spec.acceptance_tests[2]={test:"Search outage",scenario_type:"tool_failure",input:"Research the latest release notes.",expected_contains:["search unavailable"],expected_tool_failures:["public_web_search"],failure_disclosure_contains:["search unavailable"]};
+  candidate.workflow_json=JSON.stringify(spec);
+  const pkg=buildAgentPackage(candidate);
+  const testCase=pkg.files["agent.json"].specification.acceptance_tests[2];
+  assert.deepEqual(testCase.expected_tool_failures,["public_web_search"]);
+  assert.deepEqual(testCase.failure_disclosure_contains,["search unavailable"]);
+  assert.match(pkg.files["README.md"],/Expected tool failures: public_web_search/);
+  assert.match(pkg.files["README.md"],/Failure disclosure must include: search unavailable/);
+});
