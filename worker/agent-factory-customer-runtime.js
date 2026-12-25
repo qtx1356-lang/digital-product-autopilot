@@ -58,6 +58,17 @@ export async function readBoundedCustomerJson(request, maxBytes = 16384) {
   }
 }
 
+export function validateCustomerTaskRequestBody(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("JSON request body must be an object.");
+  }
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== "input") {
+    throw new Error("Request body accepts only the input field; client-supplied conversation history, roles, and tool messages are not supported.");
+  }
+  return validateCustomerTaskInput(value.input);
+}
+
 export function validateCustomerTaskInput(value) {
   if (typeof value !== "string") throw new Error("Input must be plain text.");
   if (!value.trim()) throw new Error("Input cannot be empty.");
