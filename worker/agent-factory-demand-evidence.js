@@ -90,7 +90,7 @@ function sourceIdentity(value) {
     const url = new URL(String(value || ""));
     if (!["http:", "https:"].includes(url.protocol)) return "";
     const host = url.hostname.toLowerCase().replace(/^www\\./, "");
-    const reddit = url.pathname.match(/^\\/r\\/([a-z0-9_]+)/i);
+    const reddit = url.pathname.match(/^\/r\/([a-z0-9_]+)/i);
     return host === "reddit.com" && reddit ? host + "/r/" + reddit[1].toLowerCase() : host;
   } catch { return ""; }
 }
@@ -112,9 +112,7 @@ export function assessAgentFactoryDemandEvidence({
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
   const currentClaims = extractClaimEvidence(currentText);
   sourceClaims.push({
-    source: currentSource || "original_source",
-    url: safeEvidenceUrl(url),
-    observed_at: "",
+    source: (currentSource || "original_source").slice(0, 80),
     claims: currentClaims
   });
 
