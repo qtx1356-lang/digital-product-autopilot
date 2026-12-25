@@ -140,6 +140,7 @@ test("preserves expected tool-failure and disclosure assertions in portable pack
   const candidate=agent();
   const spec=JSON.parse(candidate.workflow_json);
   spec.allowed_tools=[{name:"public_web_search",purpose:"Read public sources",permission:"read_only"}];
+  spec.runtime_tests=[];
   spec.acceptance_tests[2]={test:"Search outage",scenario_type:"tool_failure",input:"Research the latest release notes.",expected_contains:["search unavailable"],expected_tool_failures:["public_web_search"],failure_disclosure_contains:["search unavailable"]};
   candidate.workflow_json=JSON.stringify(spec);
   const pkg=buildAgentPackage(candidate);
