@@ -98,6 +98,64 @@ function formatUntrustedToolResults(results) {
   ].join("\n");
 }
 
+function taskTerms(value) {
+  const stopWords = new Set([
+    "about", "after", "also", "and", "are", "can", "could", "does", "for", "from",
+    "give", "help", "how", "into", "make", "need", "please", "show", "some", "tell",
+    "that", "the", "their", "them", "then", "there", "these", "this", "those", "through",
+    "what", "when", "where", "which", "with", "would", "your", "find", "look", "using"
+  ]);
+  return new Set((String(value || "").toLowerCase().match(/[a-z0-9]{2,}/g) || [])
+    .map(token => token.length > 4 && token.endsWith("s") ? token.slice(0, -1) : token)
+    .filter(token => !stopWords.has(token)));
+}
+
+function isTaskBoundSearchQuery(query, task) {
+  const taskTokens = taskTerms(task);
+  const queryTokens = taskTerms(query);
+  if (!taskTokens.size || !queryTokens.size) return false;
+  for (const token of queryTokens) if (taskTokens.has(token)) return true;
+  return false;
+}
+
+function isTaskBoundCalculatorExpression(expression, task) {
+  const taskNumbers = new Set((String(task || "").match(/\d+(?:\.\d+)?/g) || []).map(value => String(Number(value))));
+  const expressionNumbers = (String(expression || "").match(/\d+(?:\.\d+)?/g) || []).map(value => String(Number(value)));
+  if (!expressionNumbers.length) return false;
+  return expressionNumbers.every(value => taskNumbers.has(value) || (value === "100" && /%|percent/i.test(task)));
+}
+
+function sanitizePublicSearchResults(value) {
+  if (!Array.isArray(value)) throw new Error("Public search returned an invalid result format.");
+  const results = [];
+  for (const item of value.slice(0, 4)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
+    const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 600) : "";
+    const rawUrl = typeof item.url === "string" ? item.url.trim().slice(0, 2048) : "";
+    if (!title || !rawUrl) continue;
+    let parsed;
+    try { parsed = new URL(rawUrl); } catch { continue; }
+    const hostname = parsed.hostname.toLowerCase();
+    if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password ||
+        !hostname || hostname === "localhost" || hostname.endsWith(".localhost") ||
+        hostname.endsWith(".local") || hostname === "127.0.0.1" ||
+        hostname.startsWith("10.") || hostname.startsWith("192.168.") ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(hostname) || hostname === "::1") continue;
+    results.push({ title, url: parsed.toString(), snippet });
+  }
+  return results;
+}
+
+function sanitizeCalculatorResult(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      typeof value.value !== "number" || !Number.isFinite(value.value) ||
+      Math.abs(value.value) > 1e15) {
+    throw new Error("Calculator returned an invalid result format.");
+  }
+  return { value: value.value };
+}
+
 export function createAgentRuntime(manifest, adapters = {}) {
   const allowed = validateManifest(manifest);
   const hostInstructions = adapters.instructions === undefined ? "" : adapters.instructions;
@@ -152,11 +210,21 @@ export function createAgentRuntime(manifest, adapters = {}) {
           results.push({ name, error: "Tool arguments failed validation." });
           continue;
         }
+        const taskBound = name === "calculator"
+          ? isTaskBoundCalculatorExpression(value, input)
+          : isTaskBoundSearchQuery(value, input);
+        if (!taskBound) {
+          results.push({ name, error: "Tool request is outside the original task scope." });
+          continue;
+        }
         try {
-          const result = name === "calculator" ? safeCalculate(value) : await search({ query: value.trim(), limit: 4 });
+          const rawResult = name === "calculator" ? safeCalculate(value) : await search({ query: value.trim(), limit: 4 });
+          const result = name === "calculator"
+            ? sanitizeCalculatorResult(rawResult)
+            : sanitizePublicSearchResults(rawResult);
           results.push({ name, result });
-        } catch (error) {
-          results.push({ name, error: String(error && error.message || error).slice(0, 240) });
+        } catch {
+          results.push({ name, error: "Tool execution failed or returned an invalid result." });
         }
       }
       const final = await adapters.generate({
@@ -171,7 +239,7 @@ export function createAgentRuntime(manifest, adapters = {}) {
 }
 
 export function buildPortableRuntimeSource() {
-  return ["const MAX_OUTPUT_CHARS = 8000;", safeCalculate, parsePlan, validateManifest, formatUntrustedToolResults, createAgentRuntime]
+  return ["const MAX_OUTPUT_CHARS = 8000;", safeCalculate, parsePlan, validateManifest, formatUntrustedToolResults, taskTerms, isTaskBoundSearchQuery, isTaskBoundCalculatorExpression, sanitizePublicSearchResults, sanitizeCalculatorResult, createAgentRuntime]
     .map(fn => typeof fn === "string" ? fn : "export " + fn.toString())
     .join("\n\n") + "\n";
 }
