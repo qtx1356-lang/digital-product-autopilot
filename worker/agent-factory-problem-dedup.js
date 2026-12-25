@@ -11,9 +11,9 @@ function canonicalToken(token) {
 }
 function tokens(value) {
   return new Set(String(value || "").toLowerCase().normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .replace(/https?:\\/\\/\\S+/g, " ")
-    .replace(/[^a-z0-9]+/g, " ").split(/\\s+/)
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").split(/\s+/)
     .map(canonicalToken)
     .filter(token => token.length >= 3 && !STOP_WORDS.has(token)).slice(0, 700));
 }
