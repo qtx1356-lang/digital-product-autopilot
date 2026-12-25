@@ -1,0 +1,80 @@
+const STOP_WORDS = new Set([
+  "about","after","again","also","and","are","because","been","before","being","between","business","businesses","can","could","customer","customers","for","from","have","help","into","looking","need","needs","our","people","problem","problems","really","should","small","some","that","their","them","there","these","this","those","through","tool","tools","very","want","wanted","what","when","where","which","with","would","your"
+]);
+
+function tokens(value) {
+  return new Set(String(value || "").toLowerCase().normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/https?:\/\/\S+/g, " ")
+    .match(/[a-z0-9]{3,}/g)?.filter(token => !STOP_WORDS.has(token)) || []);
+}
+
+function sourceIdentity(value) {
+  try {
+    const url = new URL(String(value || ""));
+    if (!["http:", "https:"].includes(url.protocol)) return "";
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
+    const reddit = url.pathname.match(/^\/r\/([a-z0-9_]+)/i);
+    return host === "reddit.com" && reddit ? host + "/r/" + reddit[1].toLowerCase() : host;
+  } catch { return ""; }
+}
+
+function hasOverlap(currentTokens, candidateTokens) {
+  if (currentTokens.size < 3 || candidateTokens.size < 3) return false;
+  let common = 0;
+  for (const token of currentTokens) if (candidateTokens.has(token)) common++;
+  return common >= 3 && common / Math.min(currentTokens.size, candidateTokens.size) >= 0.42;
+}
+
+const DEMONSTRATED_PAYMENT = /\b(?:already paid|have paid|paid for (?:a|the|this|our)?|purchased|paid invoice|deposit paid|pre[- ]?ordered)\b/i;
+const EXPLICIT_COMMERCIAL = /\b(?:budget(?:ed)?|\$\s?\d|₹\s?\d|€\s?\d|£\s?\d|\d+\s?(?:usd|inr|eur|gbp)|willing to pay|pay(?:ing)? for|paid (?:pilot|trial|subscription|help)|hire(?:d|ing)?|contractor|quote|pricing|price range|costs?\s+\$|looking to buy|ready to buy)\b/i;
+
+export function assessAgentFactoryDemandEvidence({
+  title = "",
+  sourceText = "",
+  url = "",
+  priorEvidence = [],
+  modelDemandScore = 0,
+  modelWillingnessScore = 0
+} = {}) {
+  const currentTokens = tokens(String(title) + " " + String(sourceText).slice(0, 12000));
+  const currentSource = sourceIdentity(url);
+  const matched = [];
+  const seenSources = new Set(currentSource ? [currentSource] : []);
+  const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+
+  for (const item of Array.isArray(priorEvidence) ? priorEvidence : []) {
+    const identity = sourceIdentity(item?.evidence_url);
+    if (!identity || seenSources.has(identity)) continue;
+    const created = Date.parse(String(item?.created_at || ""));
+    if (Number.isFinite(created) && created < cutoff) continue;
+    const priorTokens = tokens(String(item?.problem || "") + " " + String(item?.evidence_summary || "").slice(0, 1200));
+    if (!hasOverlap(currentTokens, priorTokens)) continue;
+    seenSources.add(identity);
+    matched.push({ source: identity, id: String(item?.id || "").slice(0, 80) });
+  }
+
+  const combined = String(title) + " " + String(sourceText).slice(0, 12000);
+  const paymentDemonstrated = DEMONSTRATED_PAYMENT.test(combined);
+  const commercialIntent = paymentDemonstrated || EXPLICIT_COMMERCIAL.test(combined);
+  const willingnessEvidence = paymentDemonstrated ? "demonstrated" : commercialIntent ? "indicated" : "unknown";
+  const willingnessCap = paymentDemonstrated ? 85 : commercialIntent ? 55 : 20;
+  const independentSourceCount = seenSources.size;
+  const corroborated = independentSourceCount >= 2;
+  const demand = Math.max(0, Math.min(100, Math.round(Number(modelDemandScore) || 0)));
+  const modelWillingness = Math.max(0, Math.min(100, Math.round(Number(modelWillingnessScore) || 0)));
+  const adjustedWillingness = Math.min(modelWillingness, willingnessCap);
+  const confidence = corroborated && commercialIntent ? "high" : corroborated || commercialIntent ? "moderate" : "low";
+
+  return {
+    independent_source_count: independentSourceCount,
+    corroborating_sources: matched.map(item => item.source),
+    corroborated,
+    willingness_to_pay_evidence: willingnessEvidence,
+    willingness_to_pay_score_cap: willingnessCap,
+    adjusted_willingness_to_pay_score: adjustedWillingness,
+    confidence,
+    demand_score: demand,
+    auto_create_eligible: (corroborated || paymentDemonstrated) && commercialIntent && demand >= 60 && adjustedWillingness >= 50
+  };
+}
