@@ -31,7 +31,7 @@ test("does not count weakly related or stale posts", () => {
     title: "Order reconciliation for retailers", sourceText: source,
     url: "https://example.com/current",
     priorEvidence: [
-      { ...prior[0], problem: "Need a website redesign and SEO articles", evidence_url: "https://other.example/post" },
+      { ...prior[0], problem: "Need a website redesign and SEO articles", evidence_summary: "SEO articles and website redesign", evidence_url: "https://other.example/post" },
       { ...prior[1], evidence_url: "https://old.example/post", created_at: new Date(Date.now() - 120 * 86400000).toISOString() }
     ]
   });
