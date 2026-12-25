@@ -53,7 +53,7 @@ test("explicit budget or hiring language permits indicated but not demonstrated 
 });
 
 test("paid pilot or completed purchase is stronger evidence than a budget", () => {
-  const result = assessAgentFactoryDemandEvidence({ title: "Paid pilot for order reconciliation", sourceText: source + " We already paid for a pilot.", url: "https://example.com/post", priorEvidence: prior, modelDemandScore: 75, modelWillingnessScore: 92 });
+  const result = assessAgentFactoryDemandEvidence({ title: "Order reconciliation pilot", sourceText: source + " We already paid for a pilot last month.", url: "https://example.com/post", priorEvidence: prior, modelDemandScore: 75, modelWillingnessScore: 92 });
   assert.equal(result.willingness_to_pay_evidence, "demonstrated");
   assert.equal(result.adjusted_willingness_to_pay_score, 85);
   assert.equal(result.auto_create_eligible, true);
@@ -61,8 +61,8 @@ test("paid pilot or completed purchase is stronger evidence than a budget", () =
 
 test("a demonstrated paid pilot can qualify without repeated public posts", () => {
   const result = assessAgentFactoryDemandEvidence({
-    title: "Paid pilot for order reconciliation",
-    sourceText: source + " We already paid for a pilot.",
+    title: "Order reconciliation pilot",
+    sourceText: source + " We already paid for a pilot last month.",
     url: "https://example.com/post",
     modelDemandScore: 75,
     modelWillingnessScore: 92
@@ -70,6 +70,17 @@ test("a demonstrated paid pilot can qualify without repeated public posts", () =
   assert.equal(result.independent_source_count, 1);
   assert.equal(result.willingness_to_pay_evidence, "demonstrated");
   assert.equal(result.auto_create_eligible, true);
+});
+
+test("a paid pilot offer is indicated intent, not proof of completed payment", () => {
+  const result = assessAgentFactoryDemandEvidence({
+    title: "Paid pilot for order reconciliation",
+    sourceText: source,
+    url: "https://example.com/offer",
+    modelWillingnessScore: 90
+  });
+  assert.equal(result.willingness_to_pay_evidence, "indicated");
+  assert.equal(result.adjusted_willingness_to_pay_score, 55);
 });
 
 test("rejects malformed URLs as corroborating sources", () => {
