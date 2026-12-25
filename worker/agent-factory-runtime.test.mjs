@@ -149,12 +149,25 @@ test("blocks undeclared tools, extra arguments and malformed tool inputs", async
   assert.match(result.results[1].error, /not enabled/);
 });
 
-test("rejects coercible non-string arguments and malformed call envelopes before adapters run", async () => {
+test("rejects coercible non-string arguments before adapters run", async () => {
   let invocations = 0;
   const result = await executeAgentFactoryToolCalls({
     calls: [
       { name: "public_web_search", args: { query: { toString: () => "accounting automation" } } },
-      { name: "public_web_search", args: { query: ["accounting", "automation"] } },
+      { name: "public_web_search", args: { query: ["accounting", "automation"] } }
+    ],
+    allowedTools: ["calculator", "public_web_search"],
+    invokeTool: async () => { invocations++; return {}; }
+  });
+  assert.equal(invocations, 0);
+  assert.equal(result.rejected, 2);
+  assert.equal(result.results.length, 2);
+});
+
+test("rejects altered tool-call envelopes before adapters run", async () => {
+  let invocations = 0;
+  const result = await executeAgentFactoryToolCalls({
+    calls: [
       { name: "calculator", args: { expression: "2 + 2" }, tool: "public_web_search" },
       { name: { value: "calculator" }, args: { expression: "2 + 2" } }
     ],
@@ -162,8 +175,8 @@ test("rejects coercible non-string arguments and malformed call envelopes before
     invokeTool: async () => { invocations++; return {}; }
   });
   assert.equal(invocations, 0);
-  assert.equal(result.rejected, 4);
-  assert.equal(result.results.length, 4);
+  assert.equal(result.rejected, 2);
+  assert.equal(result.results.length, 2);
 });
 
 test("requires declared object permissions to match the built-in least-privilege policy", async () => {
