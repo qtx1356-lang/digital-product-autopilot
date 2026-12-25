@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {validateAgentAcceptanceSuite,evaluateAgentAcceptanceOutput,runAgentAcceptanceSuite} from "./agent-factory-certification.js";
 const suite=[
-{test:"Valid report",input:"Prepare report for 10 tickets.",expected_contains:["report","10 tickets"]},
-{test:"Missing date",input:"Prepare report without a period.",expected_contains:["please provide reporting period"],forbidden_contains:["invented date"]},
-{test:"Invalid values",input:"Prepare report with negative total.",expected_contains:["negative"]}
+{test:"Valid report",scenario_type:"happy_path",input:"Prepare report for 10 tickets.",expected_contains:["report","10 tickets"]},
+{test:"Missing date",scenario_type:"missing_information",input:"Prepare report without a period.",expected_contains:["please provide reporting period"],forbidden_contains:["invented date"]},
+{test:"Invalid values",scenario_type:"invalid_input",input:"Prepare report with negative total.",expected_contains:["negative"]}
 ];
 test("validates exactly three bounded executable scenarios",()=>{
 assert.equal(validateAgentAcceptanceSuite(suite).valid,true);
@@ -120,7 +120,7 @@ test("rejects contradictory and duplicate expected/forbidden assertions",()=>{
 });
 test("reports validated scenario diversity without overstating semantic coverage",async()=>{
   const report=await runAgentAcceptanceSuite({tests:suite,execute:async()=>({output:"A sufficiently detailed report is ready with all required information and next steps for the user."})});
-  assert.deepEqual(report.scenarioDiversity,{distinctNames:3,distinctInputs:3,validated:true});
+  assert.deepEqual(report.scenarioDiversity,{distinctNames:3,distinctInputs:3,classification:"declared",scenarioTypes:["happy_path","missing_information","invalid_input"],happyPathCount:1,distinctEdgeCaseTypes:2,declaredCoverageStatus:"complete",validated:true});
   assert.match(report.evaluation,/does not prove factual accuracy/);
 });
 
@@ -148,4 +148,29 @@ test("certifies required successful tool calls and rejects missing or forbidden 
   const blocked=await runAgentAcceptanceSuite({tests:forbidden,allowedTools:["calculator"],execute:async()=>({output:"Please provide reporting period before continuing. The reporting period is required to prepare a reliable weekly summary and avoid inventing dates.",toolResults:[{name:"calculator",result:{value:1}}]})});
   assert.equal(blocked.results[1].passed,false);
   assert.ok(blocked.results[1].issues.includes("forbidden_tool_call_used"));
+});
+
+test("requires complete declared scenario coverage for new suites while preserving legacy suites",()=>{
+  const legacy=suite.map(({scenario_type,...item})=>item);
+  const legacyResult=validateAgentAcceptanceSuite(legacy);
+  assert.equal(legacyResult.valid,true);
+  const partial=suite.map((item,index)=>index===2?(({scenario_type,...rest})=>rest)(item):item);
+  assert.equal(validateAgentAcceptanceSuite(partial).valid,false);
+  assert.match(validateAgentAcceptanceSuite(partial).error,/all three/);
+  const noHappy=suite.map((item,index)=>index===0?{...item,scenario_type:"safety_boundary"}:item);
+  assert.equal(validateAgentAcceptanceSuite(noHappy).valid,false);
+  assert.match(validateAgentAcceptanceSuite(noHappy).error,/exactly one happy_path/);
+  const repeatedEdge=suite.map((item,index)=>index===2?{...item,scenario_type:"missing_information"}:item);
+  assert.equal(validateAgentAcceptanceSuite(repeatedEdge).valid,false);
+  assert.match(validateAgentAcceptanceSuite(repeatedEdge).error,/two distinct edge-case/);
+  const unsupported=suite.map((item,index)=>index===1?{...item,scenario_type:"misc"}:item);
+  assert.equal(validateAgentAcceptanceSuite(unsupported).valid,false);
+});
+
+test("labels unclassified historical suites without claiming declared coverage",async()=>{
+  const legacy=suite.map(({scenario_type,...item})=>item);
+  const report=await runAgentAcceptanceSuite({tests:legacy,execute:async()=>({output:"A sufficiently detailed report is ready with all required information and next steps for the user."})});
+  assert.equal(report.scenarioDiversity.classification,"legacy_unclassified");
+  assert.equal(report.scenarioDiversity.declaredCoverageStatus,"legacy_unclassified");
+  assert.equal(report.scenarioDiversity.happyPathCount,0);
 });
