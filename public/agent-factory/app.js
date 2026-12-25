@@ -70,8 +70,28 @@
       const url=safeEvidenceUrl(source.url);
       return '<li><b>'+esc(source.source)+'</b> · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open source record</a>':'source URL unavailable')+' · record added '+esc(source.observed_at||"date unavailable")+'</li>';
     }).join(""):'<li>No additional independent source records were stored for this assessment.</li>';
+    const categoryLabels={
+      firsthand_problem_report:"Firsthand problem report",
+      existing_workaround:"Existing workaround",
+      quantified_cost:"Quantified time, money or volume",
+      buying_signal:"Commercial / buying signal",
+      hypothetical_interest:"Hypothetical interest",
+      counter_signal:"Counter-signal"
+    };
+    const claimSources=Array.isArray(assessment?.source_claims)?assessment.source_claims:[];
+    const claimEvidence=claimSources.map(source=>{
+      const groups=Object.entries(source.claims||{}).filter(([key,items])=>categoryLabels[key]&&Array.isArray(items)&&items.length);
+      if(!groups.length)return "";
+      const heading=esc(source.source||"Source");
+      const snippets=groups.map(([key,items])=>'<li><b>'+esc(categoryLabels[key])+'</b><ul>'+items.slice(0,2).map(item=>'<li>'+esc(item)+'</li>').join("")+'</ul></li>').join("");
+      return '<section class="claim-source"><b>'+heading+'</b>'+ (source.observed_at?' · record added '+esc(source.observed_at):"")+'<ul>'+snippets+'</ul></section>';
+    }).filter(Boolean).join("");
+    const totals=assessment?.claim_evidence_counts||{};
+    const countSummary=Object.entries(categoryLabels).filter(([key])=>Number(totals[key]||0)>0).map(([key,label])=>esc(label)+": "+Number(totals[key])).join(" · ");
+    const claims=claimEvidence?'<b>Claim-level evidence (heuristic extraction)</b>'+ (countSummary?'<p class="claim-counts">'+countSummary+'</p>':"")+claimEvidence:'<p>No claim-level evidence phrases were detected in the stored source text.</p>';
+    const counterWarning=assessment?.counter_signals_present?'<p class="claim-warning"><b>Contradictory evidence detected.</b> Review the counter-signals alongside positive reports; they are not averaged away.</p>':"";
     const raw=String(opportunity.evidence_summary||"No evidence notes stored.");
-    return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul><b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Supporting source links are capped at two examples. Record-added dates are not necessarily publication dates. Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand; open source pages to confirm context and publication dates.</small></div></details>';
+    return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul>'+claims+counterWarning+'<b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Claim labels are conservative pattern-based screening hints, not verified facts or proof that a source supports a claim. Snippets are untrusted source text. Supporting source links are capped at two examples. Record-added dates are not necessarily publication dates. Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand; open source pages to confirm context and publication dates.</small></div></details>';
   }
 
   function render(){
