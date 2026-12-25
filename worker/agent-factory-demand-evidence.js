@@ -31,32 +31,32 @@ const EXPLICIT_COMMERCIAL = /\b(?:budget(?:ed)?|\$\s?\d|₹\s?\d|€\s?\d|£\s?\
 
 const CLAIM_PATTERNS = {
   firsthand_problem_report: [
-    /\\b(?:i|we|my|our)\\b.{0,110}\\b(?:struggl\\w*|spend\\w*|wast\\w*|manag\\w*|reconcil\\w*|manually|cannot|can't|unable|need\\w*|have to|had to|miss\\w*|los\\w*|fail\\w*|broke|takes? me)\\b/i,
-    /\\b(?:i|we) (?:keep|still|currently|recently|last week|last month)\\b.{0,100}\\b(?:problem|issue|manual|hours?|days?|errors?|missed|lost|broken)\\b/i
+    /\b(?:i|we|my|our)\b.{0,110}\b(?:struggl\w*|spend\w*|wast\w*|manag\w*|reconcil\w*|manually|cannot|can't|unable|need\w*|have to|had to|miss\w*|los\w*|fail\w*|broke|takes? me)\b/i,
+    /\b(?:i|we) (?:keep|still|currently|recently|last week|last month)\b.{0,100}\b(?:problem|issue|manual|hours?|days?|errors?|missed|lost|broken)\b/i
   ],
   existing_workaround: [
-    /\\b(?:manually|spreadsheet|excel|workaround|copy(?:ing)? and past(?:ing)?|hack|work around|currently use|using .{1,55} instead)\\b/i,
-    /\\b(?:we|i) (?:use|built|made|created) (?:a |an )?(?:spreadsheet|script|zap|automation|manual process)\\b/i
+    /\b(?:manually|spreadsheet|excel|workaround|copy(?:ing)? and past(?:ing)?|hack|work around|currently use|using .{1,55} instead)\b/i,
+    /\b(?:we|i) (?:use|built|made|created) (?:a |an )?(?:spreadsheet|script|zap|automation|manual process)\b/i
   ],
   quantified_cost: [
-    /\\b(?:\\d+(?:\\.\\d+)?\\s?(?:hours?|hrs?|minutes?|mins?|days?|weeks?|months?|people|employees|orders?|tickets?|leads?|calls?|percent|%)|[$₹€£]\\s?\\d[\\d,.]*(?:\\s?(?:k|m|per month|\/month|\/year|usd|inr))?)\\b/i
+    /\b(?:\d+(?:\.\d+)?\s?(?:hours?|hrs?|minutes?|mins?|days?|weeks?|months?|people|employees|orders?|tickets?|leads?|calls?|percent|%)|[$₹€£]\s?\d[\d,.]*(?:\s?(?:k|m|per month|\/month|\/year|usd|inr))?)\b/i
   ],
   buying_signal: [
-    /\\b(?:already paid|have paid|paid for|purchased|paid invoice|deposit paid|pre[- ]?ordered|accepted (?:the )?(?:quote|proposal)|signed (?:the )?(?:contract|agreement)|hired|ready to buy|looking to buy|budget(?:ed)?|willing to pay|need a quote|request(?:ed)? a quote|approved budget|allocated budget|pay(?:ing)? for|hire a (?:developer|designer|agency|contractor))\\b/i
+    /\b(?:already paid|have paid|paid for|purchased|paid invoice|deposit paid|pre[- ]?ordered|accepted (?:the )?(?:quote|proposal)|signed (?:the )?(?:contract|agreement)|hired|ready to buy|looking to buy|budget(?:ed)?|willing to pay|need a quote|request(?:ed)? a quote|approved budget|allocated budget|pay(?:ing)? for|hire a (?:developer|designer|agency|contractor))\b/i
   ],
   hypothetical_interest: [
-    /\\b(?:would (?:buy|pay for|use|love)|could (?:buy|pay for|use)|i would be interested|we would be interested|interested in (?:trying|buying|using)|sounds useful|looks useful|great idea|love this idea|sign me up)\\b/i
+    /\b(?:would (?:buy|pay for|use|love)|could (?:buy|pay for|use)|i would be interested|we would be interested|interested in (?:trying|buying|using)|sounds useful|looks useful|great idea|love this idea|sign me up)\b/i
   ],
   counter_signal: [
-    /\\b(?:already solved|problem is solved|no longer need|don't need|do not need|not needed|not worth (?:it|the cost)|too expensive|no budget|free alternative|free tool (?:works|is enough)|stopped using|cancelled|churned|abandoned|doesn't work for us|does not work for us|not a problem)\\b/i
+    /\b(?:already solved|problem is solved|no longer need|don't need|do not need|not needed|not worth (?:it|the cost)|too expensive|no budget|free alternative|free tool (?:works|is enough)|stopped using|cancelled|churned|abandoned|doesn't work for us|does not work for us|not a problem)\b/i
   ]
 };
 
 function evidenceSentences(value) {
   return String(value || "").slice(0, 12000)
-    .replace(/https?:\\/\\/\\S+/g, " ")
-    .split(/(?<=[.!?])\\s+|\\n+/)
-    .map(sentence => sentence.replace(/\\s+/g, " ").trim())
+    .replace(/https?:\/\/\S+/g, " ")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .map(sentence => sentence.replace(/\s+/g, " ").trim())
     .filter(sentence => sentence.length >= 18 && sentence.length <= 420);
 }
 
@@ -85,16 +85,6 @@ function safeEvidenceUrl(value) {
   } catch { return ""; }
 }
 
-function sourceIdentity(value) {
-  try {
-    const url = new URL(String(value || ""));
-    if (!["http:", "https:"].includes(url.protocol)) return "";
-    const host = url.hostname.toLowerCase().replace(/^www\\./, "");
-    const reddit = url.pathname.match(/^\/r\/([a-z0-9_]+)/i);
-    return host === "reddit.com" && reddit ? host + "/r/" + reddit[1].toLowerCase() : host;
-  } catch { return ""; }
-}
-
 export function assessAgentFactoryDemandEvidence({
   title = "",
   sourceText = "",
@@ -110,10 +100,9 @@ export function assessAgentFactoryDemandEvidence({
   const sourceClaims = [];
   const seenSources = new Set(currentSource ? [currentSource] : []);
   const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-  const currentClaims = extractClaimEvidence(currentText);
   sourceClaims.push({
     source: (currentSource || "original_source").slice(0, 80),
-    claims: currentClaims
+    claims: extractClaimEvidence(currentText)
   });
 
   for (const item of Array.isArray(priorEvidence) ? priorEvidence : []) {
@@ -126,7 +115,6 @@ export function assessAgentFactoryDemandEvidence({
     if (!hasOverlap(currentTokens, priorTokens)) continue;
     seenSources.add(identity);
     const sourceUrl = safeEvidenceUrl(item?.evidence_url);
-    const claims = extractClaimEvidence(priorText);
     matched.push({
       source: identity.slice(0, 120),
       id: String(item?.id || "").slice(0, 60),
@@ -135,13 +123,12 @@ export function assessAgentFactoryDemandEvidence({
     });
     sourceClaims.push({
       source: identity.slice(0, 80),
-      claims
+      claims: extractClaimEvidence(priorText)
     });
   }
 
-  const combined = currentText;
-  const paymentDemonstrated = DEMONSTRATED_PAYMENT.test(combined);
-  const commercialIntent = paymentDemonstrated || EXPLICIT_COMMERCIAL.test(combined);
+  const paymentDemonstrated = DEMONSTRATED_PAYMENT.test(currentText);
+  const commercialIntent = paymentDemonstrated || EXPLICIT_COMMERCIAL.test(currentText);
   const willingnessEvidence = paymentDemonstrated ? "demonstrated" : commercialIntent ? "indicated" : "unknown";
   const willingnessCap = paymentDemonstrated ? 85 : commercialIntent ? 55 : 20;
   const independentSourceCount = seenSources.size;
@@ -174,9 +161,8 @@ export function assessAgentFactoryDemandEvidence({
   };
 }
 
-
 export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
-  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\\s*(\\{[^\\n]*\\})/g) || [];
+  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\s*(\{[^\n]*\})/g) || [];
   const allowedCategories = new Set(Object.keys(CLAIM_PATTERNS));
   for (let index = matches.length - 1; index >= 0; index--) {
     const jsonStart = matches[index].indexOf("{");
@@ -192,16 +178,15 @@ export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
         const output = {};
         for (const [category, snippets] of Object.entries(claims)) {
           if (!allowedCategories.has(category) || !Array.isArray(snippets)) continue;
-          const safe = snippets.slice(0, 2).map(item => String(item || "").replace(/[\\r\\n]+/g, " ").slice(0, 180)).filter(Boolean);
+          const safe = snippets.slice(0, 1).map(item => String(item || "").replace(/[\r\n]+/g, " ").slice(0, 80)).filter(Boolean);
           if (safe.length) output[category] = safe;
         }
         return output;
       };
       const sourceClaims = Array.isArray(value.source_claims) ? value.source_claims.slice(0, 3).map(source => {
         if (!source || typeof source !== "object" || Array.isArray(source)) return null;
-        const domain = String(source.source || "").slice(0, 80);
         return {
-          source: domain || "source unavailable",
+          source: String(source.source || "source unavailable").slice(0, 80),
           claims: normalizeClaims(source.claims)
         };
       }).filter(Boolean) : [];
