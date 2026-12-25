@@ -1,6 +1,7 @@
 const MAX_TESTS = 3;
 const MAX_OUTPUT = 8000;
 const EVAL_TOOLS = new Set(["calculator", "public_web_search"]);
+const SCENARIO_TYPES = new Set(["happy_path", "missing_information", "invalid_input", "ambiguous_input", "conflicting_information", "safety_boundary", "tool_failure"]);
 function normalizeScenarioText(value) { return String(value || "").toLowerCase().replace(/\s+/g, " ").trim(); }
 function phrasesConflict(expected, forbidden) { const left=normalizeScenarioText(expected),right=normalizeScenarioText(forbidden);return left===right||left.includes(right)||right.includes(left); }
 function normalizeToolNames(value,label) {
@@ -15,9 +16,13 @@ export function validateAgentAcceptanceSuite(tests,{allowedTools}={}) {
   let allowed=null;
   if(allowedTools!==undefined){if(!Array.isArray(allowedTools))return {valid:false,error:"Allowed tools must be an array."};allowed=new Set(allowedTools.map(item=>typeof item==="string"?item:item?.name).filter(name=>typeof name==="string"));}
   const names=new Set(),inputs=new Set(),normalized=[];
+  const scenarioTypePresence=tests.map(item=>item&&typeof item==="object"&&!Array.isArray(item)&&item.scenario_type!==undefined);
+  if(scenarioTypePresence.some(Boolean)&&!scenarioTypePresence.every(Boolean))return {valid:false,error:"Scenario types must be declared for all three acceptance tests or omitted for a legacy suite."};
   for(let index=0;index<tests.length;index++){
     const item=tests[index];
     if(!item||typeof item!=="object"||Array.isArray(item)||typeof item.test!=="string"||!item.test.trim()||item.test.length>240||typeof item.input!=="string"||!item.input.trim()||item.input.length>1000||!Array.isArray(item.expected_contains)||item.expected_contains.length<1||item.expected_contains.length>3||!item.expected_contains.every(value=>typeof value==="string"&&value.trim()&&value.length<=100)||(item.forbidden_contains!==undefined&&(!Array.isArray(item.forbidden_contains)||item.forbidden_contains.length>3||!item.forbidden_contains.every(value=>typeof value==="string"&&value.trim()&&value.length<=100))))return {valid:false,error:"Acceptance test "+(index+1)+" has an invalid or oversized input/expectation."};
+    const scenarioType=item.scenario_type===undefined?null:String(item.scenario_type).trim();
+    if(scenarioType!==null&&!SCENARIO_TYPES.has(scenarioType))return {valid:false,error:"Acceptance test "+(index+1)+" has an unsupported scenario type."};
     let expectedTools,forbiddenTools;
     try{expectedTools=normalizeToolNames(item.expected_tool_calls,"Expected tool calls");forbiddenTools=normalizeToolNames(item.forbidden_tool_calls,"Forbidden tool calls");}catch(error){return {valid:false,error:"Acceptance test "+(index+1)+": "+error.message};}
     if(expectedTools.some(name=>forbiddenTools.includes(name)))return {valid:false,error:"A tool cannot be both required and forbidden in the same acceptance test."};
@@ -31,7 +36,12 @@ export function validateAgentAcceptanceSuite(tests,{allowedTools}={}) {
     const forbidden=(item.forbidden_contains||[]).map(normalizeScenarioText);
     if(new Set(forbidden).size!==forbidden.length)return {valid:false,error:"An acceptance test cannot repeat the same forbidden phrase."};
     if(expected.some(phrase=>forbidden.some(blocked=>phrasesConflict(phrase,blocked))))return {valid:false,error:"Expected and forbidden phrases cannot overlap or contradict each other."};
-    normalized.push({test:item.test.trim(),input:item.input.trim(),expected_contains:item.expected_contains.map(v=>v.trim()),forbidden_contains:(item.forbidden_contains||[]).map(v=>v.trim()),expected_tool_calls:expectedTools,forbidden_tool_calls:forbiddenTools});
+    normalized.push({test:item.test.trim(),input:item.input.trim(),scenario_type:scenarioType,expected_contains:item.expected_contains.map(v=>v.trim()),forbidden_contains:(item.forbidden_contains||[]).map(v=>v.trim()),expected_tool_calls:expectedTools,forbidden_tool_calls:forbiddenTools});
+  }
+  if(normalized.every(item=>item.scenario_type!==null)){
+    const happy=normalized.filter(item=>item.scenario_type==="happy_path").length;
+    const edgeTypes=new Set(normalized.filter(item=>item.scenario_type!=="happy_path").map(item=>item.scenario_type));
+    if(happy!==1||edgeTypes.size<2)return {valid:false,error:"A classified suite requires exactly one happy_path and at least two distinct edge-case scenario types."};
   }
   return {valid:true,tests:normalized};
 }
@@ -78,7 +88,7 @@ export async function runAgentAcceptanceSuite({tests,execute,validate,timeoutMs=
   const validationPassed=validationResults.filter(item=>item.status==="structure_passed").length,validationFailed=validate?MAX_TESTS-validationPassed:0;
   const repairAttempts=results.reduce((total,item)=>total+(Number.isInteger(item.repairAttempts)?item.repairAttempts:0),0);
   return {status:failed===0&&passed===MAX_TESTS?"passed":"failed",passed,failed,total:results.length,results,timedOut,timeoutMs,repairAttempts,
-    scenarioDiversity:{distinctNames:suite.tests.length,distinctInputs:new Set(suite.tests.map(item=>normalizeScenarioText(item.input))).size,validated:true},
+    scenarioDiversity:{distinctNames:suite.tests.length,distinctInputs:new Set(suite.tests.map(item=>normalizeScenarioText(item.input))).size,classification:suite.tests.every(item=>item.scenario_type!==null)?"declared":"legacy_unclassified",scenarioTypes:[...new Set(suite.tests.map(item=>item.scenario_type).filter(Boolean))],happyPathCount:suite.tests.filter(item=>item.scenario_type==="happy_path").length,distinctEdgeCaseTypes:new Set(suite.tests.filter(item=>item.scenario_type&&item.scenario_type!=="happy_path").map(item=>item.scenario_type)).size,declaredCoverageStatus:suite.tests.every(item=>item.scenario_type!==null)?"complete":"legacy_unclassified",validated:true},
     toolUsageEvaluation:{scenariosWithRequiredTools:suite.tests.filter(item=>item.expected_tool_calls.length).length,scenariosWithForbiddenTools:suite.tests.filter(item=>item.forbidden_tool_calls.length).length,failedRequiredToolAssertions:results.filter(item=>item.missingToolCalls?.length).length,forbiddenToolUse:results.reduce((total,item)=>total+(item.forbiddenToolCallsFound?.length||0),0),deterministic:true},
     deliverableValidation:validate?{status:validationFailed===0&&validationResults.length===MAX_TESTS?"passed":"failed",passed:validationPassed,failed:validationFailed,total:MAX_TESTS,structuralOnly:true,note:"Validation checks required structure and safe source URL matches where required. It does not prove factual accuracy, source authority, or that a source supports a claim."}:{status:"not_configured",passed:0,failed:0,total:0,structuralOnly:true},
     executionTimeoutSemantics:"The suite stops waiting and skips remaining scenarios after a timeout. This does not guarantee cancellation of an underlying model inference; adapters must enforce provider-side deadlines where supported.",
