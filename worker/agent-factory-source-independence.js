@@ -1,4 +1,5 @@
 const MIN_SHINGLES = 3;
+const MIN_SHARED_SHINGLES = 6;
 const NEAR_DUPLICATE_THRESHOLD = 0.78;
 
 function normalizedWords(value) {
@@ -39,7 +40,7 @@ export function compareEvidenceText(left, right) {
   for (const item of leftShingles) if (rightShingles.has(item)) shared++;
   const similarity = unionSize ? shared / unionSize : 0;
   return {
-    isNearDuplicate: similarity >= NEAR_DUPLICATE_THRESHOLD,
+    isNearDuplicate: shared >= MIN_SHARED_SHINGLES && similarity >= NEAR_DUPLICATE_THRESHOLD,
     similarity: Number(similarity.toFixed(3)),
     sharedShingles: shared
   };
