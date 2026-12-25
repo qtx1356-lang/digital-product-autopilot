@@ -147,29 +147,50 @@ const AGENT_TOOL_ARGUMENTS = Object.freeze({
 export async function executeAgentFactoryToolCalls({ calls, allowedTools, invokeTool, maxCalls = 2 } = {}) {
   if (typeof invokeTool !== "function") throw new Error("A tool executor is required.");
   const declared = new Set((Array.isArray(allowedTools) ? allowedTools : [])
-    .map(item => typeof item === "string" ? item : String(item?.name || ""))
-    .filter(name => Object.hasOwn(AGENT_TOOL_ARGUMENTS, name)));
+    .filter(item => {
+      if (typeof item === "string") return Object.hasOwn(AGENT_TOOL_ARGUMENTS, item);
+      if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+      const name = item.name;
+      return typeof name === "string" &&
+        Object.hasOwn(AGENT_TOOL_ARGUMENTS, name) &&
+        item.permission === TOOL_POLICIES[name] &&
+        nonEmptyText(item.purpose, 300);
+    })
+    .map(item => typeof item === "string" ? item : item.name));
   const requested = Array.isArray(calls) ? calls : [];
   const limit = Math.max(0, Math.min(2, Number.isFinite(maxCalls) ? Math.floor(maxCalls) : 2));
   const results = [];
   let rejected = 0;
   for (const call of requested.slice(0, limit)) {
-    const name = String(call?.name || "");
+    const name = call && typeof call === "object" && !Array.isArray(call) && typeof call.name === "string"
+      ? call.name
+      : "";
     const args = call?.args;
-    if (!declared.has(name) || !args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some(key => !AGENT_TOOL_ARGUMENTS[name].has(key))) {
+    const expectedArgument = name === "calculator" ? "expression" : name === "public_web_search" ? "query" : null;
+    const validCallShape = call && typeof call === "object" && !Array.isArray(call) &&
+      Object.keys(call).every(key => key === "name" || key === "args") &&
+      Object.hasOwn(call, "name") && Object.hasOwn(call, "args");
+    const validArgsShape = args && typeof args === "object" && !Array.isArray(args) &&
+      expectedArgument && Object.keys(args).length === 1 &&
+      Object.keys(args)[0] === expectedArgument &&
+      typeof args[expectedArgument] === "string";
+    if (!validCallShape || !declared.has(name) || !validArgsShape) {
       results.push({ name: name.slice(0, 80), error: "Tool is not enabled or its arguments are not permitted." });
       rejected++;
       continue;
     }
-    const value = String(args[name === "calculator" ? "expression" : "query"] || "").trim();
-    const valid = name === "calculator" ? value.length > 0 && value.length <= 120 : value.length >= 4 && value.length <= 240;
+    const value = args[expectedArgument].trim();
+    const valid = value.length > 0 &&
+      value.length <= (name === "calculator" ? 120 : 240) &&
+      !/[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F]/.test(value) &&
+      (name !== "public_web_search" || value.length >= 4);
     if (!valid) {
-      results.push({ name, error: "Tool input is missing or outside the allowed length." });
+      results.push({ name, error: "Tool input is missing or outside the allowed length or character policy." });
       rejected++;
       continue;
     }
     try {
-      const result = await invokeTool(name, { [name === "calculator" ? "expression" : "query"]: value });
+      const result = await invokeTool(name, { [expectedArgument]: value });
       results.push({ name, result });
     } catch (error) {
       results.push({ name, error: String(error?.message || error).slice(0, 300) });
