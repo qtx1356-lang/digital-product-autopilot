@@ -217,6 +217,46 @@ test("sanitizes public search output to bounded title, URL and snippet fields", 
   assert.equal(Object.hasOwn(result.toolResults[0].result[0], "hidden_instruction"), false);
 });
 
+test("keeps the aggregate sanitized search payload within the 6,000-character budget", async () => {
+  const runtime = createAgentRuntime(manifest([
+    { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
+  ]), {
+    generate: async ({ system }) => system.includes("Use the tool results below")
+      ? "The bounded search evidence was reviewed."
+      : JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "customer support automation" } }] }),
+    tools: {
+      public_web_search: async () => Array.from({ length: 4 }, (_, index) => ({
+        title: "Source " + index + " " + "T".repeat(180),
+        url: "https://example.com/" + index + "/" + "p".repeat(500),
+        snippet: "Evidence ".repeat(200)
+      }))
+    }
+  });
+  const result = await runtime.run("Research customer support automation");
+  assert.ok(JSON.stringify(result.toolResults[0].result).length <= 6000);
+  assert.ok(result.toolResults[0].result.length <= 4);
+});
+
+test("does not recursively execute tool calls requested by the final model turn", async () => {
+  let searches = 0;
+  let generations = 0;
+  const runtime = createAgentRuntime(manifest([
+    { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
+  ]), {
+    generate: async () => {
+      generations++;
+      return generations === 1
+        ? JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "customer support automation" } }] })
+        : JSON.stringify({ tool_calls: [{ name: "public_web_search", args: { query: "customer support automation" } }] });
+    },
+    tools: { public_web_search: async () => { searches++; return []; } }
+  });
+  const result = await runtime.run("Research customer support automation");
+  assert.equal(generations, 2);
+  assert.equal(searches, 1);
+  assert.match(result.output, /tool_calls/);
+});
+
 test("rejects malformed search adapter output without forwarding arbitrary fields to the final model", async () => {
   let calls = 0;
   const runtime = createAgentRuntime(manifest([
