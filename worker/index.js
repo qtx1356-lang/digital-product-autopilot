@@ -3300,6 +3300,11 @@ export default {
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:503,response:{error:"Customer execution could not reserve quota. Retry with a new Idempotency-Key."}}).catch(()=>{});
         return withCors(json({error:"Customer execution could not reserve quota."},503),origin,allowedOrigins);
       }
+      if(access?.status==="rate_limited") {
+        const responseBody={error:"Execution rate limit reached: a credential may run at most 10 tasks per minute. Retry after the current minute window."};
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:429,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,429),origin,allowedOrigins);
+      }
       if(!access || access.agent_id!==customerRuntimeMatch[1]) {
         const responseBody={error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."};
         await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:401,response:responseBody}).catch(()=>{});
