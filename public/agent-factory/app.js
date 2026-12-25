@@ -64,12 +64,14 @@
   function renderOpportunityEvidence(opportunity){
     const assessment=opportunity.demand_evidence;
     const sources=Array.isArray(assessment?.corroborating_sources)?assessment.corroborating_sources:[];
+    const duplicates=Array.isArray(assessment?.duplicate_sources)?assessment.duplicate_sources:[];
     const primaryUrl=safeEvidenceUrl(opportunity.evidence_url);
     const primary=primaryUrl?'<li><b>Original source</b> · <a href="'+esc(primaryUrl)+'" target="_blank" rel="noopener noreferrer">Open original source</a> · record added '+esc(opportunity.created_at||"date unavailable")+'</li>':'<li><b>Original source</b> · no safe source URL stored</li>';
     const related=sources.length?sources.map(source=>{
       const url=safeEvidenceUrl(source.url);
       return '<li><b>'+esc(source.source)+'</b> · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open source record</a>':'source URL unavailable')+' · record added '+esc(source.observed_at||"date unavailable")+'</li>';
     }).join(""):'<li>No additional independent source records were stored for this assessment.</li>';
+    const duplicateTrail=duplicates.length?'<b>Possible copied or syndicated sources (not counted as independent)</b><ul>'+duplicates.map(source=>{const url=safeEvidenceUrl(source.url);return '<li>'+esc(source.source)+' · '+(url?'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Open possible duplicate</a>':'source URL unavailable')+' · text similarity '+Math.round(Number(source.similarity||0)*100)+'%</li>';}).join('')+'</ul>':"";
     const categoryLabels={
       firsthand_problem_report:"Firsthand problem report",
       existing_workaround:"Existing workaround",
