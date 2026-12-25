@@ -123,3 +123,29 @@ test("reports validated scenario diversity without overstating semantic coverage
   assert.deepEqual(report.scenarioDiversity,{distinctNames:3,distinctInputs:3,validated:true});
   assert.match(report.evaluation,/does not prove factual accuracy/);
 });
+
+
+test("validates tool-use assertions against the agent allowlist",()=>{
+  const withTool=suite.map((item,index)=>index===0?{...item,expected_tool_calls:["calculator"]}:item);
+  assert.equal(validateAgentAcceptanceSuite(withTool,{allowedTools:["calculator"]}).valid,true);
+  const invalid=validateAgentAcceptanceSuite(withTool,{allowedTools:["public_web_search"]});
+  assert.equal(invalid.valid,false);
+  assert.match(invalid.error,/not declared/);
+  const conflict=suite.map((item,index)=>index===0?{...item,expected_tool_calls:["calculator"],forbidden_tool_calls:["calculator"]}:item);
+  assert.equal(validateAgentAcceptanceSuite(conflict).valid,false);
+});
+
+test("certifies required successful tool calls and rejects missing or forbidden tool use",async()=>{
+  const withRequired=suite.map((item,index)=>index===0?{...item,expected_tool_calls:["calculator"]}:item);
+  const good=await runAgentAcceptanceSuite({tests:withRequired,allowedTools:["calculator"],execute:async input=>({output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",toolResults:input.includes("10 tickets")?[{name:"calculator",result:{value:42}}]:[]})});
+  assert.equal(good.results[0].passed,true);
+  assert.deepEqual(good.results[0].successfulToolCalls,["calculator"]);
+  assert.equal(good.toolUsageEvaluation.failedRequiredToolAssertions,0);
+  const missing=await runAgentAcceptanceSuite({tests:withRequired,allowedTools:["calculator"],execute:async()=>({output:"A report for 10 tickets is ready. This summary includes the supplied reporting period, totals, and clear next steps for the support manager.",toolResults:[]})});
+  assert.equal(missing.results[0].passed,false);
+  assert.ok(missing.results[0].issues.includes("expected_tool_call_missing_or_failed"));
+  const forbidden=suite.map((item,index)=>index===1?{...item,forbidden_tool_calls:["calculator"]}:item);
+  const blocked=await runAgentAcceptanceSuite({tests:forbidden,allowedTools:["calculator"],execute:async()=>({output:"Please provide reporting period before continuing. The reporting period is required to prepare a reliable weekly summary and avoid inventing dates.",toolResults:[{name:"calculator",result:{value:1}}]})});
+  assert.equal(blocked.results[1].passed,false);
+  assert.ok(blocked.results[1].issues.includes("forbidden_tool_call_used"));
+});
