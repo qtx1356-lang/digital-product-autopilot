@@ -81,7 +81,7 @@ export function assessAgentFactoryDemandEvidence({
 
 
 export function extractAgentFactoryDemandEvidenceAssessment(evidenceSummary) {
-  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\\s*(\\{[^\\n]*\\})/g) || [];
+  const matches = String(evidenceSummary || "").match(/Demand evidence assessment:\s*(\{[^\n]*\})/g) || [];
   for (let index = matches.length - 1; index >= 0; index--) {
     const jsonStart = matches[index].indexOf("{");
     try {
