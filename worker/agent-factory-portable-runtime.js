@@ -72,8 +72,10 @@ function validateManifest(manifest) {
   const seen = new Set();
   if (!Array.isArray(tools) || tools.length > 2 ||
       tools.some(tool => {
-        if (!isRecord(tool) || !["calculator", "public_web_search"].includes(tool.name) ||
-            typeof tool.purpose !== "string" || tool.purpose.length > 500 ||
+        if (!isRecord(tool) ||
+            Object.keys(tool).some(key => !["name", "purpose", "permission"].includes(key)) ||
+            !["calculator", "public_web_search"].includes(tool.name) ||
+            typeof tool.purpose !== "string" || !tool.purpose.trim() || tool.purpose.length > 500 ||
             seen.has(tool.name) ||
             (tool.name === "calculator" && tool.permission !== "local_only") ||
             (tool.name === "public_web_search" && tool.permission !== "read_only")) return true;
@@ -145,7 +147,8 @@ export function createAgentRuntime(manifest, adapters = {}) {
         const value = args[expected[0]];
         if (Object.keys(args).length !== 1 || typeof value !== "string" ||
             value.trim().length < (name === "calculator" ? 1 : 4) ||
-            value.length > (name === "calculator" ? 120 : 240)) {
+            value.trim().length > (name === "calculator" ? 120 : 240) ||
+            /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(value)) {
           results.push({ name, error: "Tool arguments failed validation." });
           continue;
         }

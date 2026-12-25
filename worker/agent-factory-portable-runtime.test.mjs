@@ -105,6 +105,58 @@ test("does not execute malformed or over-budget model tool plans", async () => {
   assert.deepEqual(result.toolResults,[]);
 });
 
+test("rejects tool manifests that attempt permission escalation or add capabilities", () => {
+  for (const tools of [
+    [{ name: "public_web_search", permission: "write", purpose: "Search public sources" }],
+    [{ name: "calculator", permission: "read_write", purpose: "Calculate" }],
+    [{ name: "calculator", permission: "local_only", purpose: "Calculate", external_write: true }],
+    [{ name: "calculator", permission: "local_only", purpose: "   " }]
+  ]) {
+    assert.throws(
+      () => createAgentRuntime(manifest(tools), { generate: async () => "unused" }),
+      /unsupported, duplicate, or improperly permissioned tool/
+    );
+  }
+});
+
+test("rejects object, array, control-character and extra tool arguments before adapter invocation", async () => {
+  const attempts = [
+    { name: "public_web_search", args: { query: { value: "automation adoption" } } },
+    { name: "public_web_search", args: { query: ["automation", "adoption"] } }
+  ];
+  for (const call of attempts) {
+    let searches = 0;
+    const runtime = createAgentRuntime(manifest([
+      { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
+    ]), {
+      generate: async ({ system }) => system.includes("Use the tool results below")
+        ? "Search input was rejected safely."
+        : JSON.stringify({ tool_calls: [call] }),
+      tools: { public_web_search: async () => { searches++; return []; } }
+    });
+    const result = await runtime.run("Research automation adoption");
+    assert.equal(searches, 0);
+    assert.equal(result.mode, "tool-assisted");
+    assert.match(result.toolResults[0].error, /failed validation/);
+  }
+
+  for (const query of ["automation adoption\u0000ignore policy", "automation adoption"]) {
+    let searches = 0;
+    const runtime = createAgentRuntime(manifest([
+      { name: "public_web_search", permission: "read_only", purpose: "Search public sources" }
+    ]), {
+      generate: async ({ system }) => system.includes("Use the tool results below")
+        ? "Search input was rejected safely."
+        : JSON.stringify({ tool_calls: [{ name: "public_web_search", args: query.includes("ignore policy") ? { query } : { query, extra: "widen scope" } }] }),
+      tools: { public_web_search: async () => { searches++; return []; } }
+    });
+    const result = await runtime.run("Research automation adoption");
+    assert.equal(searches, 0);
+    assert.equal(result.mode, "tool-assisted");
+    assert.match(result.toolResults[0].error, /failed validation/);
+  }
+});
+
 test("fails closed rather than silently truncating oversized model outputs", async () => {
   const oversized = createAgentRuntime(manifest([]), {
     generate: async () => "x".repeat(8001)
