@@ -244,6 +244,24 @@
     }catch(error){toast(error.message||"Credential could not be issued.");}
     finally{button.disabled=false;button.textContent="Issue customer credential";}
   });
+  $("#copy-customer-setup").addEventListener("click",async()=>{
+    const agentId=customerAgentSelect.value;
+    if(!agentId){toast("Select an agent first.");return;}
+    const target=new URL("/agent-factory/customer.html",window.location.origin);
+    target.searchParams.set("agentId",agentId);
+    const message=[
+      "Your AI agent workspace is ready.",
+      "",
+      "1. Open this secure workspace link: "+target.toString(),
+      "2. Enter the customer access credential I send you separately.",
+      "3. Describe your task and select Run agent.",
+      "4. Use Check usage to review your remaining execution allowance.",
+      "",
+      "This access is limited to the published agent version and run allowance assigned to your credential. Do not share your credential."
+    ].join("\\n");
+    try{await navigator.clipboard.writeText(message);toast("Customer setup instructions copied. Send the credential separately.");}
+    catch{toast("Clipboard unavailable. Open the customer runner link and share it manually.");}
+  });
   $("#copy-customer-token").addEventListener("click",async()=>{
     if(!issuedCustomerToken)return;
     try{await navigator.clipboard.writeText(issuedCustomerToken);toast("Credential copied.");}
