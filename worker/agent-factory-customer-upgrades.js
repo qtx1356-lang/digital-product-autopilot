@@ -1,42 +1,72 @@
 /** Customer-controlled upgrade of a credential to a newer published immutable version. */
-export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
-  if (!db || typeof db.prepare !== "function") throw new Error("A database binding is required.");
-  if (typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash)) throw new Error("A valid credential hash is required.");
-  const credential = await db.prepare(
+function parseSemver(value) {
+  if (typeof value !== "string") return null;
+  const match = value.trim().match(/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$/);
+  if (!match) return null;
+  const prerelease = match[4] ? match[4].split(".") : null;
+  if (prerelease && prerelease.some(part => /^0\\d+$/.test(part))) return null;
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], prerelease };
+}
+
+function compareSemver(left, right) {
+  const a = parseSemver(left), b = parseSemver(right);
+  if (!a || !b) return null;
+  for (let i = 0; i < 3; i++) if (a.core[i] !== b.core[i]) return a.core[i] < b.core[i] ? -1 : 1;
+  if (a.prerelease === null && b.prerelease === null) return 0;
+  if (a.prerelease === null) return 1;
+  if (b.prerelease === null) return -1;
+  for (let i = 0; i < Math.max(a.prerelease.length, b.prerelease.length); i++) {
+    if (a.prerelease[i] === undefined) return -1;
+    if (b.prerelease[i] === undefined) return 1;
+    const x = a.prerelease[i], y = b.prerelease[i];
+    if (x === y) continue;
+    const xn = /^\\d+$/.test(x), yn = /^\\d+$/.test(y);
+    if (xn && yn) return Number(x) < Number(y) ? -1 : 1;
+    if (xn !== yn) return xn ? -1 : 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
+async function getActiveCustomerCredential(db, tokenHash) {
+  return db.prepare(
     "SELECT c.id,c.tenant_id,c.agent_id,c.agent_version_id,c.status,c.expires_at,v.version AS current_version " +
     "FROM af_customer_access_credentials c JOIN af_agent_versions v ON v.id=c.agent_version_id AND v.agent_id=c.agent_id " +
     "WHERE c.token_hash=? AND c.status='active' AND c.revoked_at IS NULL " +
     "AND (c.expires_at IS NULL OR julianday(c.expires_at)>julianday('now')) LIMIT 1"
   ).bind(tokenHash).first();
+}
+
+export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
+  if (!db || typeof db.prepare !== "function") throw new Error("A database binding is required.");
+  if (typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash)) throw new Error("A valid credential hash is required.");
+  const credential = await getActiveCustomerCredential(db, tokenHash);
   if (!credential) return null;
-  const updates = await db.prepare(
+  const result = await db.prepare(
     "SELECT v.id AS version_id,v.version,v.created_at " +
     "FROM af_agent_versions v JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
-    "WHERE v.agent_id=? AND julianday(v.created_at)>julianday((SELECT created_at FROM af_agent_versions WHERE id=? AND agent_id=?)) " +
-    "ORDER BY julianday(v.created_at) ASC,v.id ASC LIMIT 20"
-  ).bind(credential.agent_id,credential.agent_version_id,credential.agent_id).all();
-  return { current_version: credential.current_version, updates: (updates.results||[]).map(row=>({
-    version_id: row.version_id, version: row.version, published_at: row.created_at
-  })) };
+    "WHERE v.agent_id=?"
+  ).bind(credential.agent_id).all();
+  const updates = (result.results || [])
+    .filter(row => compareSemver(row.version, credential.current_version) > 0)
+    .sort((a,b) => compareSemver(a.version,b.version) || String(a.created_at).localeCompare(String(b.created_at)))
+    .slice(0,20)
+    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at}));
+  return { current_version: credential.current_version, updates };
 }
 
 export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersionId } = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("A database binding is required.");
   if (typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash)) throw new Error("A valid credential hash is required.");
   if (typeof targetVersionId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(targetVersionId)) throw new Error("A valid target version is required.");
-  const current = await db.prepare(
-    "SELECT c.id,c.tenant_id,c.agent_id,c.agent_version_id,c.status,c.expires_at,v.version AS current_version " +
-    "FROM af_customer_access_credentials c JOIN af_agent_versions v ON v.id=c.agent_version_id AND v.agent_id=c.agent_id " +
-    "WHERE c.token_hash=? AND c.status='active' AND c.revoked_at IS NULL " +
-    "AND (c.expires_at IS NULL OR julianday(c.expires_at)>julianday('now')) LIMIT 1"
-  ).bind(tokenHash).first();
+  const current = await getActiveCustomerCredential(db, tokenHash);
   if (!current) return { status:"unauthorized" };
   const target = await db.prepare(
-    "SELECT v.id,v.agent_id,v.version,v.created_at FROM af_agent_versions v " +
+    "SELECT v.id,v.agent_id,v.version FROM af_agent_versions v " +
     "JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
-    "WHERE v.id=? AND v.agent_id=? AND julianday(v.created_at)>julianday((SELECT created_at FROM af_agent_versions WHERE id=? AND agent_id=?)) LIMIT 1"
-  ).bind(targetVersionId,current.agent_id,current.agent_version_id,current.agent_id).first();
-  if (!target) return { status:"invalid_target" };
+    "WHERE v.id=? AND v.agent_id=? LIMIT 1"
+  ).bind(targetVersionId,current.agent_id).first();
+  if (!target || compareSemver(target.version,current.current_version) !== 1) return { status:"invalid_target" };
   if (typeof db.batch !== "function") throw new Error("Atomic database batch support is required.");
   const update = db.prepare(
     "UPDATE af_customer_access_credentials SET agent_version_id=? " +
