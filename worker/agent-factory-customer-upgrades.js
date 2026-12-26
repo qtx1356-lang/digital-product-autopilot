@@ -45,7 +45,7 @@ export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersion
   ).bind(target.id,current.id,tokenHash,current.agent_id,current.agent_version_id);
   const audit = db.prepare(
     "INSERT INTO af_customer_version_upgrades (id,credential_id,tenant_id,agent_id,from_version_id,to_version_id) " +
-    "SELECT ?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM af_customer_access_credentials WHERE id=? AND token_hash=? AND agent_version_id=?)"
+    "SELECT ?,?,?,?,?,? WHERE changes()=1 AND EXISTS (SELECT 1 FROM af_customer_access_credentials WHERE id=? AND token_hash=? AND agent_version_id=?)"
   ).bind(crypto.randomUUID(),current.id,current.tenant_id,current.agent_id,current.agent_version_id,target.id,current.id,tokenHash,target.id);
   const results = await db.batch([update,audit]);
   const changes = Number(results?.[0]?.meta?.changes||0);
