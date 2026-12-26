@@ -31,7 +31,7 @@ import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
-import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential } from "./agent-factory-customer-access.js";
+import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential, isCustomerCredentialFormatValid } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
@@ -3285,6 +3285,7 @@ export default {
     if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
       if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer usage is not configured."},503),origin,allowedOrigins);
       const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
       try {
         const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
         const credential=await env.DB.prepare("SELECT id,label,status,max_runs,runs_used,expires_at,last_used_at FROM af_customer_access_credentials WHERE token_hash=? LIMIT 1").bind(tokenHash).first();
