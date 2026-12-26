@@ -42,3 +42,21 @@ export function buildCustomerCredentialUsage({ credential, summary = {}, recentR
     recent_runs: runs
   };
 }
+
+/** Public projection for a customer who authenticates with their own bearer credential. */
+export function buildCustomerSelfServiceUsage({ credential, summary = {}, recentRuns = [] } = {}) {
+  const full = buildCustomerCredentialUsage({ credential, summary, recentRuns });
+  return {
+    credential: {
+      label: full.credential.label, status: full.credential.status,
+      max_runs: full.credential.max_runs, runs_used: full.credential.runs_used,
+      remaining_runs: full.credential.remaining_runs, expires_at: full.credential.expires_at,
+      last_used_at: full.credential.last_used_at
+    },
+    usage: full.usage,
+    recent_runs: full.recent_runs.map(run => ({
+      status: run.status, input_chars: run.input_chars,
+      error_code: run.error_code, created_at: run.created_at
+    }))
+  };
+}
