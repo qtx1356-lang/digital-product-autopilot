@@ -193,10 +193,10 @@
   }
   async function loadCustomerAccess(agentId){
     const credentials=$("#customer-credentials"), executions=$("#customer-executions");
-    if(!agentId){customerExecutionCursor=null;customerExecutionItems=[];const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
+    if(!agentId){const usagePanel=$("#customer-credential-usage");if(usagePanel){usagePanel.hidden=true;usagePanel.textContent="";}customerExecutionCursor=null;customerExecutionItems=[];const runnerLink=$("#customer-runner-link");if(runnerLink)runnerLink.hidden=true;credentials.textContent="Select an agent to load its credentials.";executions.textContent="Select an agent to load execution history.";customerVersionSelect.innerHTML='<option value="">Select a published version</option>';return;}
     const runnerLink=$("#customer-runner-link");
     if(runnerLink){const target=new URL("/agent-factory/customer.html",window.location.origin);target.searchParams.set("agentId",agentId);runnerLink.href=target.toString();runnerLink.hidden=false;}
-    customerExecutionCursor=null;customerExecutionItems=[];customerExecutionSummary=null;credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
+    customerExecutionCursor=null;customerExecutionItems=[];customerExecutionSummary=null;const usagePanel=$("#customer-credential-usage");if(usagePanel){usagePanel.hidden=true;usagePanel.textContent="";}credentials.textContent="Loading credentials…";executions.textContent="Loading execution history…";customerVersionSelect.innerHTML='<option value="">Loading versions…</option>';
     try{
       const [versions,keys,runs]=await Promise.all([
         api("/api/agent-factory/agents/"+encodeURIComponent(agentId)+"/versions"),
@@ -208,10 +208,26 @@
       customerVersions=versions.filter(v=>allowed.has(v.id));
       customerVersionSelect.innerHTML='<option value="">Select a published version</option>'+customerVersions.map(v=>'<option value="'+esc(v.id)+'">'+esc(v.version)+' · '+esc(v.created_at||"")+'</option>').join("");
       if(!customerVersions.length)customerVersionSelect.innerHTML='<option value="">No published version available</option>';
-      credentials.innerHTML=keys.length?keys.map(k=>row(k.label||"Customer credential","Version "+(customerVersions.find(v=>v.id===k.agent_version_id)?.version||k.agent_version_id)+" · "+Number(k.runs_used||0)+"/"+Number(k.max_runs||0)+" runs · "+(k.expires_at?"Expires "+k.expires_at:"No expiry"),k.status+(k.revoked_at?" · revoked":"")+(k.last_used_at?" · last used "+k.last_used_at:""),k.status==="active"?'<button class="small-btn" data-revoke-key="'+esc(k.id)+'">Revoke</button>':"")).join(""):'<div class="empty">No customer credentials issued for this agent.</div>';
+      credentials.innerHTML=keys.length?keys.map(k=>row(k.label||"Customer credential","Version "+(customerVersions.find(v=>v.id===k.agent_version_id)?.version||k.agent_version_id)+" · "+Number(k.runs_used||0)+"/"+Number(k.max_runs||0)+" runs · "+(k.expires_at?"Expires "+k.expires_at:"No expiry"),k.status+(k.revoked_at?" · revoked":"")+(k.last_used_at?" · last used "+k.last_used_at:""),'<button class="small-btn" data-usage-key="'+esc(k.id)+'">Usage</button> '+(k.status==="active"?'<button class="small-btn" data-revoke-key="'+esc(k.id)+'">Revoke</button>':""))).join(""):'<div class="empty">No customer credentials issued for this agent.</div>';
       credentials.querySelectorAll("[data-revoke-key]").forEach(b=>b.addEventListener("click",()=>revokeCustomerCredential(b.dataset.revokeKey,b)));
+      credentials.querySelectorAll("[data-usage-key]").forEach(b=>b.addEventListener("click",()=>loadCustomerCredentialUsage(b.dataset.usageKey,b)));
       renderCustomerExecutions(executions,Boolean(customerExecutionCursor));
     }catch(error){credentials.textContent="Could not load customer access: "+error.message;executions.textContent="Execution history unavailable.";customerVersionSelect.innerHTML='<option value="">Versions unavailable</option>';}
+  }
+  async function loadCustomerCredentialUsage(id,button){
+    const panel=$("#customer-credential-usage");
+    if(!panel)return;
+    button.disabled=true;panel.hidden=false;panel.textContent="Loading credential usage…";
+    try{
+      const result=await api("/api/agent-factory/customer-credentials/"+encodeURIComponent(id)+"/usage");
+      const c=result.credential||{},u=result.usage||{},runs=Array.isArray(result.recent_runs)?result.recent_runs:[];
+      panel.innerHTML='<div class="panel-head"><div><h3>'+esc(c.label||"Customer credential usage")+'</h3><p>'+esc(c.status||"unknown")+' · '+esc(c.id||"")+'</p></div><button class="small-btn" type="button" id="close-customer-usage">Close</button></div>'+
+        '<div class="stats"><article class="stat"><span>Runs used</span><strong>'+Number(c.runs_used||0)+' / '+Number(c.max_runs||0)+'</strong><small>'+Number(c.remaining_runs||0)+' remaining</small></article><article class="stat"><span>Completed</span><strong>'+Number(u.completed||0)+'</strong><small>Successful runs</small></article><article class="stat"><span>Failed</span><strong>'+Number(u.failed||0)+'</strong><small>Failed runs</small></article><article class="stat"><span>Total executions</span><strong>'+Number(u.total||0)+'</strong><small>Recorded runs</small></article></div>'+
+        '<p class="muted">Last execution: '+esc(u.latest_at||"No runs recorded")+' · Expires: '+esc(c.expires_at||"Never")+'</p>'+
+        '<h3>Recent runs</h3>'+(runs.length?runs.map(run=>row("Run "+(run.id||""),"Input length "+Number(run.input_chars||0)+" characters · "+(run.error_code||"No error"),run.status+" · "+(run.created_at||""))).join(""):'<div class="empty">No executions recorded for this credential.</div>');
+      $("#close-customer-usage").addEventListener("click",()=>{panel.hidden=true;panel.textContent="";});
+    }catch(error){panel.textContent="Could not load credential usage: "+(error.message||"Unknown error.");}
+    finally{button.disabled=false;}
   }
   customerAgentSelect.addEventListener("change",()=>{issuedCustomerToken="";$("#customer-token-panel").hidden=true;loadCustomerAccess(customerAgentSelect.value);});
   $("#customer-execution-status")?.addEventListener("change",()=>{if(customerAgentSelect.value)loadCustomerAccess(customerAgentSelect.value);});
