@@ -3313,7 +3313,7 @@ export default {
 
     if (url.pathname === "/api/agent-runtime/updates" && request.method === "GET") {
       if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer version updates are not configured."},503),origin,allowedOrigins);
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
       try {
         const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
@@ -3328,7 +3328,7 @@ export default {
       let body={};
       try { body=await readBoundedCustomerJson(request); }
       catch(error) { return withCors(json({error:String(error?.message||"Send valid JSON.")},Number(error?.status)||400),origin,allowedOrigins); }
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
       try {
         const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
