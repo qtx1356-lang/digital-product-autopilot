@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCustomerCredentialUsage } from "./agent-factory-customer-usage.js";
+import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
 
 const credential = {
   id:"credential-1",agent_id:"agent-1",agent_version_id:"version-1",label:"Customer API",
@@ -44,4 +44,20 @@ test("clamps invalid counts, unknown statuses and recent execution rows", () => 
 
 test("requires a credential identity", () => {
   assert.throws(()=>buildCustomerCredentialUsage({credential:null}),/required/);
+});
+
+test("self-service projection exposes only the credential owner's safe usage summary", () => {
+  const result=buildCustomerSelfServiceUsage({
+    credential,
+    summary:{total:12,completed:10,failed:2,latest_at:"2026-12-25T00:00:00Z"},
+    recentRuns:[{id:"private-run-id",status:"completed",input_chars:40,error_text:null,created_at:"2026-12-25T00:00:00Z",output_json:"private output"}]
+  });
+  assert.deepEqual(Object.keys(result.credential).sort(),["expires_at","label","last_used_at","max_runs","remaining_runs","runs_used","status"].sort());
+  assert.equal(result.credential.remaining_runs,83);
+  assert.equal(result.usage.total,12);
+  assert.equal(result.recent_runs[0].status,"completed");
+  assert.equal("id" in result.recent_runs[0],false);
+  assert.equal("tenant_id" in result,false);
+  assert.equal(JSON.stringify(result).includes("private output"),false);
+  assert.equal(JSON.stringify(result).includes("agent-1"),false);
 });
