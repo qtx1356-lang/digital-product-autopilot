@@ -258,7 +258,7 @@
       "4. Use Check usage to review your remaining execution allowance.",
       "",
       "This access is limited to the published agent version and run allowance assigned to your credential. Do not share your credential."
-    ].join("\\n");
+    ].join("\n");
     try{await navigator.clipboard.writeText(message);toast("Customer setup instructions copied. Send the credential separately.");}
     catch{toast("Clipboard unavailable. Open the customer runner link and share it manually.");}
   });
