@@ -56,7 +56,7 @@ export function buildCustomerSelfServiceUsage({ credential, summary = {}, recent
     usage: full.usage,
     recent_runs: full.recent_runs.map(run => ({
       status: run.status, input_chars: run.input_chars,
-      error_code: run.error_code, created_at: run.created_at
+      created_at: run.created_at
     }))
   };
 }
