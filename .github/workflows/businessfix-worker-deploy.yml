@@ -35,6 +35,7 @@ jobs:
           ! grep -qi 'TAVILY_API_KEY\|api.tavily.com' worker/index.js worker/business-discovery.js
           node --check worker/index.js
           node --check worker/business-discovery.js
+          node --check worker/agent-factory-customer-usage.js
           echo "Password-change endpoint and dashboard controls are present."
 
       - name: Set up Node.js
@@ -48,6 +49,7 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-customer-usage.test.mjs
 
       - name: Apply pending D1 migrations before Worker deployment
         env:
