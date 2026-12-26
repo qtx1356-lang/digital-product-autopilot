@@ -3284,7 +3284,7 @@ export default {
 
     if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
       if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer usage is not configured."},503),origin,allowedOrigins);
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       try {
         const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
         const credential=await env.DB.prepare("SELECT id,label,status,max_runs,runs_used,expires_at,last_used_at FROM af_customer_access_credentials WHERE token_hash=? LIMIT 1").bind(tokenHash).first();
