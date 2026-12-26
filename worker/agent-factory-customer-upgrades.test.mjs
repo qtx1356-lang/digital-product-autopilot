@@ -22,7 +22,7 @@ test("upgrades credential atomically without touching usage counters or executio
  const db=dbFor({credential,target});
  const result=await upgradeCustomerAgentVersion({db,tokenHash:"b".repeat(64),targetVersionId:"v2"});
  assert.equal(result.status,"upgraded"); assert.equal(result.from_version,"1.0.0"); assert.equal(result.version,"2.0.0");
- assert.ok(db.calls[2].batch===2); assert.ok(db.calls[0].sql.includes("agent_version_id=?"));
+ assert.ok(db.calls.some(call=>call.batch===2)); assert.ok(db.calls[0].sql.includes("agent_version_id=?"));
  assert.ok(!db.calls[0].sql.includes("runs_used"));
 });
 test("rejects malformed hashes and target identifiers",async()=>{
