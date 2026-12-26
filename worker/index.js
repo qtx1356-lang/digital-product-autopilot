@@ -38,6 +38,7 @@ import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-erro
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
+import { buildCustomerCredentialUsage } from "./agent-factory-customer-usage.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -2296,6 +2297,18 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         const issued=await issueCustomerCredential({db:env.DB,agentId:credentialsMatch[1],versionId:body.versionId,label:body.label,maxRuns:body.maxRuns,expiresAt:body.expiresAt ?? null,pepper:env.AGENT_FACTORY_CREDENTIAL_PEPPER});
         return withCors(json({credential:issued,note:"Copy this token now. It will not be shown again."},201),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message || error).slice(0,220)},409),origin,allowedOrigins); }
+    }
+    const credentialUsageMatch=path.match(/^\\/customer-credentials\\/([A-Za-z0-9_-]+)\\/usage$/);
+    if(credentialUsageMatch && request.method==="GET") {
+      try {
+        const credential=await env.DB.prepare("SELECT id,agent_id,agent_version_id,label,status,max_runs,runs_used,expires_at,created_at,last_used_at,revoked_at FROM af_customer_access_credentials WHERE id=? LIMIT 1").bind(credentialUsageMatch[1]).first();
+        if(!credential) return withCors(json({error:"Customer credential not found."},404),origin,allowedOrigins);
+        const summary=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE credential_id=?").bind(credential.id).first();
+        const recent=await env.DB.prepare("SELECT id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE credential_id=? ORDER BY created_at DESC,id DESC LIMIT 10").bind(credential.id).all();
+        return withCors(json(buildCustomerCredentialUsage({credential,summary,recentRuns:recent.results || []})),origin,allowedOrigins);
+      } catch {
+        return withCors(json({error:"Customer credential usage is temporarily unavailable."},503),origin,allowedOrigins);
+      }
     }
     if(credentialMatch && request.method==="DELETE") {
       const revoked=await revokeCustomerCredential({db:env.DB,credentialId:credentialMatch[1]});
