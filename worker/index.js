@@ -39,6 +39,7 @@ import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-custome
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
+import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -3281,6 +3282,33 @@ export default {
       }
     }
 
+
+    if (url.pathname === "/api/agent-runtime/package.zip" && request.method === "GET") {
+      if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer package downloads are not configured."},503),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+      try {
+        const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+        const download=await buildCustomerAgentDownload({
+          db:env.DB,tokenHash,artifactBucket:env.AGENT_ARTIFACTS,
+          readArtifact:readAgentArtifact,buildAgentPackageZip
+        });
+        if(!download) return withCors(json({error:"Credential is invalid, revoked, expired or no longer has access to a published version."},401),origin,allowedOrigins);
+        const headers={
+          "content-type":"application/zip",
+          "content-disposition":'attachment; filename="agent-'+download.agentId+'-'+download.version+'.zip"',
+          "cache-control":"private, no-store",
+          "x-agent-version":download.version,
+          "x-agent-artifact-storage":download.storage,
+          "x-content-type-options":"nosniff"
+        };
+        if(download.etag) headers.etag=download.etag;
+        return withCors(new Response(download.bytes,{headers}),origin,allowedOrigins);
+      } catch(error) {
+        console.error("agent_factory_customer_download_failed",String(error?.message||error).slice(0,160));
+        return withCors(json({error:"The published agent package could not be verified or downloaded. Contact the workspace owner."},503),origin,allowedOrigins);
+      }
+    }
 
     if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
       if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer usage is not configured."},503),origin,allowedOrigins);

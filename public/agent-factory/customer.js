@@ -6,6 +6,26 @@
   const task = $("task-input");
   let pendingIdempotencyKey = "", pendingTask = "", pendingAgent = "", pendingCredential = "";
   task.addEventListener("input", () => $("char-count").textContent = String(task.value.length));
+  $("download-button").addEventListener("click", async () => {
+    const credential=$("access-token").value.trim(), button=$("download-button");
+    if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
+    button.disabled=true; button.textContent="Preparing download…";
+    try {
+      const response=await fetch(API_BASE+"/api/agent-runtime/package.zip",{headers:{authorization:"Bearer "+credential}});
+      if(!response.ok) {
+        const data=await response.json().catch(()=>({}));
+        throw new Error(data.error||"Could not download your agent package.");
+      }
+      const blob=await response.blob();
+      const version=response.headers.get("x-agent-version")||"latest";
+      const url=URL.createObjectURL(blob), link=document.createElement("a");
+      link.href=url; link.download="agent-package-"+version+".zip";
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+      $("status").textContent="Agent package download started · version "+version+".";
+    } catch(error) { $("status").textContent=error.message||"Download unavailable."; }
+    finally { button.disabled=false; button.textContent="Download my agent package (.zip)"; }
+  });
   $("usage-button").addEventListener("click", async () => {
     const credential=$("access-token").value.trim(), button=$("usage-button"), panel=$("usage-panel");
     if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }

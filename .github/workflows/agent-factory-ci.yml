@@ -71,6 +71,10 @@ on:
       - "worker/agent-factory-customer-idempotency.test.mjs"
       - "worker/agent-factory-customer-usage.js"
       - "worker/agent-factory-customer-usage.test.mjs"
+      - "worker/agent-factory-customer-download.js"
+      - "worker/agent-factory-customer-download.test.mjs"
+      - "worker/agent-factory-customer-download.js"
+      - "worker/agent-factory-customer-download.test.mjs"
       - "worker/migrations/0022_agent_customer_execution_idempotency.sql"
       - "worker/migrations/0019_agent_demo_version_usage.sql"
       - "worker/agent-factory-runtime.js"
@@ -245,6 +249,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-customer-idempotency.test.mjs
           node --check worker/agent-factory-customer-usage.js
           node --experimental-default-type=module --test worker/agent-factory-customer-usage.test.mjs
+          node --check worker/agent-factory-customer-download.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-download.test.mjs
           test -s worker/migrations/0020_agent_customer_access.sql
           test -s worker/migrations/0021_agent_customer_execution_runs.sql
           test -s worker/migrations/0022_agent_customer_execution_idempotency.sql
