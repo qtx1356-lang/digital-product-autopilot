@@ -125,6 +125,8 @@ on:
       - "worker/agent-factory-customer-runtime.test.mjs"
       - "worker/agent-factory-customer-idempotency.js"
       - "worker/agent-factory-customer-idempotency.test.mjs"
+      - "worker/agent-factory-customer-usage.js"
+      - "worker/agent-factory-customer-usage.test.mjs"
       - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/index.js"

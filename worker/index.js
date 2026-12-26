@@ -31,14 +31,14 @@ import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
 import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
-import { issueCustomerCredential, revokeCustomerCredential } from "./agent-factory-customer-access.js";
+import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential, isCustomerCredentialFormatValid } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
-import { buildCustomerCredentialUsage } from "./agent-factory-customer-usage.js";
+import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -3281,6 +3281,20 @@ export default {
       }
     }
 
+
+    if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
+      if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer usage is not configured."},503),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+      try {
+        const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+        const credential=await env.DB.prepare("SELECT id,label,status,max_runs,runs_used,expires_at,last_used_at FROM af_customer_access_credentials WHERE token_hash=? LIMIT 1").bind(tokenHash).first();
+        if(!credential || credential.status!=="active" || (credential.expires_at && Date.parse(credential.expires_at)<=Date.now())) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+        const summary=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE credential_id=?").bind(credential.id).first();
+        const recent=await env.DB.prepare("SELECT id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE credential_id=? ORDER BY created_at DESC,id DESC LIMIT 10").bind(credential.id).all();
+        return withCors(json(buildCustomerSelfServiceUsage({credential,summary,recentRuns:recent.results||[]})),origin,allowedOrigins);
+      } catch { return withCors(json({error:"Customer usage is temporarily unavailable."},503),origin,allowedOrigins); }
+    }
 
     const customerRuntimeMatch = url.pathname.match(/^\/api\/agent-runtime\/([A-Za-z0-9_-]+)\/run$/);
     if (customerRuntimeMatch && request.method === "POST") {

@@ -28,6 +28,8 @@
       <label for="access-token">Access credential</label>
       <input id="access-token" name="token" type="password" required autocomplete="off" spellcheck="false" placeholder="af_live_…">
       <p class="muted">Your credential is used only for this page session. It is not saved in browser storage. Do not share it with anyone.</p>
+      <button id="usage-button" type="button">Check usage</button>
+      <section id="usage-panel" class="output hidden" aria-live="polite"></section>
       <label for="task-input">What would you like the agent to do?</label>
       <textarea id="task-input" name="input" required maxlength="4000" placeholder="Describe the task and include the relevant information…"></textarea>
       <div class="meta"><span id="char-count">0</span>/4,000 characters</div>

@@ -6,6 +6,27 @@
   const task = $("task-input");
   let pendingIdempotencyKey = "", pendingTask = "", pendingAgent = "", pendingCredential = "";
   task.addEventListener("input", () => $("char-count").textContent = String(task.value.length));
+  $("usage-button").addEventListener("click", async () => {
+    const credential=$("access-token").value.trim(), button=$("usage-button"), panel=$("usage-panel");
+    if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
+    button.disabled=true; panel.classList.remove("hidden"); panel.textContent="Loading your usage…";
+    try {
+      const response=await fetch(API_BASE+"/api/agent-runtime/usage",{headers:{authorization:"Bearer "+credential}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error(data.error||"Could not load usage.");
+      const c=data.credential||{},u=data.usage||{},runs=Array.isArray(data.recent_runs)?data.recent_runs:[];
+      panel.textContent=[
+        "Credential: "+(c.label||"Customer access"),"Status: "+(c.status||"unknown"),
+        "Runs used: "+Number(c.runs_used||0)+" / "+Number(c.max_runs||0),
+        "Remaining: "+Number(c.remaining_runs||0),
+        "Completed: "+Number(u.completed||0)+" · Failed: "+Number(u.failed||0)+" · Total: "+Number(u.total||0),
+        "Last used: "+(c.last_used_at||"Never"),"Expires: "+(c.expires_at||"No expiry"),"",
+        "Recent runs:",...(runs.length?runs.map(run=>(run.status||"unknown")+" · "+(run.created_at||"")+(run.error_code?" · "+run.error_code:"")):["No executions recorded."])
+      ].join("\n");
+      $("status").textContent="Usage loaded.";
+    } catch(error) { panel.textContent=error.message||"Could not load usage."; $("status").textContent="Usage unavailable."; }
+    finally { button.disabled=false; }
+  });
   $("run-form").addEventListener("submit", async event => {
     event.preventDefault();
     const id = $("agent-id").value.trim(), credential = $("access-token").value.trim(), input = task.value;
