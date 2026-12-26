@@ -2298,7 +2298,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({credential:issued,note:"Copy this token now. It will not be shown again."},201),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message || error).slice(0,220)},409),origin,allowedOrigins); }
     }
-    const credentialUsageMatch=path.match(/^\\/customer-credentials\\/([A-Za-z0-9_-]+)\\/usage$/);
+    const credentialUsageMatch=path.match(/^\/customer-credentials\/([A-Za-z0-9_-]+)\/usage$/);
     if(credentialUsageMatch && request.method==="GET") {
       try {
         const credential=await env.DB.prepare("SELECT id,agent_id,agent_version_id,label,status,max_runs,runs_used,expires_at,created_at,last_used_at,revoked_at FROM af_customer_access_credentials WHERE id=? LIMIT 1").bind(credentialUsageMatch[1]).first();
