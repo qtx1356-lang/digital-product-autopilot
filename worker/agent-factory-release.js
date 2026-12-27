@@ -93,3 +93,20 @@ export function createAgentFactoryReleaseCandidate({
     current_specification_fingerprint: currentSpecificationFingerprint
   }, packageData, id);
 }
+
+export function assessAgentListingReadiness(input = {}) {
+  const listing=input.listing;
+  const salesBlockers=[
+    "Payment checkout and webhook integration are deferred.",
+    "Customer runtime hosting and licensed package delivery are not enabled."
+  ];
+  if (listing?.status==="published") {
+    return {catalogueStatus:"published",cataloguePublishable:false,blockers:[],salesReady:false,salesBlockers,note:"Published catalogue entry only; checkout and customer delivery are not enabled."};
+  }
+  try {
+    assertAgentListingCanPublish(input);
+    return {catalogueStatus:"ready_for_owner_approval",cataloguePublishable:true,blockers:[],salesReady:false,salesBlockers,note:"Catalogue publication is eligible after explicit owner approval. This does not enable paid checkout or customer delivery."};
+  } catch(error) {
+    return {catalogueStatus:"blocked",cataloguePublishable:false,blockers:[String(error?.message||"Release readiness check failed.").slice(0,240)],salesReady:false,salesBlockers,note:"Resolve catalogue blockers before publication; sales remain disabled until payment and delivery are configured."};
+  }
+}
