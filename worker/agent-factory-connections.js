@@ -2,9 +2,9 @@ const PROVIDERS = Object.freeze({
   linkedin: {
     label:"LinkedIn",
     authMode:"OAuth 2.0 authorization code",
-    requirements:["LinkedIn developer app","w_member_social permission","Member or organization posting access"],
+    requirements:["LinkedIn developer app","Share on LinkedIn (w_member_social)","OpenID Connect (openid + profile)","Member-profile posting only; company pages require separate approval and role"],
     secretNames:["LINKEDIN_CLIENT_ID","LINKEDIN_CLIENT_SECRET","AGENT_FACTORY_OAUTH_ENCRYPTION_KEY"],
-    missingCapabilities:["linkedin_oauth","linkedin_posts_permission","linkedin_destination_access"],
+    missingCapabilities:["linkedin_oauth","linkedin_posts_permission","linkedin_member_identity","linkedin_member_destination"],
     docs:"https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow"
   },
   youtube: {
