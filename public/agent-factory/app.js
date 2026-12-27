@@ -166,7 +166,8 @@
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
     document.querySelectorAll("[data-queue-promotion]").forEach(b=>b.addEventListener("click",()=>queuePromotion(b.dataset.queuePromotion,b)));
     document.querySelectorAll("[data-queue-decision]").forEach(b=>b.addEventListener("click",()=>decidePromotionQueue(b.dataset.queueId,b.dataset.queueDecision,b)));
-    document.querySelectorAll("[data-mark-published]").forEach(b=>b.addEventListener("click",()=>markPromotionPublished(b.dataset.markPublished,b)));\n    document.querySelectorAll("[data-publish-linkedin]").forEach(b=>b.addEventListener("click",()=>publishLinkedInPromotion(b.dataset.publishLinkedin,b)));
+    document.querySelectorAll("[data-mark-published]").forEach(b=>b.addEventListener("click",()=>markPromotionPublished(b.dataset.markPublished,b)));
+    document.querySelectorAll("[data-publish-linkedin]").forEach(b=>b.addEventListener("click",()=>publishLinkedInPromotion(b.dataset.publishLinkedin,b)));
     document.querySelectorAll("[data-disconnect-provider]").forEach(b=>b.addEventListener("click",()=>disconnectProvider(b.dataset.disconnectProvider,b)));
     document.querySelectorAll("[data-connect-provider]").forEach(b=>b.addEventListener("click",()=>connectProvider(b.dataset.connectProvider,b)));
     document.querySelectorAll("[data-refresh-provider]").forEach(b=>b.addEventListener("click",()=>refreshProvider(b.dataset.refreshProvider,b)));
@@ -356,7 +357,6 @@
     try{
       const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/linkedin-publish",{method:"POST",body:JSON.stringify({confirm:true})});
       await refresh();
-      if(result.publishedUrl)window.open(result.publishedUrl,"_blank","noopener,noreferrer");
       toast(result.note||"LinkedIn post published.");
     }catch(error){toast(error.message||"LinkedIn publication failed. Check your profile before retrying if the result was uncertain.");}
     finally{if(button)button.disabled=false;}
