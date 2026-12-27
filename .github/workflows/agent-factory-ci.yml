@@ -171,6 +171,9 @@ on:
       - "worker/agent-factory-oauth.test.mjs"
       - "worker/agent-factory-youtube-refresh.js"
       - "worker/agent-factory-youtube-refresh.test.mjs"
+      - "worker/agent-factory-linkedin.js"
+      - "worker/agent-factory-linkedin.test.mjs"
+      - "worker/migrations/0033_agent_factory_linkedin_publish_lock.sql"
       - "worker/agent-factory-readiness.js"
       - "worker/agent-factory-readiness.test.mjs"
       - "worker/migrations/0030_agent_factory_youtube_refresh_lock.sql"
@@ -287,6 +290,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-oauth.test.mjs
           node --check worker/agent-factory-youtube-refresh.js
           node --experimental-default-type=module --test worker/agent-factory-youtube-refresh.test.mjs
+          node --check worker/agent-factory-linkedin.js
+          node --experimental-default-type=module --test worker/agent-factory-linkedin.test.mjs
+          test -s worker/migrations/0033_agent_factory_linkedin_publish_lock.sql
           node --check worker/agent-factory-readiness.js
           node --experimental-default-type=module --test worker/agent-factory-readiness.test.mjs
           test -s worker/migrations/0030_agent_factory_youtube_refresh_lock.sql
