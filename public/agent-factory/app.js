@@ -136,7 +136,7 @@
       const publication=q.publication_status==="posted"&&q.published_url
         ?'<a class="small-btn" href="'+esc(q.published_url)+'" target="_blank" rel="noopener noreferrer">View published post</a>'
         :q.status==="approved"&&trackable?'<input type="url" data-published-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste published post URL" aria-label="Published post URL"><button class="small-btn" data-mark-published="'+esc(q.id)+'">Record published post</button>':"";
-      const trackedLink=q.status==="approved"&&q.publication_status==="posted"&&q.agent_slug?'<button class="small-btn" data-copy-attribution-link="'+esc(q.id)+'">Copy tracked product link</button>':"";
+      const trackedLink=q.status==="approved"&&q.agent_slug?'<button class="small-btn" data-copy-attribution-link="'+esc(q.id)+'">Copy tracked product link</button>':"";
       const actions=q.status==="pending_review"
         ?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>'
         :q.status==="approved"?quoraSearch+linkedinAction+publication+trackedLink:"";
@@ -496,7 +496,7 @@
   function showAgent(id){const a=db.agents.find(x=>x.id===id);if(!a)return;let spec={};try{spec=JSON.parse(a.workflow_json||"{}");}catch{};alert("AGENT SPECIFICATION\n\n"+a.name+"\nCategory: "+a.category+"\nStatus: "+a.status+"\nTarget: "+a.target_customer+"\n\n"+(spec.product_summary||a.description)+"\n\nWorkflow steps: "+(spec.workflow_steps||[]).map(x=>x.step).join(" → ")+"\n\nAcceptance tests: "+((spec.acceptance_tests||[]).length)+"\n\nThis is a generated product specification, not runnable software. Executable build and runtime tests are still pending.");}
   async function copyPromotionAttributionLink(id){
     const item=db.promotionQueue.find(q=>q.id===id);
-    if(!item||item.status!=="approved"||item.publication_status!=="posted"||!item.agent_slug){toast("Record a published campaign before creating its tracked link.");return;}
+    if(!item||item.status!=="approved"||!item.agent_slug){toast("Approve the campaign before creating its tracked link.");return;}
     const channels={
       "Quora answer outline":["quora","community"],
       "Reddit discussion contribution":["reddit","community"],
