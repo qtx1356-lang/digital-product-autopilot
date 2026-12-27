@@ -9,7 +9,7 @@ import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
-import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish } from "./agent-factory-release.js";
+import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
 import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, executeAgentFactoryWithSingleRepair } from "./agent-factory-executors.js";
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
@@ -2695,8 +2695,21 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       return withCors(json((rows.results || []).map(summarizeAgentRun)),origin,allowedOrigins);
     }
     if (path === "/listings" && request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT l.*,a.name AS agent_name,a.status AS agent_status FROM af_listings l JOIN af_agents a ON a.id=l.agent_id ORDER BY l.created_at DESC LIMIT 100").all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      const rows = await env.DB.prepare("SELECT l.*,a.name AS agent_name,a.status AS agent_status,a.version AS agent_version,a.workflow_json,v.id AS release_version_id,v.agent_id AS release_version_agent_id,v.version AS release_version,v.quality_report_json,lv.id AS latest_version_id,lv.agent_id AS latest_version_agent_id,lv.version AS latest_version FROM af_listings l JOIN af_agents a ON a.id=l.agent_id LEFT JOIN af_agent_versions v ON v.id=l.agent_version_id LEFT JOIN af_agent_versions lv ON lv.id=(SELECT latest.id FROM af_agent_versions latest WHERE latest.agent_id=a.id ORDER BY latest.created_at DESC LIMIT 1) ORDER BY l.created_at DESC LIMIT 100").all();
+      const items=await Promise.all((rows.results || []).map(async row=>{
+        let currentSpecificationFingerprint="";
+        try { currentSpecificationFingerprint=await fingerprintAgentFactorySpecification(JSON.parse(row.workflow_json || "{}")); } catch {}
+        const readiness=assessAgentListingReadiness({
+          agent:{id:row.agent_id,status:row.agent_status,version:row.agent_version},
+          version:row.release_version_id?{id:row.release_version_id,agent_id:row.release_version_agent_id,version:row.release_version,quality_report_json:row.quality_report_json}:null,
+          latestVersion:row.latest_version_id?{id:row.latest_version_id,agent_id:row.latest_version_agent_id,version:row.latest_version}:null,
+          listing:row,
+          currentSpecificationFingerprint
+        });
+        const {workflow_json,...safeRow}=row;
+        return {...safeRow,release_readiness:readiness};
+      }));
+      return withCors(json(items),origin,allowedOrigins);
     }
     const publishMatch = path.match(/^\/listings\/([A-Za-z0-9_-]+)\/publish$/);
     if (publishMatch && request.method === "POST") {
