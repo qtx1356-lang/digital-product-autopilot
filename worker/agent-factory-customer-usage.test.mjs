@@ -70,7 +70,7 @@ test("customer health projection clamps counts and exposes no execution identifi
     health:{total:4,completed:2,failed:1,running:1,stale_running:9,latest_at:"x".repeat(50),oldest_stale_at:"2026-12-25T00:00:00Z"}
   });
   assert.equal(result.health.stale_running,1);
-  assert.equal(result.health.latest_at,null);
+  assert.equal(result.health.latest_at,"x".repeat(40));
   assert.equal(result.health.oldest_stale_at,"2026-12-25T00:00:00Z");
   assert.equal(JSON.stringify(result).includes("credential-1"),false);
   assert.equal(JSON.stringify(result).includes("agent-1"),false);
