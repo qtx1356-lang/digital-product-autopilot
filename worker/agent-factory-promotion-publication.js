@@ -1,8 +1,8 @@
 const PLATFORM_HOSTS = {
-  "Quora answer outline": ["quora.com"],
-  "Reddit discussion contribution": ["reddit.com","redd.it"],
-  "LinkedIn post": ["linkedin.com"],
-  "YouTube demo script": ["youtube.com","youtu.be"]
+  "Quora answer outline": ["quora.com","www.quora.com"],
+  "Reddit discussion contribution": ["reddit.com","www.reddit.com","old.reddit.com","redd.it"],
+  "LinkedIn post": ["linkedin.com","www.linkedin.com"],
+  "YouTube demo script": ["youtube.com","www.youtube.com","m.youtube.com","youtu.be"]
 };
 
 export function normalizePromotionPublishedUrl({ channel, url } = {}) {
@@ -12,8 +12,8 @@ export function normalizePromotionPublishedUrl({ channel, url } = {}) {
   if (!input || input.length > 2048) throw new Error("Enter the public URL of the post.");
   let parsed;
   try { parsed = new URL(input); } catch { throw new Error("Enter a valid public HTTPS URL."); }
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-      !hosts.some(host => parsed.hostname === host || parsed.hostname.endsWith("." + host)) ||
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port ||
+      !hosts.includes(parsed.hostname) ||
       parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost")) {
     throw new Error("The URL must be a public HTTPS link on the selected platform.");
   }
