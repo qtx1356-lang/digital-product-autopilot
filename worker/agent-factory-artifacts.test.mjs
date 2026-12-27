@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { buildAgentArtifactDescriptor, storeAgentArtifact, readAgentArtifact, prepareAgentReleaseArtifacts, MAX_AGENT_ARTIFACT_BYTES } from "./agent-factory-artifacts.js";
+import { buildAgentArtifactDescriptor, storeAgentArtifact, readAgentArtifact, prepareAgentReleaseArtifacts, buildAgentReleaseProvenance, MAX_AGENT_ARTIFACT_BYTES } from "./agent-factory-artifacts.js";
 
 function memoryBucket() {
   const objects = new Map();
@@ -125,4 +125,59 @@ test("automatically compiles a version-pinned agent_code artifact from a reviewe
   assert.ok(new TextDecoder().decode(descriptors[1].bytes).includes('"version": "2.0.0"'));
   const source = new TextDecoder().decode(descriptors[2].bytes);
   assert.ok(source.includes('"version":"2.0.0"'));
+});
+
+test("creates verifiable release provenance bound to certification and artifact digests", async () => {
+  const cryptoApi = webcrypto;
+  const artifacts = await prepareAgentReleaseArtifacts({
+    agentId:"agent_1", version:"1.2.3",
+    packageData:{
+      format:"openai-agent-factory-package",schema_version:2,
+      files:{
+        "agent.json":{agent:{id:"agent_1",name:"Audit Agent",version:"1.2.3"},specification:{required_inputs:["Task"],workflow_steps:[]}},
+        "runtime.js":"trusted runtime","README.md":"reviewed package"
+      }
+    },
+    packageZip:new Uint8Array([80,75,3,4]),
+    cryptoApi
+  });
+  const certificationReport={
+    status:"passed",passed:3,failed:0,total:3,
+    deliverableValidation:{status:"passed",passed:3,failed:0,total:3},
+    specificationFingerprint:"a".repeat(64)
+  };
+  const provenance=await buildAgentReleaseProvenance({
+    agentId:"agent_1",version:"1.2.3",
+    specificationFingerprint:"a".repeat(64),
+    certificationReport,artifacts,
+    builderVersionId:"worker-version-123",
+    sourceRevision:"abcdef0123456789",
+    generatedAt:"2026-12-27T12:00:00.000Z",
+    cryptoApi
+  });
+  assert.equal(provenance.schema_version,1);
+  assert.equal(provenance.predicate_type,"https://businessfix.ai/agent-factory/provenance/v1");
+  assert.equal(provenance.subjects.length,3);
+  assert.deepEqual(provenance.subjects.map(item=>item.name),["agent_code","package_json","package_zip"]);
+  assert.ok(provenance.subjects.every(item=>/^[a-f0-9]{64}$/.test(item.digest.sha256)));
+  assert.equal(provenance.source.specification_fingerprint,"a".repeat(64));
+  assert.equal(provenance.source.source_revision,"abcdef0123456789");
+  assert.equal(provenance.builder.version_id,"worker-version-123");
+  assert.match(provenance.provenance_sha256,/^[a-f0-9]{64}$/);
+  const changed=await buildAgentReleaseProvenance({
+    agentId:"agent_1",version:"1.2.3",specificationFingerprint:"a".repeat(64),
+    certificationReport,artifacts,builderVersionId:"worker-version-123",
+    sourceRevision:"abcdef0123456789",generatedAt:"2026-12-27T12:00:00.000Z",cryptoApi
+  });
+  assert.equal(changed.provenance_sha256,provenance.provenance_sha256);
+});
+test("rejects stale certification and mismatched artifact identity in release provenance", async () => {
+  const certificationReport={status:"passed",passed:3,failed:0,total:3,deliverableValidation:{status:"passed",passed:3,failed:0,total:3},specificationFingerprint:"b".repeat(64)};
+  const base={agentId:"agent_1",version:"1.0.0",specificationFingerprint:"b".repeat(64),certificationReport,artifacts:[
+    {agent_id:"agent_1",version:"1.0.0",artifact_type:"package_json",sha256:"a".repeat(64),size_bytes:20,content_type:"application/json; charset=utf-8"},
+    {agent_id:"agent_1",version:"1.0.0",artifact_type:"package_zip",sha256:"b".repeat(64),size_bytes:20,content_type:"application/zip"}
+  ],cryptoApi:webcrypto};
+  await assert.rejects(()=>buildAgentReleaseProvenance({...base,specificationFingerprint:"c".repeat(64)}),/current passing certification/);
+  await assert.rejects(()=>buildAgentReleaseProvenance({...base,artifacts:base.artifacts.map(item=>({...item,agent_id:"another_agent"}))}),/invalid or duplicate artifact/);
+  await assert.rejects(()=>buildAgentReleaseProvenance({...base,artifacts:[base.artifacts[0]]}),/package JSON and ZIP/);
 });
