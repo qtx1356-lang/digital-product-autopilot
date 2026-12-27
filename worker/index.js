@@ -24,6 +24,7 @@ import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision, classifyPromotionQueueTiming } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
+import { normalizePromotionPublishedUrl } from "./agent-factory-promotion-publication.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
@@ -2912,6 +2913,20 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       }
       const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
       return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
+    }
+    const promotionQueuePublishedMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/published$"));
+    if (promotionQueuePublishedMatch && request.method === "POST") {
+      const existing = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=? LIMIT 1").bind(promotionQueuePublishedMatch[1]).first();
+      if (!existing) return withCors(json({ error: "Promotion queue item not found." },404),origin,allowedOrigins);
+      if (existing.status !== "approved") return withCors(json({ error: "Approve this queue item before recording a publication." },409),origin,allowedOrigins);
+      if (existing.publication_status === "posted") return withCors(json({ error: "A publication URL is already recorded for this item." },409),origin,allowedOrigins);
+      let publication;
+      try { publication = normalizePromotionPublishedUrl({ channel:existing.channel, url:(await jsonBody())?.url }); }
+      catch (error) { return withCors(json({ error:String(error?.message || "Invalid publication URL.").slice(0,220) },400),origin,allowedOrigins); }
+      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' RETURNING *")
+        .bind(publication.publishedUrl,existing.id).first();
+      if (!updated) return withCors(json({ error:"Queue item changed; refresh and retry." },409),origin,allowedOrigins);
+      return withCors(json({ ...updated, note:"Publication URL recorded. The external post was not created by Agent Factory." }),origin,allowedOrigins);
     }
     const promotionQueueDecisionMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)$"));
     if (promotionQueueDecisionMatch && request.method === "PATCH") {
