@@ -32,7 +32,7 @@ import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthR
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
 import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
-import { prepareAgentReleaseArtifacts, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
+import { prepareAgentReleaseArtifacts, buildAgentReleaseProvenance, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
 import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential, isCustomerCredentialFormatValid } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
@@ -2464,20 +2464,33 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       catch (error) { return withCors(json({ error: String(error?.message || error).slice(0,240) },409),origin,allowedOrigins); }
       let artifactRows = [];
       let storedArtifacts = [];
-      if (env.AGENT_ARTIFACTS) {
-        try {
-          const descriptors = await prepareAgentReleaseArtifacts({
-            agentId: agent.id, version: release.version, packageData, packageZip: buildAgentPackageZip(packageData)
-          });
-          for (const descriptor of descriptors) storedArtifacts.push(await storeAgentArtifact(env.AGENT_ARTIFACTS, descriptor));
+      let releaseDescriptors = [];
+      let releaseProvenance = null;
+      try {
+        releaseDescriptors = await prepareAgentReleaseArtifacts({
+          agentId: agent.id, version: release.version, packageData, packageZip: buildAgentPackageZip(packageData)
+        });
+        if (env.AGENT_ARTIFACTS) {
+          for (const descriptor of releaseDescriptors) storedArtifacts.push(await storeAgentArtifact(env.AGENT_ARTIFACTS, descriptor));
           artifactRows = storedArtifacts;
-        } catch (error) {
-          if (storedArtifacts.length && typeof env.AGENT_ARTIFACTS.delete === "function") {
-            try { await env.AGENT_ARTIFACTS.delete(storedArtifacts.map(item => item.object_key)); } catch {}
-          }
-          console.error("agent_factory_artifact_write_failed", String(error?.message || error).slice(0,180));
-          return withCors(json({ error: "Release artifacts could not be stored safely; no release was created. Check the R2 binding and retry." },503),origin,allowedOrigins);
         }
+        const releaseQuality = JSON.parse(release.quality_report_json || "{}");
+        releaseProvenance = await buildAgentReleaseProvenance({
+          agentId: agent.id,
+          version: release.version,
+          specificationFingerprint: releaseQuality.acceptance?.specificationFingerprint,
+          certificationReport: releaseQuality.acceptance,
+          artifacts: releaseDescriptors,
+          builderVersionId: typeof env.CF_VERSION_METADATA?.id === "string" ? env.CF_VERSION_METADATA.id : null,
+          sourceRevision: typeof env.AGENT_FACTORY_SOURCE_REVISION === "string" ? env.AGENT_FACTORY_SOURCE_REVISION : null
+        });
+        release.quality_report_json = JSON.stringify({ ...releaseQuality, provenance: releaseProvenance });
+      } catch (error) {
+        if (storedArtifacts.length && typeof env.AGENT_ARTIFACTS?.delete === "function") {
+          try { await env.AGENT_ARTIFACTS.delete(storedArtifacts.map(item => item.object_key)); } catch {}
+        }
+        console.error("agent_factory_release_provenance_failed", String(error?.message || error).slice(0,180));
+        return withCors(json({ error: "Release provenance or artifact verification failed; no release was created. Re-run certification and retry." },503),origin,allowedOrigins);
       }
       try {
         const statements = [
@@ -2496,7 +2509,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         console.error("agent_factory_release_commit_failed", String(error?.message || error).slice(0,180));
         return withCors(json({ error: "Release version and artifact metadata could not be committed. Refresh versions and retry." },409),origin,allowedOrigins);
       }
-      return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,artifactStorage:env.AGENT_ARTIFACTS ? "r2_verified" : "inline_snapshot_fallback",artifactTypes:artifactRows.map(item => item.artifact_type),note:"Immutable reviewed specification release created; this is not a standalone executable agent." },201),origin,allowedOrigins);
+      return withCors(json({ id:release.id,agent_id:release.agent_id,version:release.version,created:true,artifactStorage:env.AGENT_ARTIFACTS ? "r2_verified" : "inline_snapshot_fallback",artifactTypes:releaseDescriptors.map(item => item.artifact_type),provenance:releaseProvenance,note:"Immutable reviewed specification release created with content-addressed provenance; this is not a standalone executable agent." },201),origin,allowedOrigins);
     }
     const versionPackageZipMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/package\.zip$/);
     if (versionPackageZipMatch && request.method === "GET") {
