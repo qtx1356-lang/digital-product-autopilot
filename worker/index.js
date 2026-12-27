@@ -9,7 +9,7 @@ import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
-import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, findProvenanceBackedReleaseVersion, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
+import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, findProvenanceBackedReleaseVersion, assertAgentListingCanPublish, assessAgentListingReadiness, assertAgentFactoryReleaseLifecycle } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
 import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, executeAgentFactoryWithSingleRepair } from "./agent-factory-executors.js";
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
@@ -2180,6 +2180,8 @@ async function ensureAgentFactoryReleaseCandidate(env, agentId) {
       artifactStorage="concurrent_release_reused";
     }
   }
+
+  assertAgentFactoryReleaseLifecycle({agent,specificationTest,certificationTest,currentSpecificationFingerprint:fingerprint,provenanceSha256,listingStatus:"draft",ownerApprovalRequired:true});
 
   let listing = await env.DB.prepare("SELECT id FROM af_listings WHERE agent_id=? AND status='draft' ORDER BY created_at DESC LIMIT 1").bind(agentId).first();
   if (listing) {
