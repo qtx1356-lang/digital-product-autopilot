@@ -24,6 +24,7 @@ import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision, classifyPromotionQueueTiming } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
+import { buildPromotionStrategyRecommendations } from "./agent-factory-promotion-strategy.js";
 import { normalizePromotionPublishedUrl } from "./agent-factory-promotion-publication.js";
 import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse } from "./agent-factory-linkedin.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
@@ -2853,6 +2854,15 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json(summarizePromotionChannels(rows.results || [])),origin,allowedOrigins);
       } catch {
         return withCors(json({available:false,items:[],note:"Promotion analytics is awaiting migration 0026."}),origin,allowedOrigins);
+      }
+    }
+    if (path === "/promotion-analytics/recommendations" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,m.snapshot_date,m.impressions,m.clicks,m.leads,m.conversions,m.spend_minor FROM af_promotion_queue q LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' ORDER BY q.channel,q.id LIMIT 500").all();
+        const channels = summarizePromotionChannels(rows.results || []);
+        return withCors(json(buildPromotionStrategyRecommendations(channels)),origin,allowedOrigins);
+      } catch {
+        return withCors(json({available:false,items:[],note:"Promotion strategy advice is temporarily unavailable; confirm migration 0026 and campaign analytics."},503),origin,allowedOrigins);
       }
     }
     if (path === "/promotion-analytics" && request.method === "GET") {
