@@ -81,7 +81,9 @@ export function listAgentFactoryConnectionProviders(env = {}, records = [], oaut
             ? "Email sending remains disabled until provider connection and recipient-specific opt-in are verified."
             : provider === "seo"
               ? "CMS publishing is not connected; SEO output remains draft-only."
-              : provider === "linkedin"\n          ? "Member-profile publishing requires OpenID Connect identity plus w_member_social. Every post requires a separate owner action; company-page publishing is not enabled."\n          : "OAuth requires registered redirect URI, credentials and encrypted token storage. Connection status alone never enables automatic publishing."
+              : provider === "linkedin"
+          ? "Member-profile publishing requires OpenID Connect identity plus w_member_social. Every post requires a separate owner action; company-page publishing is not enabled."
+          : "OAuth requires registered redirect URI, credentials and encrypted token storage. Connection status alone never enables automatic publishing."
     };
   });
 }
