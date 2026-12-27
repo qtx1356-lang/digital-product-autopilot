@@ -131,3 +131,133 @@ export async function prepareAgentReleaseArtifacts({ agentId, version, packageDa
   }
   return descriptors;
 }
+
+/**
+ * Build a content-addressed provenance record for a reviewed agent release.
+ * This is an auditable application manifest, not a signed SLSA attestation.
+ */
+export async function buildAgentReleaseProvenance({
+  agentId, version, specificationFingerprint, certificationReport,
+  artifacts, builderVersionId = null, sourceRevision = null,
+  generatedAt = new Date().toISOString(), cryptoApi = globalThis.crypto
+} = {}) {
+  if (!validIdentifier(agentId) || !validVersion(version)) throw new Error("Release provenance requires a valid agent ID and semantic version.");
+  if (typeof specificationFingerprint !== "string" || !/^[a-f0-9]{64}$/i.test(specificationFingerprint)) {
+    throw new Error("Release provenance requires the SHA-256 specification fingerprint.");
+  }
+  if (!certificationReport || certificationReport.status !== "passed" ||
+      Number(certificationReport.passed) !== 3 || Number(certificationReport.failed) !== 0 ||
+      Number(certificationReport.total) !== 3 ||
+      certificationReport.deliverableValidation?.status !== "passed" ||
+      Number(certificationReport.deliverableValidation?.passed) !== 3 ||
+      Number(certificationReport.deliverableValidation?.failed) !== 0 ||
+      Number(certificationReport.deliverableValidation?.total) !== 3 ||
+      certificationReport.specificationFingerprint !== specificationFingerprint) {
+    throw new Error("Release provenance requires current passing certification and deliverable evidence.");
+  }
+  if (!Array.isArray(artifacts) || !artifacts.some(item => item?.artifact_type === "package_json") ||
+      !artifacts.some(item => item?.artifact_type === "package_zip")) {
+    throw new Error("Release provenance requires package JSON and ZIP artifact descriptors.");
+  }
+  const seen = new Set();
+  const subjects = artifacts.map(item => {
+    if (!item || item.agent_id !== agentId || item.version !== version ||
+        !ARTIFACT_TYPES[item.artifact_type] || !/^[a-f0-9]{64}$/.test(String(item.sha256 || "")) ||
+        !Number.isSafeInteger(Number(item.size_bytes)) || Number(item.size_bytes) < 1 ||
+        Number(item.size_bytes) > MAX_AGENT_ARTIFACT_BYTES || seen.has(item.artifact_type)) {
+      throw new Error("Release provenance contains invalid or duplicate artifact metadata.");
+    }
+    seen.add(item.artifact_type);
+    return {
+      name: item.artifact_type,
+      digest: { sha256: item.sha256 },
+      size_bytes: Number(item.size_bytes),
+      content_type: item.content_type
+    };
+  }).sort((a,b) => a.name.localeCompare(b.name));
+  const certificationJson = JSON.stringify(certificationReport);
+  const body = {
+    schema_version: 1,
+    predicate_type: "https://businessfix.ai/agent-factory/provenance/v1",
+    builder: {
+      id: "cloudflare-worker:businessfix-agent-factory-release",
+      version_id: typeof builderVersionId === "string" && builderVersionId.length <= 200 ? builderVersionId : null
+    },
+    source: {
+      agent_id: agentId,
+      version,
+      specification_fingerprint: specificationFingerprint,
+      source_revision: typeof sourceRevision === "string" && /^[a-f0-9]{7,64}$/i.test(sourceRevision) ? sourceRevision : null
+    },
+    materials: [{
+      name: "acceptance-certification-report",
+      digest: { sha256: await sha256Hex(new TextEncoder().encode(certificationJson), cryptoApi) }
+    }],
+    subjects,
+    certification: {
+      status: "passed",
+      acceptance_tests_passed: 3,
+      deliverable_checks_passed: 3,
+      specification_fingerprint: specificationFingerprint
+    },
+    generated_at: generatedAt
+  };
+  if (typeof generatedAt !== "string" || !Number.isFinite(Date.parse(generatedAt))) {
+    throw new Error("Release provenance timestamp must be a valid ISO date.");
+  }
+  return {
+    ...body,
+    provenance_sha256: await sha256Hex(new TextEncoder().encode(JSON.stringify(body)), cryptoApi)
+  };
+}
+
+export async function verifyAgentReleaseProvenance(provenance, {
+  agentId, version, specificationFingerprint, artifacts,
+  cryptoApi = globalThis.crypto
+} = {}) {
+  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance) ||
+      provenance.schema_version !== 1 ||
+      provenance.predicate_type !== "https://businessfix.ai/agent-factory/provenance/v1" ||
+      !/^[a-f0-9]{64}$/.test(String(provenance.provenance_sha256 || "")) ||
+      !Array.isArray(provenance.subjects)) {
+    return { valid:false, status:"invalid_manifest", verified_subjects:0 };
+  }
+  const { provenance_sha256, ...body } = provenance;
+  const actualDigest = await sha256Hex(new TextEncoder().encode(JSON.stringify(body)), cryptoApi);
+  if (actualDigest !== provenance_sha256) return { valid:false, status:"manifest_digest_mismatch", verified_subjects:0 };
+  if ((agentId && provenance.source?.agent_id !== agentId) ||
+      (version && provenance.source?.version !== version) ||
+      (specificationFingerprint && provenance.source?.specification_fingerprint !== specificationFingerprint)) {
+    return { valid:false, status:"release_identity_mismatch", verified_subjects:0 };
+  }
+  const names = new Set();
+  for (const subject of provenance.subjects) {
+    if (!subject || !ARTIFACT_TYPES[subject.name] ||
+        !/^[a-f0-9]{64}$/.test(String(subject.digest?.sha256 || "")) ||
+        !Number.isSafeInteger(Number(subject.size_bytes)) || Number(subject.size_bytes) < 1 ||
+        Number(subject.size_bytes) > MAX_AGENT_ARTIFACT_BYTES || names.has(subject.name) ||
+        subject.content_type !== ARTIFACT_TYPES[subject.name].contentType) {
+      return { valid:false, status:"invalid_subject", verified_subjects:0 };
+    }
+    names.add(subject.name);
+  }
+  if (!names.has("package_json") || !names.has("package_zip")) {
+    return { valid:false, status:"required_subject_missing", verified_subjects:0 };
+  }
+  if (artifacts !== undefined) {
+    if (!Array.isArray(artifacts)) return { valid:false, status:"artifact_metadata_invalid", verified_subjects:0 };
+    const expected = new Map(provenance.subjects.map(item => [item.name,item]));
+    if (artifacts.length !== expected.size) return { valid:false, status:"artifact_metadata_mismatch", verified_subjects:0 };
+    for (const artifact of artifacts) {
+      const subject = expected.get(artifact?.artifact_type);
+      if (!subject || artifact.agent_id !== provenance.source.agent_id ||
+          artifact.version !== provenance.source.version ||
+          artifact.sha256 !== subject.digest.sha256 ||
+          Number(artifact.size_bytes) !== Number(subject.size_bytes) ||
+          artifact.content_type !== subject.content_type) {
+        return { valid:false, status:"artifact_metadata_mismatch", verified_subjects:0 };
+      }
+    }
+  }
+  return { valid:true, status:"manifest_verified", verified_subjects:provenance.subjects.length, provenance_sha256 };
+}

@@ -57,6 +57,7 @@
         <label>Agent<select id="customer-agent"><option value="">Select an agent</option></select></label>
         <form id="customer-credential-form" class="form-grid">
           <label>Published version<select id="customer-version" name="versionId" required><option value="">Select a published version</option></select></label>
+          <p class="muted full">Version choices show release provenance status. When R2 artifact storage is enabled, the system also rechecks stored package bytes against their SHA-256 digests. This is integrity verification, not a digital signature.</p>
           <label>Credential label<input name="label" maxlength="80" placeholder="e.g. Client workspace"></label>
           <label>Maximum runs<input name="maxRuns" type="number" min="1" max="10000" value="100" required></label>
           <label>Expires on (optional)<input name="expiresAt" type="date"></label>
