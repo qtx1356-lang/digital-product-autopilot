@@ -2998,7 +2998,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let payload;
       try {
         const trackedUrl=buildPromotionAttributionUrl({baseUrl:origin,slug:queueItem.agent_slug,queueId:queueItem.id,channel:queueItem.channel});
-        const commentary=queueItem.content.slice(0,2500).trim()+"\\n\\nTry the product: "+trackedUrl;
+        const commentary=queueItem.content.slice(0,2500).trim()+"\n\nTry the product: "+trackedUrl;
         payload=buildLinkedInTextPost({authorUrn:bundle.author_urn,commentary});
       } catch (error) { return withCors(json({error:String(error?.message || "LinkedIn post draft is invalid.")},400),origin,allowedOrigins); }
       const attemptId=crypto.randomUUID();
