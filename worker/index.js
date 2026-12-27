@@ -2928,6 +2928,21 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
       return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
     }
+    const linkedinUnlockMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-unlock$"));
+    if (linkedinUnlockMatch && request.method === "POST") {
+      const body = await jsonBody();
+      if (body?.confirm !== "NO_POST_FOUND") return withCors(json({error:"Confirm that you checked the LinkedIn profile and found no matching post."},400),origin,allowedOrigins);
+      const existing = await env.DB.prepare("SELECT id,status,channel,publication_status,publication_lock_token FROM af_promotion_queue WHERE id=? LIMIT 1").bind(linkedinUnlockMatch[1]).first();
+      if (!existing) return withCors(json({error:"Promotion queue item not found."},404),origin,allowedOrigins);
+      if (existing.status !== "approved" || existing.channel !== "LinkedIn post" || existing.publication_status === "posted") {
+        return withCors(json({error:"Only an approved, unpublished LinkedIn item can be reconciled."},409),origin,allowedOrigins);
+      }
+      if (!existing.publication_lock_token) return withCors(json({error:"This LinkedIn item has no publication lock."},409),origin,allowedOrigins);
+      const released = await env.DB.prepare("UPDATE af_promotion_queue SET publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' AND publication_lock_token=? RETURNING id")
+        .bind(existing.id,existing.publication_lock_token).first();
+      if (!released) return withCors(json({error:"The publication lock changed. Refresh before retrying."},409),origin,allowedOrigins);
+      return withCors(json({ok:true,note:"Publication lock released after your manual profile check. The draft can be submitted again only after a new confirmation."}),origin,allowedOrigins);
+    }
     const linkedinPublishMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-publish$"));
     if (linkedinPublishMatch && request.method === "POST") {
       const body = await jsonBody();
