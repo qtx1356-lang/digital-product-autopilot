@@ -25,7 +25,7 @@ test("identifies post-click activation and landing-page bottlenecks",()=>{
 });
 
 test("suggests improving the hook when a sufficiently measured campaign has low CTR",()=>{
- const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:1,campaigns_with_metrics:1,impressions:1000,clicks:5,leads:0,conversions:0}]);
+ const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:1,campaigns_with_metrics:1,impressions:5000,clicks:20,leads:0,conversions:0}]);
  assert.equal(result.status,"improve_hook");
 });
 
