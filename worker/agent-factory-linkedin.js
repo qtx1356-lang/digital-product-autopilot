@@ -40,6 +40,6 @@ export function normalizeLinkedInPostResponse({ status, postUrn } = {}) {
   }
   return {
     postUrn: urn,
-    publishedUrl: "https://www.linkedin.com/feed/update/" + encodeURIComponent(urn)
+    publishedUrl: "https://www.linkedin.com/feed/update/" + urn
   };
 }
