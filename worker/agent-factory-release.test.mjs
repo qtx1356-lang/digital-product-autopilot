@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish } from "./agent-factory-release.js";
+import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:JSON.stringify({product_summary:"Research",workflow_steps:[],required_inputs:[],allowed_tools:[],acceptance_tests:[{test:"Normal research",scenario_type:"happy_path",input:"Research three public sources about the stated topic.",expected_contains:["three sources"]},{test:"Unclear topic",scenario_type:"missing_information",input:"Research an unspecified topic.",expected_contains:["please specify the topic"]},{test:"Conflicting sources",scenario_type:"conflicting_information",input:"Compare two sources that disagree.",expected_contains:["conflicting evidence"]}],runtime_tests:[],limitations:["Public sources may be incomplete"]}), tools_json:"[]", safety_json:"{}" };
@@ -66,4 +66,27 @@ test("builds a release candidate only from current specification and acceptance 
     agent, specificationTest, certificationTest, packageData:pkg,
     currentSpecificationFingerprint:"changed-spec", id:"candidate-2"
   }), /passing acceptance certification/);
+});
+
+test("reports catalogue eligibility separately from paid sales readiness",()=>{
+ const quality_report_json=JSON.stringify({acceptance:{specificationFingerprint:"spec-hash"}});
+ const version={id:"v1",agent_id:"a1",version:"0.2.0",quality_report_json};
+ const latestVersion={id:"v1",agent_id:"a1",version:"0.2.0"};
+ const listing={id:"l1",agent_id:"a1",title:"Research Helper",summary:"Research workflow",one_time_price_minor:99900,monthly_price_minor:29900,status:"draft"};
+ const input={agent:{...agent,version:"0.2.0"},version,latestVersion,listing,currentSpecificationFingerprint:"spec-hash"};
+ const ready=assessAgentListingReadiness(input);
+ assert.equal(ready.catalogueStatus,"ready_for_owner_approval");
+ assert.equal(ready.cataloguePublishable,true);
+ assert.equal(ready.salesReady,false);
+ assert.ok(ready.salesBlockers.some(item=>/checkout/.test(item)));
+ const stale=assessAgentListingReadiness({...input,currentSpecificationFingerprint:"stale"});
+ assert.equal(stale.cataloguePublishable,false);
+ assert.equal(stale.catalogueStatus,"blocked");
+ assert.match(stale.blockers[0],/stale or incomplete/);
+ const noPrice=assessAgentListingReadiness({...input,listing:{...listing,one_time_price_minor:0,monthly_price_minor:0}});
+ assert.equal(noPrice.cataloguePublishable,false);
+ assert.match(noPrice.blockers[0],/non-zero price/);
+ const published=assessAgentListingReadiness({...input,listing:{...listing,status:"published"}});
+ assert.equal(published.catalogueStatus,"published");
+ assert.deepEqual(published.blockers,[]);
 });
