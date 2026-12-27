@@ -47,6 +47,41 @@
     } catch(error) { panel.textContent=error.message||"Could not load usage."; $("status").textContent="Usage unavailable."; }
     finally { button.disabled=false; }
   });
+  async function loadAgentUpdates() {
+    const credential=$("access-token").value.trim(), panel=$("updates-panel");
+    if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
+    const button=$("updates-button"); button.disabled=true; panel.classList.remove("hidden"); panel.textContent="Checking published versions…";
+    try {
+      const response=await fetch(API_BASE+"/api/agent-runtime/updates",{headers:{authorization:"Bearer "+credential}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error(data.error||"Could not check for updates.");
+      panel.replaceChildren();
+      const current=document.createElement("p"); current.textContent="Current version: "+(data.current_version||"Unknown"); panel.appendChild(current);
+      const updates=Array.isArray(data.updates)?data.updates:[];
+      if(!updates.length) { const empty=document.createElement("p"); empty.textContent="You are using the latest published version."; panel.appendChild(empty); }
+      for(const update of updates) {
+        const item=document.createElement("div"); item.style.marginTop="12px"; item.style.paddingTop="12px"; item.style.borderTop="1px solid #344462";
+        const detail=document.createElement("p"); detail.textContent="Version "+update.version+" · published "+(update.published_at||"date unavailable"); item.appendChild(detail);
+        const upgrade=document.createElement("button"); upgrade.type="button"; upgrade.textContent="Upgrade to "+update.version;
+        upgrade.addEventListener("click",async()=>{
+          if(!confirm("Upgrade this customer credential to version "+update.version+"? Your usage allowance and execution history will be preserved.")) return;
+          upgrade.disabled=true; upgrade.textContent="Upgrading…";
+          try {
+            const result=await fetch(API_BASE+"/api/agent-runtime/upgrade",{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+credential},body:JSON.stringify({targetVersionId:update.version_id})});
+            const payload=await result.json().catch(()=>({}));
+            if(!result.ok) throw new Error(payload.error||"Upgrade failed.");
+            $("status").textContent="Agent upgraded from "+payload.from_version+" to "+payload.version+". Usage history and allowance were preserved.";
+            await loadAgentUpdates();
+          } catch(error) { $("status").textContent=error.message||"Upgrade failed."; upgrade.disabled=false; upgrade.textContent="Upgrade to "+update.version; }
+        });
+        item.appendChild(upgrade); panel.appendChild(item);
+      }
+      $("status").textContent=updates.length?"A newer published version is available.":"Your agent is up to date.";
+    } catch(error) { panel.textContent=error.message||"Could not check for updates."; $("status").textContent="Update check unavailable."; }
+    finally { button.disabled=false; }
+  }
+  $("updates-button").addEventListener("click",loadAgentUpdates);
+
   $("run-form").addEventListener("submit", async event => {
     event.preventDefault();
     const id = $("agent-id").value.trim(), credential = $("access-token").value.trim(), input = task.value;

@@ -332,6 +332,8 @@ jobs:
             --tmpfs /workspace:rw,nosuid,nodev,size=1m --tmpfs /tmp:rw,nosuid,nodev,size=16m \
             --entrypoint sh agent-factory-sandbox-ci -lc \
             "printf '%s' \"return 'sandbox-smoke-ok';\" > /workspace/agent-code.js && printf '%s' '{\"input\":\"offline smoke test\"}' > /workspace/task-input.json && /usr/bin/timeout --signal=KILL 12s node --max-old-space-size=128 /opt/agent-factory/harness.mjs"
+      - name: Test customer version upgrades
+        run: node --test worker/agent-factory-customer-upgrades.test.mjs
       - name: Test Agent Factory research rotation
         run: node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
       - name: Run existing business discovery regression tests

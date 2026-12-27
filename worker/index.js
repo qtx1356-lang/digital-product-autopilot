@@ -40,6 +40,7 @@ import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
+import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
 const RESOURCE_CONFIG = {
   opportunities: { table: "opportunities", fields: ["title","client_name","source_url","budget","status","description","notes"] },
@@ -3308,6 +3309,35 @@ export default {
         console.error("agent_factory_customer_download_failed",String(error?.message||error).slice(0,160));
         return withCors(json({error:"The published agent package could not be verified or downloaded. Contact the workspace owner."},503),origin,allowedOrigins);
       }
+    }
+
+    if (url.pathname === "/api/agent-runtime/updates" && request.method === "GET") {
+      if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer version updates are not configured."},503),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+      try {
+        const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+        const result=await listCustomerAgentUpdates({db:env.DB,tokenHash});
+        if(!result) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+        return withCors(json(result),origin,allowedOrigins);
+      } catch { return withCors(json({error:"Customer version updates are temporarily unavailable."},503),origin,allowedOrigins); }
+    }
+
+    if (url.pathname === "/api/agent-runtime/upgrade" && request.method === "POST") {
+      if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer version upgrades are not configured."},503),origin,allowedOrigins);
+      let body={};
+      try { body=await readBoundedCustomerJson(request); }
+      catch(error) { return withCors(json({error:String(error?.message||"Send valid JSON.")},Number(error?.status)||400),origin,allowedOrigins); }
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+      try {
+        const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+        const result=await upgradeCustomerAgentVersion({db:env.DB,tokenHash,targetVersionId:body.targetVersionId});
+        if(result.status==="unauthorized") return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+        if(result.status==="invalid_target") return withCors(json({error:"That version is not a newer published version of this agent."},409),origin,allowedOrigins);
+        if(result.status==="conflict") return withCors(json({error:"The agent version changed in another request. Refresh updates and try again."},409),origin,allowedOrigins);
+        return withCors(json(result),origin,allowedOrigins);
+      } catch(error) { return withCors(json({error:String(error?.message||"Customer version upgrade failed.").slice(0,160)},503),origin,allowedOrigins); }
     }
 
     if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
