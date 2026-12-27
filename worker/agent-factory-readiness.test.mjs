@@ -8,7 +8,7 @@ const names=[
  "0025_agent_factory_promotion_queue.sql","0026_agent_factory_promotion_metrics.sql",
  "0027_agent_factory_platform_connections.sql","0028_agent_factory_oauth_vault.sql",
  "0029_agent_factory_marketplace_attribution.sql","0030_agent_factory_youtube_refresh_lock.sql",
- "0031_agent_customer_version_upgrades.sql","0032_agent_factory_promotion_publication.sql","0033_agent_factory_linkedin_publish_lock.sql"
+ "0031_agent_customer_version_upgrades.sql","0032_agent_factory_promotion_publication.sql","0033_agent_factory_linkedin_publish_lock.sql","0034_agent_factory_promotion_attribution.sql"
 ];
 const oauthEnv={
  YOUTUBE_CLIENT_ID:"youtube-client",YOUTUBE_CLIENT_SECRET:"youtube-secret",
@@ -90,6 +90,15 @@ test("sandbox customer execution remains distinct from portable Workers AI execu
  const portable=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env});
  assert.equal(portable.capabilities.find(x=>x.id==="customer_agent_execution").ready,true);
  assert.equal(portable.capabilities.find(x=>x.id==="sandbox_customer_execution").ready,false);
+});
+
+test("promotion campaign attribution requires the attribution, marketplace and publication migrations",()=>{
+ const applied=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names});
+ assert.equal(applied.migrations.find(x=>x.id==="0034").status,"applied");
+ assert.equal(applied.capabilities.find(x=>x.id==="promotion_campaign_attribution").ready,true);
+ const pending=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0034"))});
+ assert.equal(pending.capabilities.find(x=>x.id==="promotion_campaign_attribution").status,"pending_migration");
+ assert.ok(pending.pendingMigrations.includes("0034_agent_factory_promotion_attribution.sql"));
 });
 
 test("tracks customer upgrades and promotion publication migrations as distinct capabilities",()=>{
