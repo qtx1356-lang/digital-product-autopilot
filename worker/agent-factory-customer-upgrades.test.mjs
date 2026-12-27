@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listCustomerAgentUpdates, upgradeCustomerAgentVersion, summarizeCustomerReleaseChanges } from "./agent-factory-customer-upgrades.js";
+import { listCustomerAgentUpdates, upgradeCustomerAgentVersion, summarizeCustomerReleaseChanges, summarizeCustomerReleaseCertification } from "./agent-factory-customer-upgrades.js";
 
 function dbFor({credential,target,updates=[],changes=1}={}) {
  const calls=[];
@@ -24,6 +24,7 @@ test("lists published semantic upgrades and ignores older versions published lat
  assert.deepEqual(result.updates.map(x=>x.version),["1.1.0-beta.1","2.0.0"]);
  assert.deepEqual(result.updates[1].changes,["Agent description updated","Agent workflow updated","Tool configuration updated"]);
  assert.ok(!JSON.stringify(result).includes("steps"));
+ assert.deepEqual(result.updates[1].certification,{status:"passed",acceptance:{passed:3,total:3},deliverables:{passed:3,total:3},safety_regression:{passed:1,scenarios:1,deterministic:true},note:"These are bounded regression checks, not proof of factual accuracy or general security."});
  assert.ok(db.calls[1].sql.includes("l.status='published'"));
  assert.deepEqual(db.calls[1].args,["agent-1"]);
 });
@@ -60,4 +61,24 @@ test("reports unavailable metadata without exposing malformed snapshots",()=>{
 test("reports when no customer-facing configuration changed",()=>{
  const snapshot=JSON.stringify({agent:{name:"A",description:"Same"},workflow_json:"{}",tools_json:"[]",safety_json:"{}"});
  assert.deepEqual(summarizeCustomerReleaseChanges(snapshot,snapshot),["No customer-facing configuration changes detected."]);
+});
+
+test("summarizes only aggregate release certification evidence",()=>{
+ const report={acceptance:{status:"passed",passed:3,failed:0,total:3,results:[{output:"secret prompt text"}],deliverableValidation:{status:"passed",passed:3,failed:0,total:3},safetyBoundaryEvaluation:{scenarios:2,passed:2,deterministic:true,note:"internal detail"}}};
+ const summary=summarizeCustomerReleaseCertification(JSON.stringify(report));
+ assert.equal(summary.status,"passed");
+ assert.deepEqual(summary.acceptance,{passed:3,total:3});
+ assert.deepEqual(summary.deliverables,{passed:3,total:3});
+ assert.deepEqual(summary.safety_regression,{passed:2,scenarios:2,deterministic:true});
+ assert.ok(!JSON.stringify(summary).includes("secret"));
+ assert.ok(!JSON.stringify(summary).includes("internal detail"));
+});
+test("does not describe failed or incomplete release checks as passed",()=>{
+ const report={acceptance:{status:"failed",passed:2,failed:1,total:3,deliverableValidation:{status:"passed",passed:3,failed:0,total:3}}};
+ assert.equal(summarizeCustomerReleaseCertification(JSON.stringify(report)).status,"incomplete");
+});
+test("returns unavailable for malformed, oversized, or inconsistent certification data",()=>{
+ assert.deepEqual(summarizeCustomerReleaseCertification("not-json"),{status:"unavailable"});
+ assert.deepEqual(summarizeCustomerReleaseCertification("x".repeat(256*1024+1)),{status:"unavailable"});
+ assert.deepEqual(summarizeCustomerReleaseCertification(JSON.stringify({acceptance:{passed:5,total:3,failed:0},deliverableValidation:{passed:3,total:3,failed:0}})),{status:"unavailable"});
 });
