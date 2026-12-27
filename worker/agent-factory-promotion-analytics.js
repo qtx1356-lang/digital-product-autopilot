@@ -64,9 +64,16 @@ export function summarizePromotionChannels(rows = []) {
     const channel = String(row.channel || "unknown").slice(0,80);
     const current = groups.get(channel) || {
       channel, campaigns:0, campaigns_with_metrics:0,
-      impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0
+      impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0,
+      product_views:0, demo_starts:0, demo_completions:0, launch_interests:0
     };
     current.campaigns += 1;
+    for (const key of ["product_views","demo_starts","demo_completions","launch_interests"]) {
+      const value=Number(row[key] || 0);
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion marketplace attribution contains an invalid event total.");
+      current[key] += value;
+      if (!Number.isSafeInteger(current[key])) throw new Error("Promotion marketplace attribution total exceeds the supported limit.");
+    }
     const hasSnapshot = row.snapshot_date != null;
     if (hasSnapshot) {
       current.campaigns_with_metrics += 1;

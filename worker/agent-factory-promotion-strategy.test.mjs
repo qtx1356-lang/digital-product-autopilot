@@ -36,3 +36,29 @@ test("handles empty and invalid input safely",()=>{
  assert.equal(result.status,"collect_baseline");
  assert.equal(result.impressions,0);
 });
+
+test("uses attributed launch-interest requests as a demand signal without calling them sales",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"Quora answer outline",campaigns:1,product_views:40,demo_starts:12,demo_completions:8,launch_interests:3}]);
+ assert.equal(result.status,"promising_product_interest");
+ assert.equal(result.confidence,"directional");
+ assert.match(result.reason,/not evidence of paid sales/);
+ assert.equal(result.marketplace_window_days,30);
+});
+test("finds demo completion friction from first-party events without platform metrics",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",product_views:60,demo_starts:20,demo_completions:2,launch_interests:0}]);
+ assert.equal(result.status,"improve_demo_completion");
+ assert.equal(result.demo_completion_rate,0.1);
+});
+test("finds demo discovery friction after a sufficient number of product views",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"YouTube demo script",product_views:25,demo_starts:0,demo_completions:0,launch_interests:0}]);
+ assert.equal(result.status,"improve_demo_cta");
+});
+test("does not diagnose first-party funnel bottlenecks from a small sample",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"Reddit discussion contribution",product_views:8,demo_starts:1,demo_completions:0,launch_interests:0}]);
+ assert.equal(result.status,"marketplace_small_sample");
+ assert.equal(result.confidence,"insufficient_data");
+});
+test("uses the existing reported conversion signal ahead of first-party interest signals",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:1,campaigns_with_metrics:1,impressions:1000,clicks:60,leads:15,conversions:2,product_views:40,demo_starts:10,demo_completions:8,launch_interests:3}]);
+ assert.equal(result.status,"promising_signal");
+});
