@@ -37,10 +37,10 @@ test("calculates funnel rates and unit economics without division by zero", () =
 
 test("aggregates channel totals before calculating rates and ranks by conversions",()=>{
  const rows=summarizePromotionChannels([
-  {channel:"LinkedIn",snapshot_date:"2026-12-23",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000},
-  {channel:"LinkedIn",snapshot_date:"2026-12-24",impressions:500,clicks:50,leads:10,conversions:1,spend_minor:5000},
-  {channel:"Quora",snapshot_date:null,impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0},
-  {channel:"Quora",snapshot_date:"2026-12-24",impressions:100,clicks:20,leads:10,conversions:4,spend_minor:10000}
+  {channel:"LinkedIn",snapshot_date:"2026-12-23",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000,product_views:10,demo_starts:4,demo_completions:2,launch_interests:1},
+  {channel:"LinkedIn",snapshot_date:"2026-12-24",impressions:500,clicks:50,leads:10,conversions:1,spend_minor:5000,product_views:20,demo_starts:8,demo_completions:6,launch_interests:2},
+  {channel:"Quora",snapshot_date:null,impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0,product_views:4,demo_starts:1,demo_completions:0,launch_interests:0},
+  {channel:"Quora",snapshot_date:"2026-12-24",impressions:100,clicks:20,leads:10,conversions:4,spend_minor:10000,product_views:3,demo_starts:2,demo_completions:1,launch_interests:1}
  ]);
  assert.equal(rows[0].channel,"LinkedIn");
  assert.equal(rows[0].campaigns,2);
@@ -48,10 +48,19 @@ test("aggregates channel totals before calculating rates and ranks by conversion
  assert.equal(rows[0].impressions,1500);
  assert.equal(rows[0].ctr,150/1500);
  assert.equal(rows[0].cost_per_conversion_minor,30000/6);
+ assert.equal(rows[0].product_views,30);
+ assert.equal(rows[0].demo_starts,12);
+ assert.equal(rows[0].demo_completions,8);
+ assert.equal(rows[0].launch_interests,3);
  assert.equal(rows[1].channel,"Quora");
  assert.equal(rows[1].campaigns,2);
  assert.equal(rows[1].campaigns_with_metrics,1);
  assert.equal(rows[1].conversions,4);
+ assert.equal(rows[1].product_views,7);
+});
+test("rejects invalid first-party marketplace event totals",()=>{
+ assert.throws(()=>summarizePromotionChannels([{channel:"X",product_views:-1}]),/invalid event total/);
+ assert.throws(()=>summarizePromotionChannels([{channel:"X",demo_starts:1.5}]),/invalid event total/);
 });
 test("rejects unsafe channel totals",()=>{
  assert.throws(()=>summarizePromotionChannels([
