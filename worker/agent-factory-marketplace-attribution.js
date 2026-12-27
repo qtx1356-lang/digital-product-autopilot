@@ -87,7 +87,7 @@ export function summarizePromotionAttribution(rows = []) {
     const demoStarts = count("demo_starts");
     const demoCompletions = count("demo_completions");
     const launchInterests = count("launch_interests");
-    if (demoStarts > pageViews || demoCompletions > demoStarts || launchInterests > pageViews) {
+    if (demoCompletions > demoStarts) {
       throw new Error("Campaign attribution funnel counts are inconsistent.");
     }
     return {
