@@ -9,7 +9,9 @@ const MIGRATIONS = Object.freeze([
   { id:"0027",name:"0027_agent_factory_platform_connections.sql",label:"Platform connection registry" },
   { id:"0028",name:"0028_agent_factory_oauth_vault.sql",label:"Encrypted OAuth token vault" },
   { id:"0029",name:"0029_agent_factory_marketplace_attribution.sql",label:"Marketplace campaign attribution" },
-  { id:"0030",name:"0030_agent_factory_youtube_refresh_lock.sql",label:"YouTube refresh concurrency lock" }
+  { id:"0030",name:"0030_agent_factory_youtube_refresh_lock.sql",label:"YouTube refresh concurrency lock" },
+  { id:"0031",name:"0031_agent_customer_version_upgrades.sql",label:"Customer-controlled agent version upgrades" },
+  { id:"0032",name:"0032_agent_factory_promotion_publication.sql",label:"Promotion publication tracking" }
 ]);
 
 function configured(value,min=1) {
@@ -60,6 +62,8 @@ export function buildAgentFactoryReadiness({
     { id:"artifact_storage",label:"R2 release artifacts",ready:has("0024") && hasR2Bucket,status:trackingUnknown?"unknown":!has("0024")?"pending_migration":hasR2Bucket?"ready":"missing_r2_binding",requires:["0024","R2 bucket binding"] },
     { id:"isolated_sandbox",label:"Isolated code execution",ready:has("0024") && hasR2Bucket && hasSandboxService && sandboxToken,status:trackingUnknown?"unknown":!has("0024")?"pending_migration":!hasR2Bucket?"missing_r2_binding":!hasSandboxService?"missing_sandbox_binding":!sandboxToken?"missing_runner_secret":"ready",requires:["0024","R2 bucket","AGENT_SANDBOX service binding","AGENT_SANDBOX_TOKEN"] },
     { id:"customer_credentials",label:"Customer API credentials",ready:has("0020") && has("0021") && configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32),status:trackingUnknown?"unknown":!has("0020") || !has("0021")?"pending_migration":configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32)?"ready":"missing_worker_secret",requires:["0020","0021","AGENT_FACTORY_CREDENTIAL_PEPPER"] },
+    { id:"customer_version_upgrades",label:"Customer agent version upgrades",ready:has("0031"),status:trackingUnknown?"unknown":has("0031")?"ready":"pending_migration",requires:["0031"] },
+    { id:"promotion_publication_tracking",label:"Promotion publication tracking",ready:has("0032"),status:trackingUnknown?"unknown":has("0032")?"ready":"pending_migration",requires:["0032"] },
     { id:"customer_execution_idempotency",label:"Customer execution idempotency",ready:has("0022"),status:trackingUnknown?"unknown":has("0022")?"ready":"pending_migration",requires:["0022"] },
     { id:"customer_agent_execution",label:"Customer agent execution",ready:has("0020") && has("0021") && has("0022") && configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32) && hasAiBinding,status:trackingUnknown?"unknown":!has("0020") || !has("0021") || !has("0022")?"pending_migration":!configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32)?"missing_worker_secret":!hasAiBinding?"missing_ai_binding":"ready",requires:["0020","0021","0022","AGENT_FACTORY_CREDENTIAL_PEPPER","Workers AI binding"] },
     { id:"sandbox_customer_execution",label:"Sandbox customer agent execution",ready:has("0020") && has("0021") && has("0022") && has("0024") && configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32) && hasR2Bucket && hasSandboxService && sandboxToken,status:trackingUnknown?"unknown":!has("0020") || !has("0021") || !has("0022") || !has("0024")?"pending_migration":!configured(env.AGENT_FACTORY_CREDENTIAL_PEPPER,32)?"missing_worker_secret":!hasR2Bucket?"missing_r2_binding":!hasSandboxService?"missing_sandbox_binding":!sandboxToken?"missing_runner_secret":"ready",requires:["0020","0021","0022","0024","AGENT_FACTORY_CREDENTIAL_PEPPER","R2 bucket binding","AGENT_SANDBOX service binding","AGENT_SANDBOX_TOKEN"] },
