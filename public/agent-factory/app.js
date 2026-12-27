@@ -125,7 +125,18 @@
 
     $("#opportunity-list").innerHTML=db.opportunities.length?db.opportunities.map(o=>{const evidence=o.demand_evidence;const evidenceText=evidence?" · "+evidence.independent_source_count+" independent sources · "+evidence.confidence+" heuristic confidence"+(evidence.evidence_balance==="mixed"?" · mixed evidence":"")+(evidence.evidence_balance==="unresolved"?" · evidence unresolved":"")+" · WTP "+evidence.willingness_to_pay_evidence:" · evidence assessment unavailable";return '<div class="record opportunity-record"><div><b>'+esc(o.problem)+'</b><p>'+esc(o.audience||"Audience not specified")+evidenceText+'</p><span class="pill">'+esc(o.status)+" · demand "+esc(o.demand_score)+" · differentiation "+esc(o.competition_score)+" · WTP evidence score "+esc(o.willingness_to_pay_score)+'</span>'+renderOpportunityEvidence(o)+'</div></div>';}).join(""):'<div class="empty">No opportunities saved yet.</div>';
     $("#promo-list").innerHTML=db.promotions.length?db.promotions.map(p=>row(p.channel,p.content,p.approval_status+" · "+p.compliance_status,'<button class="small-btn" data-copy="'+esc(p.id)+'">Copy draft</button>'+(db.promotionQueueAvailable?'<button class="small-btn" data-queue-promotion="'+esc(p.id)+'">Add to review queue</button>':""))).join(""):'<div class="empty">No promotion drafts yet.</div>';
-    $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status+" · "+q.timing_label+(q.overdue_minutes>0?" ("+q.overdue_minutes+" min elapsed)":""),q.status,q.status==="pending_review"?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>':"")).join(""):'<div class="empty">No promotion queue entries yet.</div>';
+    $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>{
+      const trackable=["Quora answer outline","Reddit discussion contribution","LinkedIn post","YouTube demo script"].includes(q.channel);
+      const quoraSearch=q.channel==="Quora answer outline"?' <a class="small-btn" href="https://www.quora.com/search?q='+encodeURIComponent(q.listing_title||"")+'" target="_blank" rel="noopener noreferrer">Find a Quora question</a>':"";
+      const publication=q.publication_status==="posted"&&q.published_url
+        ?'<a class="small-btn" href="'+esc(q.published_url)+'" target="_blank" rel="noopener noreferrer">View published post</a>'
+        :q.status==="approved"&&trackable?'<input type="url" data-published-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste published post URL" aria-label="Published post URL"><button class="small-btn" data-mark-published="'+esc(q.id)+'">Record published post</button>':"";
+      const actions=q.status==="pending_review"
+        ?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>'
+        :q.status==="approved"?quoraSearch+publication:"";
+      const publicationLabel=q.publication_status==="posted"?" · publication recorded":" · not posted";
+      return row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status+" · "+q.timing_label+(q.overdue_minutes>0?" ("+q.overdue_minutes+" min elapsed)":"")+publicationLabel,q.status,actions);
+    }).join(""):'<div class="empty">No promotion queue entries yet.</div>';
     $("#promotion-channel-summary").innerHTML=!db.promotionAnalyticsAvailable?'<div class="empty">Channel comparison is awaiting migration 0026.</div>':!db.promotionChannelSummaryAvailable?'<div class="empty">Channel comparison is temporarily unavailable.</div>':db.promotionChannelSummary.length?db.promotionChannelSummary.map(m=>row(m.channel,m.campaigns+" campaigns · "+m.campaigns_with_metrics+" with metrics · "+Number(m.impressions||0).toLocaleString()+" impressions · "+Number(m.clicks||0).toLocaleString()+" clicks · "+(Number(m.ctr||0)*100).toFixed(1)+"% CTR · "+Number(m.conversions||0).toLocaleString()+" conversions · "+(m.cost_per_conversion_minor==null?"CPA n/a":m.cost_per_conversion_minor.toLocaleString()+" minor-unit CPA"),"Channel comparison")).join(""):'<div class="empty">No approved campaign channels yet.</div>';
     $("#promotion-analytics-list").innerHTML=!db.promotionAnalyticsAvailable?'<div class="empty">Analytics activation is pending migration 0026. Entered campaign metrics will appear here after activation.</div>':db.promotionAnalytics.length?db.promotionAnalytics.map(m=>row(m.listing_title,m.channel+" · "+(m.snapshot_date||"No snapshot")+" · "+Number(m.impressions||0).toLocaleString()+" impressions · "+Number(m.clicks||0).toLocaleString()+" clicks · "+(Number(m.ctr||0)*100).toFixed(1)+"% CTR · "+(m.cost_per_lead_minor==null?"CPL n/a":"₹"+(m.cost_per_lead_minor/100).toFixed(2)+" CPL"),m.status)).join(""):'<div class="empty">No approved campaigns yet. Approve a queue item for manual handling before recording metrics.</div>';
     $("#marketplace-attribution-list").innerHTML=!db.marketplaceAttributionAvailable?'<div class="empty">Attribution activation is pending migration 0029.</div>':db.marketplaceAttribution.length?db.marketplaceAttribution.map(m=>row(m.listing_title,(m.source||"direct")+" / "+(m.medium||"none")+" · "+(m.campaign||"no campaign")+" · "+(m.event_date||"")+" · "+Number(m.page_views||0)+" views · "+Number(m.demo_starts||0)+" demos started · "+Number(m.demo_completions||0)+" completed · "+Number(m.launch_interests||0)+" launch requests",m.content||"campaign")).join(""):'<div class="empty">No tracked marketplace visits yet. Tracked campaign links and product interactions will appear here.</div>';
@@ -150,6 +161,7 @@
     document.querySelectorAll("[data-copy]").forEach(b=>b.addEventListener("click",()=>copyPromotion(b.dataset.copy)));
     document.querySelectorAll("[data-queue-promotion]").forEach(b=>b.addEventListener("click",()=>queuePromotion(b.dataset.queuePromotion,b)));
     document.querySelectorAll("[data-queue-decision]").forEach(b=>b.addEventListener("click",()=>decidePromotionQueue(b.dataset.queueId,b.dataset.queueDecision,b)));
+    document.querySelectorAll("[data-mark-published]").forEach(b=>b.addEventListener("click",()=>markPromotionPublished(b.dataset.markPublished,b)));
     document.querySelectorAll("[data-disconnect-provider]").forEach(b=>b.addEventListener("click",()=>disconnectProvider(b.dataset.disconnectProvider,b)));
     document.querySelectorAll("[data-connect-provider]").forEach(b=>b.addEventListener("click",()=>connectProvider(b.dataset.connectProvider,b)));
     document.querySelectorAll("[data-refresh-provider]").forEach(b=>b.addEventListener("click",()=>refreshProvider(b.dataset.refreshProvider,b)));
@@ -331,6 +343,18 @@
     if(button)button.disabled=true;
     try{const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});await refresh();toast(result.note||"Queue decision saved.");}
     catch(error){toast(error.message);}
+    finally{if(button)button.disabled=false;}
+  }
+  async function markPromotionPublished(id,button){
+    const input=button?.parentElement?.querySelector("[data-published-url-input]");
+    const url=String(input?.value||"").trim();
+    if(!url){toast("Paste the public URL of the post first.");return;}
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/published",{method:"POST",body:JSON.stringify({url})});
+      await refresh();
+      toast(result.note||"Publication URL recorded.");
+    }catch(error){toast(error.message||"Could not record publication.");}
     finally{if(button)button.disabled=false;}
   }
   async function refreshProvider(provider,button){
