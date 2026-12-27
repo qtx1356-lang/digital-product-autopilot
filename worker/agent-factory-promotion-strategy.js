@@ -1,3 +1,5 @@
+import { classifyPromotionSnapshotFreshness } from "./agent-factory-promotion-analytics.js";
+
 const MIN_IMPRESSIONS = 500;
 const MIN_CLICKS = 20;
 const MIN_LEADS = 10;
@@ -26,10 +28,11 @@ const CADENCE = Object.freeze({
  * conservative operating heuristics, not platform benchmarks or statistical
  * claims. Low-volume channels are never ranked as winners.
  */
-export function buildPromotionStrategyRecommendations(rows = []) {
+export function buildPromotionStrategyRecommendations(rows = [], options = {}) {
   if (!Array.isArray(rows)) throw new Error("Promotion channel data must be an array.");
   return rows.map(row => {
     const channel = String(row.channel || "Unknown channel").slice(0,80);
+    const freshness = classifyPromotionSnapshotFreshness(row.latest_snapshot_date, options.asOfDate || new Date().toISOString().slice(0,10));
     const campaigns = safeNumber(row.campaigns);
     const measured = safeNumber(row.campaigns_with_metrics);
     const impressions = safeNumber(row.impressions);
@@ -121,6 +124,8 @@ export function buildPromotionStrategyRecommendations(rows = []) {
     return {
       channel, campaigns, measured_campaigns:measured,
       platform_snapshot_date:row.latest_snapshot_date || null,
+      platform_snapshot_age_days:freshness.snapshot_age_days,
+      platform_snapshot_freshness:freshness.snapshot_freshness,
       platform_metrics_scope:"cumulative_latest_snapshot_per_published_campaign",
       first_party_window_days:30,
       impressions, clicks, leads, conversions,
