@@ -128,12 +128,17 @@
     $("#promotion-queue-list").innerHTML=!db.promotionQueueAvailable?'<div class="empty">Queue activation is pending the database migration. Existing Agent Factory features remain available.</div>':db.promotionQueue.length?db.promotionQueue.map(q=>{
       const trackable=["Quora answer outline","Reddit discussion contribution","LinkedIn post","YouTube demo script"].includes(q.channel);
       const quoraSearch=q.channel==="Quora answer outline"?' <a class="small-btn" href="https://www.quora.com/search?q='+encodeURIComponent(q.listing_title||"")+'" target="_blank" rel="noopener noreferrer">Find a Quora question</a>':"";
+      const linkedinConnection=db.connections.find(c=>c.provider==="linkedin");
+      const linkedinScopes=linkedinConnection?.granted_scopes||[];
+      const linkedinReady=linkedinConnection?.status==="connected"&&["openid","profile","w_member_social"].every(scope=>linkedinScopes.includes(scope));
+      const linkedinAction=q.channel==="LinkedIn post"&&q.status==="approved"&&q.publication_status!=="posted"
+        ?(q.publication_lock_token?'<button class="small-btn" data-unlock-linkedin="'+esc(q.id)+'">Unlock after profile check</button>':linkedinReady?'<button class="small-btn" data-publish-linkedin="'+esc(q.id)+'">Publish on LinkedIn</button>':'<button class="small-btn" data-go="settings">Connect LinkedIn in settings</button>'):"";
       const publication=q.publication_status==="posted"&&q.published_url
         ?'<a class="small-btn" href="'+esc(q.published_url)+'" target="_blank" rel="noopener noreferrer">View published post</a>'
         :q.status==="approved"&&trackable?'<input type="url" data-published-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste published post URL" aria-label="Published post URL"><button class="small-btn" data-mark-published="'+esc(q.id)+'">Record published post</button>':"";
       const actions=q.status==="pending_review"
         ?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>'
-        :q.status==="approved"?quoraSearch+publication:"";
+        :q.status==="approved"?quoraSearch+linkedinAction+publication:"";
       const publicationLabel=q.publication_status==="posted"?" · publication recorded":" · not posted";
       return row(q.listing_title||q.channel,q.channel+" · planned "+new Date(q.scheduled_at).toLocaleString()+" · "+q.readiness_status+" · "+q.timing_label+(q.overdue_minutes>0?" ("+q.overdue_minutes+" min elapsed)":"")+publicationLabel,q.status,actions);
     }).join(""):'<div class="empty">No promotion queue entries yet.</div>';
@@ -162,6 +167,8 @@
     document.querySelectorAll("[data-queue-promotion]").forEach(b=>b.addEventListener("click",()=>queuePromotion(b.dataset.queuePromotion,b)));
     document.querySelectorAll("[data-queue-decision]").forEach(b=>b.addEventListener("click",()=>decidePromotionQueue(b.dataset.queueId,b.dataset.queueDecision,b)));
     document.querySelectorAll("[data-mark-published]").forEach(b=>b.addEventListener("click",()=>markPromotionPublished(b.dataset.markPublished,b)));
+    document.querySelectorAll("[data-publish-linkedin]").forEach(b=>b.addEventListener("click",()=>publishLinkedInPromotion(b.dataset.publishLinkedin,b)));
+    document.querySelectorAll("[data-unlock-linkedin]").forEach(b=>b.addEventListener("click",()=>unlockLinkedInPromotion(b.dataset.unlockLinkedin,b)));
     document.querySelectorAll("[data-disconnect-provider]").forEach(b=>b.addEventListener("click",()=>disconnectProvider(b.dataset.disconnectProvider,b)));
     document.querySelectorAll("[data-connect-provider]").forEach(b=>b.addEventListener("click",()=>connectProvider(b.dataset.connectProvider,b)));
     document.querySelectorAll("[data-refresh-provider]").forEach(b=>b.addEventListener("click",()=>refreshProvider(b.dataset.refreshProvider,b)));
@@ -343,6 +350,26 @@
     if(button)button.disabled=true;
     try{const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});await refresh();toast(result.note||"Queue decision saved.");}
     catch(error){toast(error.message);}
+    finally{if(button)button.disabled=false;}
+  }
+  async function unlockLinkedInPromotion(id,button){
+    if(!window.confirm("Have you checked your LinkedIn profile and confirmed that this draft was NOT published? Only confirm if no matching post exists. This releases the duplicate-post safety lock."))return;
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/linkedin-unlock",{method:"POST",body:JSON.stringify({confirm:"NO_POST_FOUND"})});
+      await refresh();
+      toast(result.note||"LinkedIn publication lock released.");
+    }catch(error){toast(error.message||"Could not reconcile LinkedIn publication.");}
+    finally{if(button)button.disabled=false;}
+  }
+  async function publishLinkedInPromotion(id,button){
+    if(!window.confirm("Publish this approved draft to your public LinkedIn member profile now? This is a live post and cannot be automatically undone."))return;
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/linkedin-publish",{method:"POST",body:JSON.stringify({confirm:true})});
+      await refresh();
+      toast(result.note||"LinkedIn post published.");
+    }catch(error){toast(error.message||"LinkedIn publication failed. Check your profile before retrying if the result was uncertain.");}
     finally{if(button)button.disabled=false;}
   }
   async function markPromotionPublished(id,button){

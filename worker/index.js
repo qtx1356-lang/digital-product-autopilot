@@ -25,6 +25,7 @@ import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, 
 import { buildPromotionQueueRecord, normalizePromotionQueueDecision, classifyPromotionQueueTiming } from "./agent-factory-promotion-queue.js";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
 import { normalizePromotionPublishedUrl } from "./agent-factory-promotion-publication.js";
+import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse } from "./agent-factory-linkedin.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
@@ -2351,7 +2352,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let platformConnections = [];
       if (migrationTrackingAvailable && appliedMigrationNames.includes("0027_agent_factory_platform_connections.sql")) {
         try {
-          const rows = await env.DB.prepare("SELECT provider,status,expires_at FROM af_platform_connections WHERE provider IN ('linkedin','youtube')").all();
+          const rows = await env.DB.prepare("SELECT provider,status,expires_at,granted_scopes_json FROM af_platform_connections WHERE provider IN ('linkedin','youtube')").all();
           platformConnections = rows.results || [];
         } catch {}
       }
@@ -2785,23 +2786,36 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         tokenBody = JSON.parse(raw);
       } catch { return finish("error","Token exchange failed. Check the provider app configuration and try again."); }
       if (!tokenResponse.ok) return finish("error","Provider rejected the OAuth exchange. Check the registered redirect URI and app permissions.");
-      let tokens;
+      let tokens, linkedinIdentity = null;
       try { tokens = normalizeOAuthTokenResponse(provider,tokenBody); }
       catch (error) { return finish("error",String(error?.message || "Provider did not grant the required scope.")); }
+      if (provider === "linkedin") {
+        try {
+          const profileResponse = await fetch("https://api.linkedin.com/v2/userinfo",{
+            headers:{authorization:"Bearer "+tokens.access_token,accept:"application/json"},
+            signal:AbortSignal.timeout(10000)
+          });
+          const profileRaw = await profileResponse.text();
+          if (!profileResponse.ok || profileRaw.length > 8000) return finish("error","LinkedIn profile access failed. Enable OpenID Connect profile permission and reconnect.");
+          linkedinIdentity = normalizeLinkedInMemberIdentity(JSON.parse(profileRaw));
+        } catch (error) {
+          return finish("error",String(error?.message || "LinkedIn member identity could not be verified. Enable OpenID Connect profile permission and reconnect."));
+        }
+      }
       const existing = await env.DB.prepare("SELECT token_bundle_ciphertext,token_iv,key_version FROM af_platform_connections WHERE provider=? LIMIT 1").bind(provider).first();
       if (!tokens.refresh_token && existing?.token_bundle_ciphertext) {
         try { const oldBundle = await decryptOAuthTokenBundle(existing,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); tokens.refresh_token = oldBundle.refresh_token || null; } catch {}
       }
-      const tokenBundle = {...tokens,issued_at:new Date().toISOString(),expires_at:new Date(Date.now()+tokens.expires_in*1000).toISOString()};
+      const tokenBundle = {...tokens,...(linkedinIdentity?{author_urn:linkedinIdentity.authorUrn,member_name:linkedinIdentity.accountLabel}:{}),issued_at:new Date().toISOString(),expires_at:new Date(Date.now()+tokens.expires_in*1000).toISOString()};
       let encrypted;
       try { encrypted = await encryptOAuthTokenBundle(tokenBundle,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
       catch { return finish("error","Secure token encryption failed. Check AGENT_FACTORY_OAUTH_ENCRYPTION_KEY."); }
-      const label = provider === "linkedin" ? "LinkedIn account" : "YouTube channel";
+      const label = provider === "linkedin" ? (linkedinIdentity?.accountLabel || "LinkedIn member") : "YouTube channel";
       try {
         await env.DB.prepare("INSERT INTO af_platform_connections (id,provider,status,account_label,granted_scopes_json,connected_at,expires_at,last_verified_at,token_bundle_ciphertext,token_iv,key_version) VALUES (?,?, 'connected',?,?,?,?,CURRENT_TIMESTAMP,?,?,?) ON CONFLICT(provider) DO UPDATE SET status='connected',account_label=excluded.account_label,granted_scopes_json=excluded.granted_scopes_json,connected_at=CURRENT_TIMESTAMP,expires_at=excluded.expires_at,last_verified_at=CURRENT_TIMESTAMP,disconnected_at=NULL,token_bundle_ciphertext=excluded.token_bundle_ciphertext,token_iv=excluded.token_iv,key_version=excluded.key_version,updated_at=CURRENT_TIMESTAMP")
           .bind(crypto.randomUUID(),provider,label,JSON.stringify(tokens.scope),new Date().toISOString(),tokenBundle.expires_at,encrypted.ciphertext,encrypted.iv,encrypted.key_version).run();
       } catch { return finish("error","The connection could not be saved. Ensure migrations 0027 and 0028 are applied."); }
-      return finish("connected","Account connected securely. Publishing remains disabled pending separate review.");
+      return finish("connected",provider === "linkedin" ? "LinkedIn member connected. Approved drafts can now be published one at a time after confirmation." : "Account connected securely.");
     }
     if (path === "/connections/youtube/refresh" && request.method === "POST") {
       const result = await refreshYouTubeConnection(env,{force:true});
@@ -2914,6 +2928,89 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
       return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
     }
+    const linkedinUnlockMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-unlock$"));
+    if (linkedinUnlockMatch && request.method === "POST") {
+      const body = await jsonBody();
+      if (body?.confirm !== "NO_POST_FOUND") return withCors(json({error:"Confirm that you checked the LinkedIn profile and found no matching post."},400),origin,allowedOrigins);
+      const existing = await env.DB.prepare("SELECT id,status,channel,publication_status,publication_lock_token FROM af_promotion_queue WHERE id=? LIMIT 1").bind(linkedinUnlockMatch[1]).first();
+      if (!existing) return withCors(json({error:"Promotion queue item not found."},404),origin,allowedOrigins);
+      if (existing.status !== "approved" || existing.channel !== "LinkedIn post" || existing.publication_status === "posted") {
+        return withCors(json({error:"Only an approved, unpublished LinkedIn item can be reconciled."},409),origin,allowedOrigins);
+      }
+      if (!existing.publication_lock_token) return withCors(json({error:"This LinkedIn item has no publication lock."},409),origin,allowedOrigins);
+      const released = await env.DB.prepare("UPDATE af_promotion_queue SET publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' AND publication_lock_token=? RETURNING id")
+        .bind(existing.id,existing.publication_lock_token).first();
+      if (!released) return withCors(json({error:"The publication lock changed. Refresh before retrying."},409),origin,allowedOrigins);
+      return withCors(json({ok:true,note:"Publication lock released after your manual profile check. The draft can be submitted again only after a new confirmation."}),origin,allowedOrigins);
+    }
+    const linkedinPublishMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-publish$"));
+    if (linkedinPublishMatch && request.method === "POST") {
+      const body = await jsonBody();
+      if (body?.confirm !== true) return withCors(json({error:"Explicit confirmation is required before publishing."},400),origin,allowedOrigins);
+      let queueItem;
+      try {
+        queueItem = await env.DB.prepare("SELECT q.*,p.content FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id WHERE q.id=? LIMIT 1").bind(linkedinPublishMatch[1]).first();
+      } catch {
+        return withCors(json({error:"LinkedIn publishing protection is awaiting migration 0033."},503),origin,allowedOrigins);
+      }
+      if (!queueItem) return withCors(json({error:"Promotion queue item not found."},404),origin,allowedOrigins);
+      if (queueItem.status !== "approved" || queueItem.channel !== "LinkedIn post") return withCors(json({error:"Only an approved LinkedIn post draft can be published."},409),origin,allowedOrigins);
+      if (queueItem.publication_status === "posted") return withCors(json({error:"This queue item is already recorded as published."},409),origin,allowedOrigins);
+      if (queueItem.publication_lock_token) return withCors(json({error:"A LinkedIn publication attempt is already in progress or needs manual reconciliation. Check the LinkedIn profile before taking further action."},409),origin,allowedOrigins);
+      const connection = await env.DB.prepare("SELECT status,expires_at,granted_scopes_json,token_bundle_ciphertext,token_iv,key_version FROM af_platform_connections WHERE provider='linkedin' LIMIT 1").first();
+      if (!connection || connection.status !== "connected") return withCors(json({error:"Connect an active LinkedIn member account in Automation settings first."},409),origin,allowedOrigins);
+      if (!Number.isFinite(Date.parse(connection.expires_at || "")) || Date.parse(connection.expires_at) <= Date.now()) return withCors(json({error:"LinkedIn access has expired. Reconnect the account before publishing."},409),origin,allowedOrigins);
+      let grantedScopes=[];
+      try { grantedScopes=JSON.parse(connection.granted_scopes_json || "[]"); } catch {}
+      if (!["openid","profile","w_member_social"].every(scope=>Array.isArray(grantedScopes)&&grantedScopes.includes(scope))) {
+        return withCors(json({error:"Reconnect LinkedIn with OpenID Connect (openid, profile) and Share on LinkedIn (w_member_social) permissions."},409),origin,allowedOrigins);
+      }
+      let bundle;
+      try { bundle=await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
+      catch { return withCors(json({error:"The encrypted LinkedIn connection cannot be opened. Reconnect LinkedIn."},409),origin,allowedOrigins); }
+      let payload;
+      try { payload=buildLinkedInTextPost({authorUrn:bundle.author_urn,commentary:queueItem.content}); }
+      catch (error) { return withCors(json({error:String(error?.message || "LinkedIn post draft is invalid.")},400),origin,allowedOrigins); }
+      const attemptId=crypto.randomUUID();
+      const claim=await env.DB.prepare("UPDATE af_promotion_queue SET publication_lock_token=?,publication_attempted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' AND publication_lock_token IS NULL")
+        .bind(attemptId,queueItem.id).run();
+      if (!Number(claim.meta?.changes || 0)) return withCors(json({error:"Another publication attempt claimed this draft. Refresh before continuing."},409),origin,allowedOrigins);
+      let response;
+      try {
+        response=await fetch("https://api.linkedin.com/rest/posts",{
+          method:"POST",
+          headers:{
+            authorization:"Bearer "+bundle.access_token,
+            "content-type":"application/json",
+            "linkedin-version":"202611",
+            "x-restli-protocol-version":"2.0.0"
+          },
+          body:JSON.stringify(payload),
+          signal:AbortSignal.timeout(15000)
+        });
+      } catch {
+        return withCors(json({error:"LinkedIn's response was not received. To prevent duplicate posts, this draft is locked for manual reconciliation. Check your LinkedIn profile before retrying."},502),origin,allowedOrigins);
+      }
+      if (response.status >= 400 && response.status < 500) {
+        await env.DB.prepare("UPDATE af_promotion_queue SET publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND publication_lock_token=?").bind(queueItem.id,attemptId).run();
+        if (response.status === 401 || response.status === 403) {
+          await env.DB.prepare("UPDATE af_platform_connections SET status='action_required',updated_at=CURRENT_TIMESTAMP WHERE provider='linkedin'").run();
+        }
+        return withCors(json({error:response.status===401||response.status===403?"LinkedIn rejected the connection or posting permission. Reconnect or review app access before retrying.":"LinkedIn rejected this post. Review the draft and try again.",providerStatus:response.status},response.status===429?429:409),origin,allowedOrigins);
+      }
+      if (response.status !== 201) {
+        return withCors(json({error:"LinkedIn returned an uncertain publication result. This draft is locked to prevent duplicates; verify your profile before further action.",providerStatus:response.status},502),origin,allowedOrigins);
+      }
+      let publication;
+      try { publication=normalizeLinkedInPostResponse({status:response.status,postUrn:response.headers.get("x-restli-id")}); }
+      catch (error) {
+        return withCors(json({error:String(error?.message || "LinkedIn post identifier could not be verified. Check your profile before retrying.")},502),origin,allowedOrigins);
+      }
+      const saved=await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND publication_lock_token=? AND publication_status='not_posted' RETURNING *")
+        .bind(publication.publishedUrl,queueItem.id,attemptId).first();
+      if (!saved) return withCors(json({error:"LinkedIn confirmed publication, but the database could not finalize its record. Do not repost; use the post URL to reconcile this queue item.",publishedUrl:publication.publishedUrl},502),origin,allowedOrigins);
+      return withCors(json({...saved,note:"Published to your connected LinkedIn member profile and recorded successfully.",publishedUrl:publication.publishedUrl}),origin,allowedOrigins);
+    }
     const promotionQueuePublishedMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/published$"));
     if (promotionQueuePublishedMatch && request.method === "POST") {
       const existing = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=? LIMIT 1").bind(promotionQueuePublishedMatch[1]).first();
@@ -2923,7 +3020,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let publication;
       try { publication = normalizePromotionPublishedUrl({ channel:existing.channel, url:(await jsonBody())?.url }); }
       catch (error) { return withCors(json({ error:String(error?.message || "Invalid publication URL.").slice(0,220) },400),origin,allowedOrigins); }
-      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' RETURNING *")
+      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' RETURNING *")
         .bind(publication.publishedUrl,existing.id).first();
       if (!updated) return withCors(json({ error:"Queue item changed; refresh and retry." },409),origin,allowedOrigins);
       return withCors(json({ ...updated, note:"Publication URL recorded. The external post was not created by Agent Factory." }),origin,allowedOrigins);

@@ -51,3 +51,11 @@ test("Reddit stays gated and unsupported revocation is rejected", () => {
   assert.equal(validateConnectionRevocation("linkedin"),"linkedin");
   assert.throws(()=>validateConnectionRevocation("unknown"),/Unsupported/);
 });
+
+test("LinkedIn publishing readiness requires a connected member and all three scopes",()=>{
+ const record={provider:"linkedin",status:"connected",expires_at:"2999-01-01T00:00:00.000Z",granted_scopes_json:JSON.stringify(["openid","profile","w_member_social"])};
+ const [ready]=listAgentFactoryConnectionProviders({LINKEDIN_CLIENT_ID:"id",LINKEDIN_CLIENT_SECRET:"secret",AGENT_FACTORY_OAUTH_ENCRYPTION_KEY:"x".repeat(40)},[record],true);
+ assert.equal(ready.publishing_enabled,true);
+ const [incomplete]=listAgentFactoryConnectionProviders({},[{...record,granted_scopes_json:JSON.stringify(["w_member_social"])}]);
+ assert.equal(incomplete.publishing_enabled,false);
+});

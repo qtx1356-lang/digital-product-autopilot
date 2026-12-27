@@ -2,9 +2,9 @@ const PROVIDERS = Object.freeze({
   linkedin: {
     label:"LinkedIn",
     authMode:"OAuth 2.0 authorization code",
-    requirements:["LinkedIn developer app","w_member_social permission","Member or organization posting access"],
+    requirements:["LinkedIn developer app","Share on LinkedIn (w_member_social)","OpenID Connect (openid + profile)","Member-profile posting only; company pages require separate approval and role"],
     secretNames:["LINKEDIN_CLIENT_ID","LINKEDIN_CLIENT_SECRET","AGENT_FACTORY_OAUTH_ENCRYPTION_KEY"],
-    missingCapabilities:["linkedin_oauth","linkedin_posts_permission","linkedin_destination_access"],
+    missingCapabilities:["linkedin_oauth","linkedin_posts_permission","linkedin_member_identity","linkedin_member_destination"],
     docs:"https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow"
   },
   youtube: {
@@ -72,7 +72,7 @@ export function listAgentFactoryConnectionProviders(env = {}, records = [], oaut
       documentation_url:config.docs || null,
       credentials_configured:config.secretNames.length > 0 && missing.length === 0,
       oauth_flow_enabled:["linkedin","youtube"].includes(provider) && missing.length === 0 && oauthStorageReady,
-      publishing_enabled:false,
+      publishing_enabled:provider === "linkedin" && status === "connected" && ["openid","profile","w_member_social"].every(scope => (record?.granted_scopes_json ? safeScopes(record.granted_scopes_json) : []).includes(scope)),
       note:provider === "reddit"
         ? "Connection remains blocked until Reddit API/data access and commercial-use approvals are confirmed."
         : provider === "quora"
@@ -81,7 +81,9 @@ export function listAgentFactoryConnectionProviders(env = {}, records = [], oaut
             ? "Email sending remains disabled until provider connection and recipient-specific opt-in are verified."
             : provider === "seo"
               ? "CMS publishing is not connected; SEO output remains draft-only."
-              : "OAuth requires registered redirect URI, credentials and encrypted token storage. Connection status alone never enables automatic publishing."
+              : provider === "linkedin"
+          ? "Member-profile publishing requires OpenID Connect identity plus w_member_social. Every post requires a separate owner action; company-page publishing is not enabled."
+          : "OAuth requires registered redirect URI, credentials and encrypted token storage. Connection status alone never enables automatic publishing."
     };
   });
 }
