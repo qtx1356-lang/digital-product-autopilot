@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
+import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels, classifyPromotionSnapshotFreshness } from "./agent-factory-promotion-analytics.js";
 
 test("normalizes a valid manual metrics snapshot", () => {
   assert.deepEqual(normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:1000,clicks:100,leads:20,conversions:5,spendMinor:25000,note:"Imported from channel report"}),{
@@ -79,4 +79,13 @@ test("retains the newest platform snapshot date for evidence freshness",()=>{
  assert.equal(group.latest_snapshot_date,"2026-12-20");
  assert.equal(group.campaigns,3);
  assert.equal(group.campaigns_with_metrics,2);
+});
+
+test("classifies snapshot freshness without silently treating future or invalid dates as current",()=>{
+ assert.deepEqual(classifyPromotionSnapshotFreshness("2026-12-20","2026-12-27"),{snapshot_age_days:7,snapshot_freshness:"fresh"});
+ assert.deepEqual(classifyPromotionSnapshotFreshness("2026-11-27","2026-12-27"),{snapshot_age_days:30,snapshot_freshness:"aging"});
+ assert.deepEqual(classifyPromotionSnapshotFreshness("2026-11-26","2026-12-27"),{snapshot_age_days:31,snapshot_freshness:"stale"});
+ assert.deepEqual(classifyPromotionSnapshotFreshness("2026-12-28","2026-12-27"),{snapshot_age_days:-1,snapshot_freshness:"future_date"});
+ assert.deepEqual(classifyPromotionSnapshotFreshness("bad-date","2026-12-27"),{snapshot_age_days:null,snapshot_freshness:"unknown"});
+ assert.deepEqual(classifyPromotionSnapshotFreshness(null,"2026-12-27"),{snapshot_age_days:null,snapshot_freshness:"missing"});
 });
