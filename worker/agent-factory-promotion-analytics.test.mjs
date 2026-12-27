@@ -68,3 +68,15 @@ test("rejects unsafe channel totals",()=>{
   {channel:"X",snapshot_date:"2026-12-25",impressions:1,clicks:0,leads:0,conversions:0,spend_minor:0}
  ]),/exceeds the supported limit/);
 });
+
+
+test("retains the newest platform snapshot date for evidence freshness",()=>{
+ const [group]=summarizePromotionChannels([
+  {channel:"LinkedIn post",snapshot_date:"2026-12-10",impressions:100,clicks:4},
+  {channel:"LinkedIn post",snapshot_date:"2026-12-20",impressions:200,clicks:8},
+  {channel:"LinkedIn post",product_views:10}
+ ]);
+ assert.equal(group.latest_snapshot_date,"2026-12-20");
+ assert.equal(group.campaigns,3);
+ assert.equal(group.campaigns_with_metrics,2);
+});
