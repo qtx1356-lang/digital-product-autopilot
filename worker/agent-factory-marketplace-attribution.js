@@ -29,3 +29,42 @@ export function marketplaceAttributionCounter(eventType) {
   if (!column) throw new Error("Unsupported marketplace event.");
   return column;
 }
+
+const PROMOTION_CHANNELS = Object.freeze({
+  "Quora answer outline":{source:"quora",medium:"community"},
+  "Reddit discussion contribution":{source:"reddit",medium:"community"},
+  "LinkedIn post":{source:"linkedin",medium:"social"},
+  "SEO article brief":{source:"google",medium:"organic-search"},
+  "YouTube demo script":{source:"youtube",medium:"video"},
+  "Email launch sequence":{source:"email",medium:"email"}
+});
+
+export function normalizePromotionAttributionId(value) {
+  const id=String(value ?? "").trim();
+  return /^[A-Za-z0-9_-]{1,128}$/.test(id) ? id : "";
+}
+
+export function promotionAttributionDimensions(channel) {
+  const dimensions=PROMOTION_CHANNELS[String(channel || "")];
+  return dimensions ? {...dimensions} : null;
+}
+
+export function buildPromotionAttributionUrl({baseUrl,slug,queueId,channel}) {
+  const dimensions=promotionAttributionDimensions(channel);
+  const campaignId=normalizePromotionAttributionId(queueId);
+  const productSlug=String(slug || "").trim().toLowerCase();
+  if (!dimensions || !campaignId || !/^[a-z0-9-]{1,100}$/.test(productSlug)) {
+    throw new Error("A published product and supported promotion campaign are required.");
+  }
+  let url;
+  try { url=new URL("../agent-marketplace/product.html",baseUrl); }
+  catch { throw new Error("A valid Agent Factory website URL is required."); }
+  if (url.protocol!=="https:") throw new Error("Campaign links must use HTTPS.");
+  url.searchParams.set("slug",productSlug);
+  url.searchParams.set("utm_source",dimensions.source);
+  url.searchParams.set("utm_medium",dimensions.medium);
+  url.searchParams.set("utm_campaign",productSlug);
+  url.searchParams.set("utm_content",dimensions.source+"-draft");
+  url.searchParams.set("utm_id",campaignId);
+  return url.href;
+}
