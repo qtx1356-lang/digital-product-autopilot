@@ -62,6 +62,13 @@
       for(const update of updates) {
         const item=document.createElement("div"); item.style.marginTop="12px"; item.style.paddingTop="12px"; item.style.borderTop="1px solid #344462";
         const detail=document.createElement("p"); detail.textContent="Version "+update.version+" · published "+(update.published_at||"date unavailable"); item.appendChild(detail);
+        const changesLabel=document.createElement("p"); changesLabel.textContent="What changed:"; changesLabel.style.fontWeight="650"; changesLabel.style.marginBottom="4px"; item.appendChild(changesLabel);
+        const changes=document.createElement("ul"); changes.style.margin="4px 0 8px"; changes.style.paddingLeft="22px";
+        for(const change of (Array.isArray(update.changes)?update.changes:[]).slice(0,8)) {
+          const entry=document.createElement("li"); entry.textContent=String(change).slice(0,120); changes.appendChild(entry);
+        }
+        if(!changes.children.length) { const entry=document.createElement("li"); entry.textContent="Change details unavailable."; changes.appendChild(entry); }
+        item.appendChild(changes);
         const upgrade=document.createElement("button"); upgrade.type="button"; upgrade.textContent="Upgrade to "+update.version;
         upgrade.addEventListener("click",async()=>{
           if(!confirm("Upgrade this customer credential to version "+update.version+"? Your usage allowance and execution history will be preserved.")) return;
