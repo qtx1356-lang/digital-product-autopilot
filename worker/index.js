@@ -2352,7 +2352,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let platformConnections = [];
       if (migrationTrackingAvailable && appliedMigrationNames.includes("0027_agent_factory_platform_connections.sql")) {
         try {
-          const rows = await env.DB.prepare("SELECT provider,status,expires_at FROM af_platform_connections WHERE provider IN ('linkedin','youtube')").all();
+          const rows = await env.DB.prepare("SELECT provider,status,expires_at,granted_scopes_json FROM af_platform_connections WHERE provider IN ('linkedin','youtube')").all();
           platformConnections = rows.results || [];
         } catch {}
       }
