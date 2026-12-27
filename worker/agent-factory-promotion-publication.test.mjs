@@ -13,6 +13,8 @@ test("rejects non-HTTPS, credentials, host lookalikes and unrelated domains", ()
   for (const url of [
     "http://www.quora.com/topic",
     "https://quora.com.attacker.example/post",
+    "https://evil.quora.com/post",
+    "https://quora.com:8443/post",
     "https://user:pass@quora.com/post",
     "https://example.com/post",
     "javascript:alert(1)"
