@@ -40,6 +40,11 @@
         "Runs used: "+Number(c.runs_used||0)+" / "+Number(c.max_runs||0),
         "Remaining: "+Number(c.remaining_runs||0),
         "Completed: "+Number(u.completed||0)+" · Failed: "+Number(u.failed||0)+" · Total: "+Number(u.total||0),
+        "Execution health (15-minute check):",
+        "Currently running: "+Number((data.health||{}).running||0),
+        "Running longer than 15 minutes: "+Number((data.health||{}).stale_running||0),
+        "Oldest long-running execution: "+((data.health||{}).oldest_stale_at||"None"),
+        "Last execution: "+((data.health||{}).latest_at||"Never"),
         "Last used: "+(c.last_used_at||"Never"),"Expires: "+(c.expires_at||"No expiry"),"",
         "Recent runs:",...(runs.length?runs.map(run=>(run.status||"unknown")+" · "+(run.created_at||"")+(run.error_code?" · "+run.error_code:"")):["No executions recorded."])
       ].join("\n");
