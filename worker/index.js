@@ -18,7 +18,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SA
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions } from "./agent-factory-marketplace-attribution.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
@@ -1720,9 +1720,12 @@ async function recordMarketplaceAttribution(env, listingId, requestUrl, eventTyp
       .bind(crypto.randomUUID(),listingId,eventDate,event.source,event.medium,event.campaign,event.content).run();
     const queueId=normalizePromotionAttributionId(url.searchParams.get("utm_id"));
     if (queueId) {
-      const campaign=await env.DB.prepare("SELECT id FROM af_promotion_queue WHERE id=? AND listing_id=? AND status='approved' AND publication_status='posted' LIMIT 1").bind(queueId,listingId).first();
-      if (campaign) await env.DB.prepare("INSERT INTO af_promotion_attribution_daily (id,queue_id,listing_id,event_date,source,medium,"+counter+") VALUES (?,?,?,?,?,?,1) ON CONFLICT(queue_id,event_date,source,medium) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
-        .bind(crypto.randomUUID(),queueId,listingId,eventDate,event.source,event.medium).run();
+      const campaign=await env.DB.prepare("SELECT id,channel FROM af_promotion_queue WHERE id=? AND listing_id=? AND status='approved' AND publication_status='posted' LIMIT 1").bind(queueId,listingId).first();
+      const expectedDimensions=campaign ? promotionAttributionDimensions(campaign.channel) : null;
+      if (campaign && expectedDimensions && event.source===expectedDimensions.source && event.medium===expectedDimensions.medium) {
+        await env.DB.prepare("INSERT INTO af_promotion_attribution_daily (id,queue_id,listing_id,event_date,source,medium,"+counter+") VALUES (?,?,?,?,?,?,1) ON CONFLICT(queue_id,event_date,source,medium) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
+          .bind(crypto.randomUUID(),queueId,listingId,eventDate,event.source,event.medium).run();
+      }
     }
   } catch {
     // Attribution is best-effort and must never break a public marketplace action.
