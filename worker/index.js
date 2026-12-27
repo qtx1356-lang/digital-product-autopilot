@@ -2706,7 +2706,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
           listing:row,
           currentSpecificationFingerprint
         });
-        const {workflow_json,...safeRow}=row;
+        const {workflow_json,quality_report_json,release_version_id,release_version_agent_id,release_version,latest_version_id,latest_version_agent_id,latest_version,...safeRow}=row;
         return {...safeRow,release_readiness:readiness};
       }));
       return withCors(json(items),origin,allowedOrigins);
