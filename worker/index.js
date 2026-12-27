@@ -3575,7 +3575,9 @@ export default {
         if(!credential || credential.status!=="active" || (credential.expires_at && Date.parse(credential.expires_at)<=Date.now())) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
         const summary=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE credential_id=?").bind(credential.id).first();
         const recent=await env.DB.prepare("SELECT id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE credential_id=? ORDER BY created_at DESC,id DESC LIMIT 10").bind(credential.id).all();
-        return withCors(json(buildCustomerSelfServiceUsage({credential,summary,recentRuns:recent.results||[]})),origin,allowedOrigins);
+        const healthRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,SUM(CASE WHEN status='running' AND julianday(created_at)<julianday('now','-15 minutes') THEN 1 ELSE 0 END) AS stale_count,MIN(CASE WHEN status='running' AND julianday(created_at)<julianday('now','-15 minutes') THEN created_at END) AS oldest_stale_at,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE credential_id=? GROUP BY status").bind(credential.id).all();
+        const health=summarizeCustomerExecutionHealth(healthRows.results||[]);
+        return withCors(json(buildCustomerSelfServiceUsage({credential,summary,recentRuns:recent.results||[],health})),origin,allowedOrigins);
       } catch { return withCors(json({error:"Customer usage is temporarily unavailable."},503),origin,allowedOrigins); }
     }
 
