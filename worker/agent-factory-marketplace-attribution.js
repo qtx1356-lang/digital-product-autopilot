@@ -2,7 +2,7 @@ const SOURCES = new Set(["quora","reddit","linkedin","google","youtube","email"]
 const MEDIUMS = new Set(["community","social","organic-search","video","email"]);
 const EVENTS = new Set(["page_view","demo_start","demo_complete","launch_interest"]);
 
-const AUTOMATION_USER_AGENT = /\\b(?:bot|crawler|spider|slurp|headless|phantomjs|selenium|playwright|puppeteer|curl|wget|python-requests|httpclient|facebookexternalhit|twitterbot|slackbot|discordbot|telegrambot|whatsapp|linkedinbot|lighthouse)\\b/i;
+const AUTOMATION_USER_AGENT = /bot|crawler|spider|slurp|headless|phantomjs|selenium|playwright|puppeteer|curl|wget|python-requests|httpclient|facebookexternalhit|twitterbot|slackbot|discordbot|telegrambot|whatsapp|linkedinbot|lighthouse/i;
 
 /**
  * Best-effort exclusion of obvious automated requests from aggregate marketing
