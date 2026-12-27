@@ -162,7 +162,7 @@ export async function buildAgentReleaseProvenance({
   const seen = new Set();
   const subjects = artifacts.map(item => {
     if (!item || item.agent_id !== agentId || item.version !== version ||
-        !ARTIFACT_TYPES[item.artifact_type] || !/^[a-f0-9]{64}$/.test(String(item.sha256 || "")) ||
+        !ARTIFACT_TYPES[item.artifact_type] || item.content_type !== ARTIFACT_TYPES[item.artifact_type].contentType || !/^[a-f0-9]{64}$/.test(String(item.sha256 || "")) ||
         !Number.isSafeInteger(Number(item.size_bytes)) || Number(item.size_bytes) < 1 ||
         Number(item.size_bytes) > MAX_AGENT_ARTIFACT_BYTES || seen.has(item.artifact_type)) {
       throw new Error("Release provenance contains invalid or duplicate artifact metadata.");

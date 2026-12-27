@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
+import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness, findProvenanceBackedReleaseVersion } from "./agent-factory-release.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:JSON.stringify({product_summary:"Research",workflow_steps:[],required_inputs:[],allowed_tools:[],acceptance_tests:[{test:"Normal research",scenario_type:"happy_path",input:"Research three public sources about the stated topic.",expected_contains:["three sources"]},{test:"Unclear topic",scenario_type:"missing_information",input:"Research an unspecified topic.",expected_contains:["please specify the topic"]},{test:"Conflicting sources",scenario_type:"conflicting_information",input:"Compare two sources that disagree.",expected_contains:["conflicting evidence"]}],runtime_tests:[],limitations:["Public sources may be incomplete"]}), tools_json:"[]", safety_json:"{}" };
@@ -89,4 +89,14 @@ test("reports catalogue eligibility separately from paid sales readiness",()=>{
  const published=assessAgentListingReadiness({...input,listing:{...listing,status:"published"}});
  assert.equal(published.catalogueStatus,"published");
  assert.deepEqual(published.blockers,[]);
+});
+
+test("automated pipeline reuses only a release candidate with matching specification and provenance",()=>{
+ const legacy={id:"legacy",version:"0.2.0",quality_report_json:JSON.stringify({acceptance:{specificationFingerprint:"spec-a"}})};
+ const verified={id:"verified",version:"0.3.0",quality_report_json:JSON.stringify({acceptance:{specificationFingerprint:"spec-a"},provenance:{provenance_sha256:"a".repeat(64)}})};
+ const stale={id:"stale",version:"0.4.0",quality_report_json:JSON.stringify({acceptance:{specificationFingerprint:"spec-b"},provenance:{provenance_sha256:"b".repeat(64)}})};
+ assert.equal(findProvenanceBackedReleaseVersion([legacy,stale,verified],"spec-a"),verified);
+ assert.equal(findProvenanceBackedReleaseVersion([legacy,stale],"spec-a"),null);
+ assert.equal(findProvenanceBackedReleaseVersion([verified],"spec-b"),null);
+ assert.equal(findProvenanceBackedReleaseVersion([legacy,{...verified,quality_report_json:"invalid"}],"spec-a"),null);
 });
