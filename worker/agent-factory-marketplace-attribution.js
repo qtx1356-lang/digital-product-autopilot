@@ -68,3 +68,38 @@ export function buildPromotionAttributionUrl({baseUrl,slug,queueId,channel}) {
   url.searchParams.set("utm_id",campaignId);
   return url.href;
 }
+
+
+/**
+ * Derive funnel rates only from the same first-party 30-day event window.
+ * A missing denominator is null (not a misleading zero); platform snapshots
+ * are intentionally not mixed into these rates because they are cumulative.
+ */
+export function summarizePromotionAttribution(rows = []) {
+  if (!Array.isArray(rows)) throw new Error("Campaign attribution rows must be an array.");
+  return rows.map(row => {
+    const count = key => {
+      const value = Number(row?.[key] ?? 0);
+      if (!Number.isSafeInteger(value) || value < 0) throw new Error("Campaign attribution contains an invalid event count.");
+      return value;
+    };
+    const pageViews = count("page_views");
+    const demoStarts = count("demo_starts");
+    const demoCompletions = count("demo_completions");
+    const launchInterests = count("launch_interests");
+    if (demoStarts > pageViews || demoCompletions > demoStarts || launchInterests > pageViews) {
+      throw new Error("Campaign attribution funnel counts are inconsistent.");
+    }
+    return {
+      ...row,
+      page_views: pageViews,
+      demo_starts: demoStarts,
+      demo_completions: demoCompletions,
+      launch_interests: launchInterests,
+      measurement_window_days: 30,
+      demo_start_rate: pageViews ? demoStarts / pageViews : null,
+      demo_completion_rate: demoStarts ? demoCompletions / demoStarts : null,
+      launch_interest_rate: pageViews ? launchInterests / pageViews : null
+    };
+  });
+}
