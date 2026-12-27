@@ -37,7 +37,7 @@ test("clamps invalid counts, unknown statuses and recent execution rows", () => 
   assert.equal(result.usage.total,0);
   assert.equal(result.usage.completed,0);
   assert.equal(result.recent_runs.length,10);
-  assert.equal(result.recent_runs[0].status,"unknown");
+  assert.equal(result.recent_runs[0].status,"running");
   assert.equal(result.recent_runs[0].input_chars,4000);
   assert.equal(result.recent_runs[0].error_code.length,64);
 });
@@ -50,14 +50,28 @@ test("self-service projection exposes only the credential owner's safe usage sum
   const result=buildCustomerSelfServiceUsage({
     credential,
     summary:{total:12,completed:10,failed:2,latest_at:"2026-12-25T00:00:00Z"},
+    health:{total:12,completed:10,failed:2,running:2,stale_running:1,latest_at:"2026-12-25T00:00:00Z",oldest_stale_at:"2026-12-24T23:40:00Z"},
     recentRuns:[{id:"private-run-id",status:"completed",input_chars:40,error_text:null,created_at:"2026-12-25T00:00:00Z",output_json:"private output"}]
   });
   assert.deepEqual(Object.keys(result.credential).sort(),["expires_at","label","last_used_at","max_runs","remaining_runs","runs_used","status"].sort());
   assert.equal(result.credential.remaining_runs,83);
   assert.equal(result.usage.total,12);
+  assert.deepEqual(result.health,{total:12,completed:10,failed:2,running:2,stale_running:1,latest_at:"2026-12-25T00:00:00Z",oldest_stale_at:"2026-12-24T23:40:00Z"});
   assert.equal(result.recent_runs[0].status,"completed");
   assert.equal("id" in result.recent_runs[0],false);
   assert.equal("tenant_id" in result,false);
   assert.equal(JSON.stringify(result).includes("private output"),false);
+  assert.equal(JSON.stringify(result).includes("agent-1"),false);
+});
+
+test("customer health projection clamps counts and exposes no execution identifiers", () => {
+  const result=buildCustomerSelfServiceUsage({
+    credential,
+    health:{total:4,completed:2,failed:1,running:1,stale_running:9,latest_at:"x".repeat(50),oldest_stale_at:"2026-12-25T00:00:00Z"}
+  });
+  assert.equal(result.health.stale_running,1);
+  assert.equal(result.health.latest_at,null);
+  assert.equal(result.health.oldest_stale_at,"2026-12-25T00:00:00Z");
+  assert.equal(JSON.stringify(result).includes("credential-1"),false);
   assert.equal(JSON.stringify(result).includes("agent-1"),false);
 });
