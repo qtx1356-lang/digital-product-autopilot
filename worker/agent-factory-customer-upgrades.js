@@ -30,11 +30,38 @@ function compareSemver(left, right) {
 
 async function getActiveCustomerCredential(db, tokenHash) {
   return db.prepare(
-    "SELECT c.id,c.tenant_id,c.agent_id,c.agent_version_id,c.status,c.expires_at,v.version AS current_version " +
+    "SELECT c.id,c.tenant_id,c.agent_id,c.agent_version_id,c.status,c.expires_at,v.version AS current_version,v.snapshot_json AS current_snapshot_json " +
     "FROM af_customer_access_credentials c JOIN af_agent_versions v ON v.id=c.agent_version_id AND v.agent_id=c.agent_id " +
     "WHERE c.token_hash=? AND c.status='active' AND c.revoked_at IS NULL " +
     "AND (c.expires_at IS NULL OR julianday(c.expires_at)>julianday('now')) LIMIT 1"
   ).bind(tokenHash).first();
+}
+
+
+/** Return customer-safe change labels; never expose raw workflow, tool, or safety configuration. */
+export function summarizeCustomerReleaseChanges(previousSnapshotJson, nextSnapshotJson) {
+  const parse = value => {
+    if (typeof value !== "string" || value.length > 1024 * 1024) return null;
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch { return null; }
+  };
+  const previous = parse(previousSnapshotJson), next = parse(nextSnapshotJson);
+  if (!previous || !next) return ["Change details are unavailable for this release."];
+  const before = previous.agent || {}, after = next.agent || {};
+  const changes = [];
+  if (String(before.name || "") !== String(after.name || "")) changes.push("Agent name updated");
+  if (String(before.description || "") !== String(after.description || "")) changes.push("Agent description updated");
+  if (String(before.category || "") !== String(after.category || "")) changes.push("Agent category updated");
+  if (String(before.target_customer || "") !== String(after.target_customer || "")) changes.push("Target audience updated");
+  if (String(previous.workflow_json || "") !== String(next.workflow_json || "")) changes.push("Agent workflow updated");
+  if (String(previous.tools_json || "") !== String(next.tools_json || "")) changes.push("Tool configuration updated");
+  if (String(previous.safety_json || "") !== String(next.safety_json || "")) changes.push("Safety configuration updated");
+  const beforeReadme = previous.package?.files?.["README.md"];
+  const afterReadme = next.package?.files?.["README.md"];
+  if (String(beforeReadme || "") !== String(afterReadme || "")) changes.push("Customer documentation updated");
+  return changes.length ? changes : ["No customer-facing configuration changes detected."];
 }
 
 export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
@@ -43,7 +70,7 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
   const credential = await getActiveCustomerCredential(db, tokenHash);
   if (!credential) return null;
   const result = await db.prepare(
-    "SELECT v.id AS version_id,v.version,v.created_at " +
+    "SELECT v.id AS version_id,v.version,v.created_at,v.snapshot_json " +
     "FROM af_agent_versions v JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
     "WHERE v.agent_id=?"
   ).bind(credential.agent_id).all();
@@ -51,7 +78,7 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
     .filter(row => compareSemver(row.version, credential.current_version) > 0)
     .sort((a,b) => compareSemver(a.version,b.version) || String(a.created_at).localeCompare(String(b.created_at)))
     .slice(0,20)
-    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at}));
+    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at,changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json)}));
   return { current_version: credential.current_version, updates };
 }
 
