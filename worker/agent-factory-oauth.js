@@ -4,7 +4,7 @@ const PROVIDER_CONFIG = Object.freeze({
     clientSecretEnv:"LINKEDIN_CLIENT_SECRET",
     authorizeUrl:"https://www.linkedin.com/oauth/v2/authorization",
     tokenUrl:"https://www.linkedin.com/oauth/v2/accessToken",
-    scopes:["w_member_social"],
+    scopes:["openid","profile","w_member_social"],
     scopeParam:"scope",
     redirectPath:"/api/agent-factory/oauth/linkedin/callback"
   },
