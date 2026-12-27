@@ -1,6 +1,11 @@
 const MIN_IMPRESSIONS = 500;
 const MIN_CLICKS = 20;
 const MIN_LEADS = 10;
+const MIN_PRODUCT_VIEWS = 20;
+const MIN_DEMO_STARTS = 10;
+const MIN_DEMO_COMPLETIONS = 10;
+const MIN_LAUNCH_INTERESTS = 3;
+const MAX_DEMO_COMPLETION_RATE_FOR_WARNING = 0.25;
 const safeNumber = (value) => {
   const number = Number(value ?? 0);
   return Number.isFinite(number) && number >= 0 ? number : 0;
@@ -16,9 +21,10 @@ const CADENCE = Object.freeze({
 });
 
 /**
- * Deterministic campaign guidance from aggregate, cumulative snapshots.
- * These are conservative operating heuristics, not platform benchmarks or
- * statistical claims. Low-volume channels are never ranked as winners.
+ * Deterministic campaign guidance from aggregate, cumulative snapshots and
+ * first-party marketplace events from the last 30 days. Thresholds are
+ * conservative operating heuristics, not platform benchmarks or statistical
+ * claims. Low-volume channels are never ranked as winners.
  */
 export function buildPromotionStrategyRecommendations(rows = []) {
   if (!Array.isArray(rows)) throw new Error("Promotion channel data must be an array.");
@@ -31,24 +37,55 @@ export function buildPromotionStrategyRecommendations(rows = []) {
     const leads = safeNumber(row.leads);
     const conversions = safeNumber(row.conversions);
     const spendMinor = safeNumber(row.spend_minor);
+    const productViews = safeNumber(row.product_views);
+    const demoStarts = safeNumber(row.demo_starts);
+    const demoCompletions = safeNumber(row.demo_completions);
+    const launchInterests = safeNumber(row.launch_interests);
     const ctr = impressions ? clicks / impressions : 0;
     const leadRate = clicks ? leads / clicks : 0;
     const conversionRate = leads ? conversions / leads : 0;
+    const demoCompletionRate = demoStarts ? demoCompletions / demoStarts : 0;
+    const hasMarketplaceActivity = productViews + demoStarts + demoCompletions + launchInterests > 0;
     let status = "collect_baseline";
     let recommendation = "Collect a baseline before changing promotion volume.";
-    let reason = "No verified performance snapshot is available for this channel yet.";
-    let nextStep = "Record cumulative impressions, clicks, leads and conversions after a real campaign.";
+    let reason = "No verified performance snapshot or first-party marketplace activity is available for this channel yet.";
+    let nextStep = "Record cumulative platform impressions, clicks, leads and conversions; use the campaign-specific product link to measure marketplace interest.";
     let confidence = "insufficient_data";
 
-    if (measured > 0 && impressions >= MIN_IMPRESSIONS && clicks >= MIN_CLICKS) {
+    if (measured > 0 && impressions >= MIN_IMPRESSIONS && clicks >= MIN_CLICKS && conversions >= 2) {
+      status = "promising_signal";
+      recommendation = "Run one more small, distinct test on this channel.";
+      reason = conversions + " reported conversion(s) are recorded across " + impressions.toLocaleString("en-US") + " impressions. This is an encouraging signal, not proof of repeatable performance.";
+      nextStep = "Repeat with a different problem-focused angle and compare the next cumulative snapshot before increasing effort.";
       confidence = "directional";
-      if (conversions >= 2) {
-        status = "promising_signal";
-        recommendation = "Run one more small, distinct test on this channel.";
-        reason = conversions + " conversion(s) are recorded across " + impressions.toLocaleString("en-US") + " impressions. This is an encouraging signal, not proof of repeatable performance.";
-        nextStep = "Repeat with a different problem-focused angle and compare the next cumulative snapshot before increasing effort.";
-        if (spendMinor > 0) reason += " Recorded spend is " + spendMinor + " minor currency units.";
-      } else if (leads >= MIN_LEADS && conversionRate < 0.1) {
+      if (spendMinor > 0) reason += " Recorded spend is " + spendMinor + " minor currency units.";
+    } else if (launchInterests >= MIN_LAUNCH_INTERESTS) {
+      status = "promising_product_interest";
+      recommendation = "Follow up on the launch-interest requests and validate the offer before increasing promotion.";
+      reason = launchInterests + " first-party launch-interest requests were recorded in the last 30 days. This is a demand signal, not evidence of paid sales.";
+      nextStep = "Review the requested use cases, respond through the approved contact flow and check whether the product promise matches the demo.";
+      confidence = "directional";
+    } else if (demoStarts >= MIN_DEMO_STARTS && demoCompletionRate < MAX_DEMO_COMPLETION_RATE_FOR_WARNING) {
+      status = "improve_demo_completion";
+      recommendation = "Improve the demo task, guidance and time-to-value before sending more visitors.";
+      reason = demoCompletions + " of " + demoStarts + " demo starts completed in the last 30 days; the completion rate is below the advisor's 25% review threshold.";
+      nextStep = "Test a clearer sample task, explain the expected input and output, and remove unnecessary steps.";
+      confidence = "directional";
+    } else if (demoCompletions >= MIN_DEMO_COMPLETIONS && launchInterests === 0) {
+      status = "improve_offer";
+      recommendation = "Review the product promise and next-step offer after the demo.";
+      reason = demoCompletions + " demos completed but no launch-interest request was recorded in the last 30 days.";
+      nextStep = "Make the target customer, practical outcome, pricing expectation and follow-up action clearer.";
+      confidence = "directional";
+    } else if (productViews >= MIN_PRODUCT_VIEWS && demoStarts === 0) {
+      status = "improve_demo_cta";
+      recommendation = "Make the demo entry point and first task more obvious on the product page.";
+      reason = productViews + " attributed product views produced no demo starts in the last 30 days.";
+      nextStep = "Check page-to-promotion message consistency, demo button visibility and the sample task description.";
+      confidence = "directional";
+    } else if (measured > 0 && impressions >= MIN_IMPRESSIONS && clicks >= MIN_CLICKS) {
+      confidence = "directional";
+      if (leads >= MIN_LEADS && conversionRate < 0.1) {
         status = "improve_activation";
         recommendation = "Improve the product page, demo and first-use experience before increasing reach.";
         reason = leads + " leads are recorded but fewer than 10% have converted; the bottleneck appears after lead capture.";
@@ -72,22 +109,30 @@ export function buildPromotionStrategyRecommendations(rows = []) {
     } else if (measured > 0) {
       status = "small_sample";
       recommendation = "Do not rank this channel yet; collect more data.";
-      reason = "The channel has " + impressions.toLocaleString("en-US") + " impressions and " + clicks + " clicks. The advisor waits for at least " + MIN_IMPRESSIONS + " impressions and " + MIN_CLICKS + " clicks before suggesting funnel changes.";
+      reason = "The channel has " + impressions.toLocaleString("en-US") + " impressions and " + clicks + " clicks. The advisor waits for at least " + MIN_IMPRESSIONS + " impressions and " + MIN_CLICKS + " clicks before suggesting platform-funnel changes.";
       nextStep = "Continue one useful, non-repetitive test and record the next cumulative snapshot.";
-      confidence = "insufficient_data";
+    } else if (hasMarketplaceActivity) {
+      status = "marketplace_small_sample";
+      recommendation = "Keep the campaign live at low volume and gather more first-party product activity.";
+      reason = "The last 30 days include " + productViews + " product views, " + demoStarts + " demo starts, " + demoCompletions + " completed demos and " + launchInterests + " launch-interest requests; this is not enough to diagnose the funnel.";
+      nextStep = "Continue using the same campaign link and wait for a larger sample before changing the product page or offer.";
     }
 
     return {
       channel, campaigns, measured_campaigns:measured,
       impressions, clicks, leads, conversions,
+      product_views:productViews, demo_starts:demoStarts,
+      demo_completions:demoCompletions, launch_interests:launchInterests,
+      marketplace_window_days:30,
       ctr, lead_rate:leadRate, conversion_rate:conversionRate,
+      demo_completion_rate:demoCompletionRate,
       spend_minor:spendMinor,
       status, recommendation, reason, next_step:nextStep,
       cadence:CADENCE[channel] || "Use a low-volume, audience-relevant test; avoid repetitive or unsolicited promotion.",
       confidence
     };
   }).sort((a,b) => {
-    const priority = {promising_signal:0,improve_activation:1,improve_landing_page:2,improve_hook:3,continue_test:4,small_sample:5,collect_baseline:6};
+    const priority = {promising_signal:0,promising_product_interest:1,improve_demo_completion:2,improve_offer:3,improve_demo_cta:4,improve_activation:5,improve_landing_page:6,improve_hook:7,continue_test:8,marketplace_small_sample:9,small_sample:10,collect_baseline:11};
     return priority[a.status]-priority[b.status] || b.conversions-a.conversions || a.channel.localeCompare(b.channel);
   });
 }
