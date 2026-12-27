@@ -43,3 +43,18 @@ test("builds HTTPS product links with standard campaign ID and source dimensions
  assert.equal(url.searchParams.get("utm_medium"),"social");
  assert.throws(()=>buildPromotionAttributionUrl({baseUrl:"http://factory.example/",slug:"review-helper",queueId:"q1",channel:"LinkedIn post"}),/HTTPS/);
 });
+
+test("tracks SEO article and opt-in email campaigns through the marketplace funnel",()=>{
+ for (const [channel,source,medium] of [["SEO article brief","google","organic_search"],["Email launch sequence","email","email"]]) {
+  const dimensions=promotionAttributionDimensions(channel);
+  assert.deepEqual(dimensions,{source,medium});
+  const url=new URL(buildPromotionAttributionUrl({baseUrl:"https://factory.example/agent-factory/",slug:"review-helper",queueId:"queue_456",channel}));
+  assert.equal(url.searchParams.get("utm_source"),source);
+  assert.equal(url.searchParams.get("utm_medium"),medium);
+  const event=normalizeMarketplaceAttribution(url.searchParams,"page_view","review-helper");
+  assert.equal(event.source,source);
+  assert.equal(event.medium,medium);
+  assert.equal(event.campaign,"review-helper");
+  assert.equal(event.content,source+"-draft");
+ }
+});
