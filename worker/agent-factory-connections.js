@@ -72,7 +72,7 @@ export function listAgentFactoryConnectionProviders(env = {}, records = [], oaut
       documentation_url:config.docs || null,
       credentials_configured:config.secretNames.length > 0 && missing.length === 0,
       oauth_flow_enabled:["linkedin","youtube"].includes(provider) && missing.length === 0 && oauthStorageReady,
-      publishing_enabled:false,
+      publishing_enabled:provider === "linkedin" && status === "connected" && ["openid","profile","w_member_social"].every(scope => (record?.granted_scopes_json ? safeScopes(record.granted_scopes_json) : []).includes(scope)),
       note:provider === "reddit"
         ? "Connection remains blocked until Reddit API/data access and commercial-use approvals are confirmed."
         : provider === "quora"
