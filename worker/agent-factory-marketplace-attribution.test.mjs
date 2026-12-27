@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl, summarizePromotionAttribution } from "./agent-factory-marketplace-attribution.js";
 
 test("accepts known tracked campaign dimensions and bounds their values",()=>{
  const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=business-agent&utm_content=linkedin-draft");
@@ -57,4 +57,25 @@ test("tracks SEO article and opt-in email campaigns through the marketplace funn
   assert.equal(event.campaign,"review-helper");
   assert.equal(event.content,source+"-draft");
  }
+});
+
+
+test("derives comparable 30-day first-party funnel rates and leaves empty denominators unavailable",()=>{
+ const [row]=summarizePromotionAttribution([{queue_id:"q1",page_views:100,demo_starts:20,demo_completions:15,launch_interests:5,clicks:900}]);
+ assert.equal(row.measurement_window_days,30);
+ assert.equal(row.demo_start_rate,0.2);
+ assert.equal(row.demo_completion_rate,0.75);
+ assert.equal(row.launch_interest_rate,0.05);
+ assert.equal(row.clicks,900);
+ const [empty]=summarizePromotionAttribution([{page_views:0,demo_starts:0,demo_completions:0,launch_interests:0}]);
+ assert.equal(empty.demo_start_rate,null);
+ assert.equal(empty.demo_completion_rate,null);
+ assert.equal(empty.launch_interest_rate,null);
+});
+
+test("rejects impossible or unsafe campaign funnel counts",()=>{
+ assert.throws(()=>summarizePromotionAttribution([{page_views:4,demo_starts:5}]),/inconsistent/);
+ assert.throws(()=>summarizePromotionAttribution([{page_views:5,demo_starts:4,demo_completions:5}]),/inconsistent/);
+ assert.throws(()=>summarizePromotionAttribution([{page_views:-1}]),/invalid event count/);
+ assert.throws(()=>summarizePromotionAttribution({}),/array/);
 });
