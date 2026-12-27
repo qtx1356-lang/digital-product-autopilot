@@ -34,9 +34,7 @@ const PROMOTION_CHANNELS = Object.freeze({
   "Quora answer outline":{source:"quora",medium:"community"},
   "Reddit discussion contribution":{source:"reddit",medium:"community"},
   "LinkedIn post":{source:"linkedin",medium:"social"},
-  "SEO article brief":{source:"google",medium:"organic-search"},
-  "YouTube demo script":{source:"youtube",medium:"video"},
-  "Email launch sequence":{source:"email",medium:"email"}
+  "YouTube demo script":{source:"youtube",medium:"video"}
 });
 
 export function normalizePromotionAttributionId(value) {
