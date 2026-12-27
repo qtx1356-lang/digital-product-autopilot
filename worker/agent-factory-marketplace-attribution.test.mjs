@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl } from "./agent-factory-marketplace-attribution.js";
 
 test("accepts known tracked campaign dimensions and bounds their values",()=>{
  const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=business-agent&utm_content=linkedin-draft");
@@ -22,4 +22,24 @@ test("maps only supported event types to fixed SQL counter names",()=>{
  assert.equal(marketplaceAttributionCounter("demo_complete"),"demo_completions");
  assert.throws(()=>marketplaceAttributionCounter("purchase"),/Unsupported/);
  assert.throws(()=>normalizeMarketplaceAttribution({}, "arbitrary"),/Unsupported/);
+});
+
+test("normalizes only bounded opaque promotion IDs",()=>{
+ assert.equal(normalizePromotionAttributionId("queue_123-abc"),"queue_123-abc");
+ assert.equal(normalizePromotionAttributionId("../other"),"");
+ assert.equal(normalizePromotionAttributionId(""),"");
+});
+test("maps supported promotion formats to marketplace source and medium",()=>{
+ assert.deepEqual(promotionAttributionDimensions("LinkedIn post"),{source:"linkedin",medium:"social"});
+ assert.deepEqual(promotionAttributionDimensions("Quora answer outline"),{source:"quora",medium:"community"});
+ assert.equal(promotionAttributionDimensions("Unsupported channel"),null);
+});
+test("builds HTTPS product links with standard campaign ID and source dimensions",()=>{
+ const url=new URL(buildPromotionAttributionUrl({baseUrl:"https://factory.example/agent-factory/",slug:"review-helper",queueId:"queue_123",channel:"LinkedIn post"}));
+ assert.equal(url.pathname,"/agent-marketplace/product.html");
+ assert.equal(url.searchParams.get("slug"),"review-helper");
+ assert.equal(url.searchParams.get("utm_id"),"queue_123");
+ assert.equal(url.searchParams.get("utm_source"),"linkedin");
+ assert.equal(url.searchParams.get("utm_medium"),"social");
+ assert.throws(()=>buildPromotionAttributionUrl({baseUrl:"http://factory.example/",slug:"review-helper",queueId:"q1",channel:"LinkedIn post"}),/HTTPS/);
 });
