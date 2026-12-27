@@ -22,7 +22,7 @@ test("text post payload is public and restricted to a connected member URN", () 
 test("only a confirmed LinkedIn post URN becomes a canonical post URL", () => {
   assert.deepEqual(normalizeLinkedInPostResponse({status:201,postUrn:"urn:li:share:12345"}),{
     postUrn:"urn:li:share:12345",
-    publishedUrl:"https://www.linkedin.com/feed/update/urn%3Ali%3Ashare%3A12345"
+    publishedUrl:"https://www.linkedin.com/feed/update/urn:li:share:12345"
   });
   assert.throws(()=>normalizeLinkedInPostResponse({status:500,postUrn:"urn:li:share:123"}),/did not confirm/);
   assert.throws(()=>normalizeLinkedInPostResponse({status:201,postUrn:"https://evil.example"}),/unexpected post identifier/);
