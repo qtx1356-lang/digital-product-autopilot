@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl, summarizePromotionAttribution } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, isLikelyAutomatedMarketplaceRequest, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl, summarizePromotionAttribution } from "./agent-factory-marketplace-attribution.js";
 
 test("accepts known tracked campaign dimensions and bounds their values",()=>{
  const params=new URLSearchParams("utm_source=linkedin&utm_medium=social&utm_campaign=business-agent&utm_content=linkedin-draft");
@@ -80,4 +80,14 @@ test("rejects impossible or unsafe campaign funnel counts",()=>{
  assert.throws(()=>summarizePromotionAttribution([{page_views:5,demo_starts:4,demo_completions:5}]),/inconsistent/);
  assert.throws(()=>summarizePromotionAttribution([{page_views:-1}]),/invalid event count/);
  assert.throws(()=>summarizePromotionAttribution({}),/array/);
+});
+
+test("flags obvious automation and preview agents without storing or requiring visitor identity",()=>{
+ for (const agent of ["Googlebot/2.1","curl/8.5.0","Mozilla/5.0 (compatible; Slackbot-LinkExpanding 1.0)","facebookexternalhit/1.1","HeadlessChrome/120"]) {
+  assert.equal(isLikelyAutomatedMarketplaceRequest(agent),true,agent);
+ }
+ for (const agent of ["","Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36","Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"]) {
+  assert.equal(isLikelyAutomatedMarketplaceRequest(agent),false,agent);
+ }
+ assert.equal(isLikelyAutomatedMarketplaceRequest("x".repeat(513)),false);
 });
