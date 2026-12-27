@@ -1,10 +1,10 @@
 /** Customer-controlled upgrade of a credential to a newer published immutable version. */
 function parseSemver(value) {
   if (typeof value !== "string") return null;
-  const match = value.trim().match(/^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$/);
+  const match = value.trim().match(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/);
   if (!match) return null;
   const prerelease = match[4] ? match[4].split(".") : null;
-  if (prerelease && prerelease.some(part => /^0\\d+$/.test(part))) return null;
+  if (prerelease && prerelease.some(part => /^0\d+$/.test(part))) return null;
   return { core: [Number(match[1]), Number(match[2]), Number(match[3])], prerelease };
 }
 
@@ -20,7 +20,7 @@ function compareSemver(left, right) {
     if (b.prerelease[i] === undefined) return 1;
     const x = a.prerelease[i], y = b.prerelease[i];
     if (x === y) continue;
-    const xn = /^\\d+$/.test(x), yn = /^\\d+$/.test(y);
+    const xn = /^\d+$/.test(x), yn = /^\d+$/.test(y);
     if (xn && yn) return Number(x) < Number(y) ? -1 : 1;
     if (xn !== yn) return xn ? -1 : 1;
     return x < y ? -1 : 1;
