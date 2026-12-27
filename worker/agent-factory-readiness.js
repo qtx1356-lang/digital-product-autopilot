@@ -11,7 +11,8 @@ const MIGRATIONS = Object.freeze([
   { id:"0029",name:"0029_agent_factory_marketplace_attribution.sql",label:"Marketplace campaign attribution" },
   { id:"0030",name:"0030_agent_factory_youtube_refresh_lock.sql",label:"YouTube refresh concurrency lock" },
   { id:"0031",name:"0031_agent_customer_version_upgrades.sql",label:"Customer-controlled agent version upgrades" },
-  { id:"0032",name:"0032_agent_factory_promotion_publication.sql",label:"Promotion publication tracking" },\n  { id:"0033",name:"0033_agent_factory_linkedin_publish_lock.sql",label:"LinkedIn duplicate-publication protection" }
+  { id:"0032",name:"0032_agent_factory_promotion_publication.sql",label:"Promotion publication tracking" },
+  { id:"0033",name:"0033_agent_factory_linkedin_publish_lock.sql",label:"LinkedIn duplicate-publication protection" }
 ]);
 
 function configured(value,min=1) {
