@@ -32,7 +32,7 @@ import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthR
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
 import { buildAgentFactoryReadiness } from "./agent-factory-readiness.js";
 // R2 is an optional capability: configure AGENT_ARTIFACTS only after bucket provisioning and migration 0024.
-import { prepareAgentReleaseArtifacts, buildAgentReleaseProvenance, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
+import { prepareAgentReleaseArtifacts, buildAgentReleaseProvenance, verifyAgentReleaseProvenance, storeAgentArtifact, readAgentArtifact } from "./agent-factory-artifacts.js";
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
 import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential, isCustomerCredentialFormatValid } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
@@ -2446,7 +2446,31 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const agent = await env.DB.prepare("SELECT id FROM af_agents WHERE id=? LIMIT 1").bind(versionsMatch[1]).first();
       if (!agent) return withCors(json({ error: "Agent not found." },404),origin,allowedOrigins);
       const rows = await env.DB.prepare("SELECT id,agent_id,version,quality_report_json,created_at FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC").bind(agent.id).all();
-      return withCors(json(rows.results || []),origin,allowedOrigins);
+      const versions=await Promise.all((rows.results || []).map(async row=>{
+        let quality={};try{quality=JSON.parse(row.quality_report_json||"{}");}catch{}
+        const provenance=quality.provenance;
+        if(!provenance)return {...row,provenance_verification:{valid:false,status:"not_available",verified_subjects:0,artifact_bytes_verified:false}};
+        let artifactRows=[];
+        try{
+          const stored=await env.DB.prepare("SELECT agent_id,version,artifact_type,object_key,content_type,size_bytes,sha256 FROM af_agent_artifacts WHERE agent_version_id=? ORDER BY artifact_type").bind(row.id).all();
+          artifactRows=stored.results||[];
+        }catch{}
+        const verification=await verifyAgentReleaseProvenance(provenance,{
+          agentId:row.agent_id,version:row.version,
+          specificationFingerprint:quality.acceptance?.specificationFingerprint,
+          artifacts:artifactRows.length?artifactRows:undefined
+        });
+        if(!verification.valid)return {...row,provenance_verification:{...verification,artifact_bytes_verified:false}};
+        if(!artifactRows.length)return {...row,provenance_verification:{...verification,status:"manifest_verified_fallback_storage",artifact_bytes_verified:false}};
+        if(!env.AGENT_ARTIFACTS)return {...row,provenance_verification:{...verification,status:"manifest_verified_storage_unavailable",artifact_bytes_verified:false}};
+        try{
+          for(const artifactRow of artifactRows)await readAgentArtifact(env.AGENT_ARTIFACTS,artifactRow);
+          return {...row,provenance_verification:{...verification,status:"manifest_and_artifact_bytes_verified",artifact_bytes_verified:true}};
+        }catch{
+          return {...row,provenance_verification:{valid:false,status:"artifact_integrity_failed",verified_subjects:0,artifact_bytes_verified:false}};
+        }
+      }));
+      return withCors(json(versions),origin,allowedOrigins);
     }
     if (versionsMatch && request.method === "POST") {
       const agent = await env.DB.prepare("SELECT * FROM af_agents WHERE id=? LIMIT 1").bind(versionsMatch[1]).first();
