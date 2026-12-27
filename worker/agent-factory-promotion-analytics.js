@@ -65,7 +65,8 @@ export function summarizePromotionChannels(rows = []) {
     const current = groups.get(channel) || {
       channel, campaigns:0, campaigns_with_metrics:0,
       impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0,
-      product_views:0, demo_starts:0, demo_completions:0, launch_interests:0
+      product_views:0, demo_starts:0, demo_completions:0, launch_interests:0,
+      latest_snapshot_date:null
     };
     current.campaigns += 1;
     for (const key of ["product_views","demo_starts","demo_completions","launch_interests"]) {
@@ -77,6 +78,7 @@ export function summarizePromotionChannels(rows = []) {
     const hasSnapshot = row.snapshot_date != null;
     if (hasSnapshot) {
       current.campaigns_with_metrics += 1;
+      if (!current.latest_snapshot_date || String(row.snapshot_date) > current.latest_snapshot_date) current.latest_snapshot_date=String(row.snapshot_date);
       for (const key of ["impressions","clicks","leads","conversions","spend_minor"]) {
         const value = Number(row[key] || 0);
         if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion analytics contains an invalid metric.");

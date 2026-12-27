@@ -62,3 +62,13 @@ test("uses the existing reported conversion signal ahead of first-party interest
  const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:1,campaigns_with_metrics:1,impressions:1000,clicks:60,leads:15,conversions:2,product_views:40,demo_starts:10,demo_completions:8,launch_interests:3}]);
  assert.equal(result.status,"promising_signal");
 });
+
+
+test("exposes campaign evidence scope and latest platform snapshot separately",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:3,campaigns_with_metrics:2,latest_snapshot_date:"2026-12-20",impressions:1200,clicks:90,leads:15,conversions:3,product_views:30,demo_starts:12,demo_completions:8,launch_interests:1}]);
+ assert.equal(result.platform_snapshot_date,"2026-12-20");
+ assert.equal(result.platform_metrics_scope,"cumulative_latest_snapshot_per_published_campaign");
+ assert.equal(result.first_party_window_days,30);
+ assert.equal(result.campaigns,3);
+ assert.equal(result.measured_campaigns,2);
+});

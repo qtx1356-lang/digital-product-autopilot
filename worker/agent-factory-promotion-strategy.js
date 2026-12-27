@@ -120,6 +120,9 @@ export function buildPromotionStrategyRecommendations(rows = []) {
 
     return {
       channel, campaigns, measured_campaigns:measured,
+      platform_snapshot_date:row.latest_snapshot_date || null,
+      platform_metrics_scope:"cumulative_latest_snapshot_per_published_campaign",
+      first_party_window_days:30,
       impressions, clicks, leads, conversions,
       product_views:productViews, demo_starts:demoStarts,
       demo_completions:demoCompletions, launch_interests:launchInterests,
