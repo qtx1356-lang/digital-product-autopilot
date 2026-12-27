@@ -136,7 +136,7 @@
       const publication=q.publication_status==="posted"&&q.published_url
         ?'<a class="small-btn" href="'+esc(q.published_url)+'" target="_blank" rel="noopener noreferrer">View published post</a>'
         :q.status==="approved"&&trackable?'<input type="url" data-published-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste published post URL" aria-label="Published post URL"><button class="small-btn" data-mark-published="'+esc(q.id)+'">Record published post</button>':"";
-      const trackedLink=q.status==="approved"&&q.agent_slug?'<button class="small-btn" data-copy-attribution-link="'+esc(q.id)+'">Copy tracked product link</button>':"";
+      const trackedLink=q.status==="approved"&&trackable&&q.agent_slug?'<button class="small-btn" data-copy-attribution-link="'+esc(q.id)+'">Copy tracked product link</button>':"";
       const actions=q.status==="pending_review"
         ?'<button class="small-btn" data-queue-decision="approved" data-queue-id="'+esc(q.id)+'">Approve for manual handling</button><button class="small-btn" data-queue-decision="cancelled" data-queue-id="'+esc(q.id)+'">Cancel</button>'
         :q.status==="approved"?quoraSearch+linkedinAction+publication+trackedLink:"";
