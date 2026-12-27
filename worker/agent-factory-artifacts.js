@@ -210,3 +210,54 @@ export async function buildAgentReleaseProvenance({
     provenance_sha256: await sha256Hex(new TextEncoder().encode(JSON.stringify(body)), cryptoApi)
   };
 }
+
+export async function verifyAgentReleaseProvenance(provenance, {
+  agentId, version, specificationFingerprint, artifacts,
+  cryptoApi = globalThis.crypto
+} = {}) {
+  if (!provenance || typeof provenance !== "object" || Array.isArray(provenance) ||
+      provenance.schema_version !== 1 ||
+      provenance.predicate_type !== "https://businessfix.ai/agent-factory/provenance/v1" ||
+      !/^[a-f0-9]{64}$/.test(String(provenance.provenance_sha256 || "")) ||
+      !Array.isArray(provenance.subjects)) {
+    return { valid:false, status:"invalid_manifest", verified_subjects:0 };
+  }
+  const { provenance_sha256, ...body } = provenance;
+  const actualDigest = await sha256Hex(new TextEncoder().encode(JSON.stringify(body)), cryptoApi);
+  if (actualDigest !== provenance_sha256) return { valid:false, status:"manifest_digest_mismatch", verified_subjects:0 };
+  if ((agentId && provenance.source?.agent_id !== agentId) ||
+      (version && provenance.source?.version !== version) ||
+      (specificationFingerprint && provenance.source?.specification_fingerprint !== specificationFingerprint)) {
+    return { valid:false, status:"release_identity_mismatch", verified_subjects:0 };
+  }
+  const names = new Set();
+  for (const subject of provenance.subjects) {
+    if (!subject || !ARTIFACT_TYPES[subject.name] ||
+        !/^[a-f0-9]{64}$/.test(String(subject.digest?.sha256 || "")) ||
+        !Number.isSafeInteger(Number(subject.size_bytes)) || Number(subject.size_bytes) < 1 ||
+        Number(subject.size_bytes) > MAX_AGENT_ARTIFACT_BYTES || names.has(subject.name) ||
+        subject.content_type !== ARTIFACT_TYPES[subject.name].contentType) {
+      return { valid:false, status:"invalid_subject", verified_subjects:0 };
+    }
+    names.add(subject.name);
+  }
+  if (!names.has("package_json") || !names.has("package_zip")) {
+    return { valid:false, status:"required_subject_missing", verified_subjects:0 };
+  }
+  if (artifacts !== undefined) {
+    if (!Array.isArray(artifacts)) return { valid:false, status:"artifact_metadata_invalid", verified_subjects:0 };
+    const expected = new Map(provenance.subjects.map(item => [item.name,item]));
+    if (artifacts.length !== expected.size) return { valid:false, status:"artifact_metadata_mismatch", verified_subjects:0 };
+    for (const artifact of artifacts) {
+      const subject = expected.get(artifact?.artifact_type);
+      if (!subject || artifact.agent_id !== provenance.source.agent_id ||
+          artifact.version !== provenance.source.version ||
+          artifact.sha256 !== subject.digest.sha256 ||
+          Number(artifact.size_bytes) !== Number(subject.size_bytes) ||
+          artifact.content_type !== subject.content_type) {
+        return { valid:false, status:"artifact_metadata_mismatch", verified_subjects:0 };
+      }
+    }
+  }
+  return { valid:true, status:"manifest_verified", verified_subjects:provenance.subjects.length, provenance_sha256 };
+}
