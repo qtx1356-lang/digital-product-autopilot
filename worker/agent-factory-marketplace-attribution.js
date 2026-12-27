@@ -2,6 +2,17 @@ const SOURCES = new Set(["quora","reddit","linkedin","google","youtube","email"]
 const MEDIUMS = new Set(["community","social","organic-search","video","email"]);
 const EVENTS = new Set(["page_view","demo_start","demo_complete","launch_interest"]);
 
+const AUTOMATION_USER_AGENT = /\\b(?:bot|crawler|spider|slurp|headless|phantomjs|selenium|playwright|puppeteer|curl|wget|python-requests|httpclient|facebookexternalhit|twitterbot|slackbot|discordbot|telegrambot|whatsapp|linkedinbot|lighthouse)\\b/i;
+
+/**
+ * Best-effort exclusion of obvious automated requests from aggregate marketing
+ * events. User-Agent is evaluated in memory only and is never persisted.
+ * This is not bot authentication: User-Agent strings can be omitted or spoofed.
+ */
+export function isLikelyAutomatedMarketplaceRequest(userAgent) {
+  return typeof userAgent === "string" && userAgent.length <= 512 && AUTOMATION_USER_AGENT.test(userAgent);
+}
+
 function bounded(value,max) {
   return String(value ?? "").trim().toLowerCase().replace(/_/g,"-").replace(/[^a-z0-9-]/g,"").slice(0,max);
 }
