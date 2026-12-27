@@ -18,7 +18,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SA
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl } from "./agent-factory-marketplace-attribution.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
@@ -2976,7 +2976,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (body?.confirm !== true) return withCors(json({error:"Explicit confirmation is required before publishing."},400),origin,allowedOrigins);
       let queueItem;
       try {
-        queueItem = await env.DB.prepare("SELECT q.*,p.content FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id WHERE q.id=? LIMIT 1").bind(linkedinPublishMatch[1]).first();
+        queueItem = await env.DB.prepare("SELECT q.*,p.content,a.slug AS agent_slug FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id JOIN af_agents a ON a.id=l.agent_id WHERE q.id=? LIMIT 1").bind(linkedinPublishMatch[1]).first();
       } catch {
         return withCors(json({error:"LinkedIn publishing protection is awaiting migration 0033."},503),origin,allowedOrigins);
       }
@@ -2996,8 +2996,11 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try { bundle=await decryptOAuthTokenBundle(connection,env.AGENT_FACTORY_OAUTH_ENCRYPTION_KEY); }
       catch { return withCors(json({error:"The encrypted LinkedIn connection cannot be opened. Reconnect LinkedIn."},409),origin,allowedOrigins); }
       let payload;
-      try { payload=buildLinkedInTextPost({authorUrn:bundle.author_urn,commentary:queueItem.content}); }
-      catch (error) { return withCors(json({error:String(error?.message || "LinkedIn post draft is invalid.")},400),origin,allowedOrigins); }
+      try {
+        const trackedUrl=buildPromotionAttributionUrl({baseUrl:origin,slug:queueItem.agent_slug,queueId:queueItem.id,channel:queueItem.channel});
+        const commentary=queueItem.content.slice(0,2500).trim()+"\\n\\nTry the product: "+trackedUrl;
+        payload=buildLinkedInTextPost({authorUrn:bundle.author_urn,commentary});
+      } catch (error) { return withCors(json({error:String(error?.message || "LinkedIn post draft is invalid.")},400),origin,allowedOrigins); }
       const attemptId=crypto.randomUUID();
       const claim=await env.DB.prepare("UPDATE af_promotion_queue SET publication_lock_token=?,publication_attempted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' AND publication_lock_token IS NULL")
         .bind(attemptId,queueItem.id).run();
