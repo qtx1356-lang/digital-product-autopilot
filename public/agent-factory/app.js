@@ -501,9 +501,7 @@
       "Quora answer outline":["quora","community"],
       "Reddit discussion contribution":["reddit","community"],
       "LinkedIn post":["linkedin","social"],
-      "SEO article brief":["google","organic-search"],
-      "YouTube demo script":["youtube","video"],
-      "Email launch sequence":["email","email"]
+      "YouTube demo script":["youtube","video"]
     };
     const dimensions=channels[item.channel];
     if(!dimensions){toast("This promotion channel does not support tracked links.");return;}
