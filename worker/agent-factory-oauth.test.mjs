@@ -6,7 +6,7 @@ test("LinkedIn authorization URL requests the approved minimum posting scope and
   const url=new URL(buildAgentFactoryOAuthUrl("linkedin",{clientId:"client",redirectUri:oauthRedirectUri("linkedin"),state:"random-state"}));
   assert.equal(url.origin,"https://www.linkedin.com");
   assert.equal(url.searchParams.get("response_type"),"code");
-  assert.equal(url.searchParams.get("scope"),"w_member_social");
+  assert.equal(url.searchParams.get("scope"),"openid profile w_member_social");
   assert.equal(url.searchParams.get("redirect_uri"),oauthRedirectUri("linkedin"));
   assert.equal(url.searchParams.get("state"),"random-state");
 });
@@ -20,7 +20,7 @@ test("YouTube requests offline access and the upload scope", () => {
 });
 
 test("token response validation requires the requested scope and bounded lifetime", () => {
-  assert.equal(normalizeOAuthTokenResponse("linkedin",{access_token:"abcdefgh",expires_in:3600,scope:"w_member_social"}).scope[0],"w_member_social");
+  assert.equal(normalizeOAuthTokenResponse("linkedin",{access_token:"abcdefgh",expires_in:3600,scope:"openid profile w_member_social"}).scope.includes("w_member_social"),true);
   assert.throws(()=>normalizeOAuthTokenResponse("linkedin",{access_token:"abcdefgh",expires_in:3600,scope:"r_liteprofile"}),/required publishing scope/);
   assert.throws(()=>normalizeOAuthTokenResponse("youtube",{access_token:"abcdefgh",expires_in:10,scope:"https://www.googleapis.com/auth/youtube.upload"}),/lifetime/);
   assert.throws(()=>normalizeOAuthTokenResponse("youtube",{access_token:"short",expires_in:3600,scope:"https://www.googleapis.com/auth/youtube.upload"}),/invalid access token/);
