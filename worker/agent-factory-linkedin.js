@@ -5,7 +5,7 @@ export function normalizeLinkedInMemberIdentity(profile = {}) {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(subject)) {
     throw new Error("LinkedIn did not return a valid member identity. Reconnect with OpenID Connect profile access.");
   }
-  const name = String(profile.name || "").replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0,120);
+  const name = String(profile.name || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0,120);
   return { authorUrn: "urn:li:person:" + subject, accountLabel: name || "LinkedIn member" };
 }
 
