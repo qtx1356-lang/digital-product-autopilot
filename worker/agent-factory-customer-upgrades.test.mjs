@@ -2,11 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion, summarizeCustomerReleaseChanges, summarizeCustomerReleaseCertification } from "./agent-factory-customer-upgrades.js";
 
-function dbFor({credential,target,updates=[],changes=1}={}) {
+function dbFor({credential,target,updates=[],history=[],changes=1}={}) {
  const calls=[];
  return {calls,prepare(sql){return{bind(...args){calls.push({sql,args});return{
   async first(){return sql.includes("SELECT v.id,v.agent_id")?target:credential;},
-  async all(){return{results:updates};},
+  async all(){return{results:sql.includes("FROM af_customer_version_upgrades")?history:updates};},
   async run(){return{meta:{changes}};}
  };}};},async batch(statements){calls.push({batch:statements.length});return [{meta:{changes}}, {meta:{changes:1}}];}};
 }
@@ -27,6 +27,8 @@ test("lists published semantic upgrades and ignores older versions published lat
  assert.deepEqual(result.updates[1].certification,{status:"passed",acceptance:{passed:3,total:3},deliverables:{passed:3,total:3},safety_regression:{passed:1,scenarios:1,deterministic:true},note:"These are bounded regression checks, not proof of factual accuracy or general security."});
  assert.ok(db.calls[1].sql.includes("l.status='published'"));
  assert.deepEqual(db.calls[1].args,["agent-1"]);
+ assert.deepEqual(result.upgrade_history,[]);
+
 });
 test("upgrades credential atomically without touching usage counters or execution rows",async()=>{
  const db=dbFor({credential,target});
@@ -81,4 +83,22 @@ test("returns unavailable for malformed, oversized, or inconsistent certificatio
  assert.deepEqual(summarizeCustomerReleaseCertification("not-json"),{status:"unavailable"});
  assert.deepEqual(summarizeCustomerReleaseCertification("x".repeat(256*1024+1)),{status:"unavailable"});
  assert.deepEqual(summarizeCustomerReleaseCertification(JSON.stringify({acceptance:{passed:5,total:3,failed:0},deliverableValidation:{passed:3,total:3,failed:0}})),{status:"unavailable"});
+});
+
+test("returns only this credential's bounded upgrade history",async()=>{
+ const history=[
+  {from_version:"1.0.0",to_version:"2.0.0",created_at:"2026-12-26 10:00:00"},
+  {from_version:"0.9.0",to_version:"1.0.0",created_at:"2026-12-25 10:00:00"}
+ ];
+ const db=dbFor({credential,history});
+ const result=await listCustomerAgentUpdates({db,tokenHash:"e".repeat(64)});
+ assert.deepEqual(result.upgrade_history,[
+  {from_version:"1.0.0",to_version:"2.0.0",upgraded_at:"2026-12-26 10:00:00"},
+  {from_version:"0.9.0",to_version:"1.0.0",upgraded_at:"2026-12-25 10:00:00"}
+ ]);
+ const historyQuery=db.calls.find(call=>call.sql?.includes("FROM af_customer_version_upgrades"));
+ assert.ok(historyQuery.sql.includes("WHERE u.credential_id=?"));
+ assert.ok(historyQuery.sql.includes("LIMIT 20"));
+ assert.deepEqual(historyQuery.args,["cred-1"]);
+ assert.ok(!JSON.stringify(result.upgrade_history).includes("tenant-1"));
 });

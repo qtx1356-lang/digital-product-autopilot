@@ -112,7 +112,19 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
     .sort((a,b) => compareSemver(a.version,b.version) || String(a.created_at).localeCompare(String(b.created_at)))
     .slice(0,20)
     .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at,changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),certification:summarizeCustomerReleaseCertification(row.quality_report_json)}));
-  return { current_version: credential.current_version, updates };
+  const historyResult = await db.prepare(
+    "SELECT fv.version AS from_version,tv.version AS to_version,u.created_at " +
+    "FROM af_customer_version_upgrades u " +
+    "JOIN af_agent_versions fv ON fv.id=u.from_version_id AND fv.agent_id=u.agent_id " +
+    "JOIN af_agent_versions tv ON tv.id=u.to_version_id AND tv.agent_id=u.agent_id " +
+    "WHERE u.credential_id=? ORDER BY u.created_at DESC,u.id DESC LIMIT 20"
+  ).bind(credential.id).all();
+  const upgradeHistory = (historyResult.results || []).map(row => ({
+    from_version:String(row.from_version || ""),
+    to_version:String(row.to_version || ""),
+    upgraded_at:String(row.created_at || "")
+  }));
+  return { current_version: credential.current_version, updates, upgrade_history:upgradeHistory };
 }
 
 export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersionId } = {}) {

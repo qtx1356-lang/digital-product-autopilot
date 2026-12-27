@@ -93,7 +93,20 @@
         });
         item.appendChild(upgrade); panel.appendChild(item);
       }
-      $("status").textContent=updates.length?"A newer published version is available.":"Your agent is up to date.";
+      const history=Array.isArray(data.upgrade_history)?data.upgrade_history:[];
+      const historyTitle=document.createElement("h3"); historyTitle.textContent="Your upgrade history"; historyTitle.style.marginTop="18px"; panel.appendChild(historyTitle);
+      if(!history.length) {
+        const emptyHistory=document.createElement("p"); emptyHistory.textContent="No upgrades have been recorded for this customer credential yet."; panel.appendChild(emptyHistory);
+      } else {
+        const historyList=document.createElement("ul"); historyList.style.paddingLeft="22px";
+        for(const record of history.slice(0,20)) {
+          const entry=document.createElement("li");
+          entry.textContent="Version "+String(record.from_version||"?")+" → "+String(record.to_version||"?")+" · "+String(record.upgraded_at||"date unavailable");
+          historyList.appendChild(entry);
+        }
+        panel.appendChild(historyList);
+      }
+            $("status").textContent=updates.length?"A newer published version is available.":"Your agent is up to date.";
     } catch(error) { panel.textContent=error.message||"Could not check for updates."; $("status").textContent="Update check unavailable."; }
     finally { button.disabled=false; }
   }
