@@ -51,6 +51,7 @@ on:
       - "worker/agent-factory-readiness.js"
       - "worker/agent-factory-readiness.test.mjs"
       - "worker/migrations/0030_agent_factory_youtube_refresh_lock.sql"
+      - "worker/migrations/0031_agent_customer_version_upgrades.sql"
       - "worker/migrations/0032_agent_factory_promotion_publication.sql"
       - "worker/migrations/0025_agent_factory_promotion_queue.sql"
       - "worker/migrations/0026_agent_factory_promotion_metrics.sql"
