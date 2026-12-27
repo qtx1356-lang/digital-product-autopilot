@@ -134,7 +134,7 @@ test("creates verifiable release provenance bound to certification and artifact 
     packageData:{
       format:"openai-agent-factory-package",schema_version:2,
       files:{
-        "agent.json":{agent:{id:"agent_1",name:"Audit Agent",version:"1.2.3"},specification:{required_inputs:["Task"],workflow_steps:[]}},
+        "agent.json":{agent:{id:"agent_1",name:"Audit Agent",version:"1.2.3"},specification:{required_inputs:["Task"],workflow_steps:[{step:"Review task",input:"Task",action:"Prepare a safe structured plan",output:"Plan"}]}},
         "runtime.js":"trusted runtime","README.md":"reviewed package"
       }
     },
