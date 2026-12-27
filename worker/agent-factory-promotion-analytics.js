@@ -58,6 +58,18 @@ export function summarizePromotionMetrics(rows = []) {
  * Returns aggregate funnel metrics; rates are computed from totals, never averaged
  * from individual campaign percentages.
  */
+export function classifyPromotionSnapshotFreshness(snapshotDate, asOfDate = new Date().toISOString().slice(0,10)) {
+  const validDate = value => {
+    const date = String(value || "");
+    return DATE_RE.test(date) && !Number.isNaN(Date.parse(date + "T00:00:00Z")) && new Date(date + "T00:00:00Z").toISOString().slice(0,10) === date;
+  };
+  if (!snapshotDate) return { snapshot_age_days:null, snapshot_freshness:"missing" };
+  if (!validDate(snapshotDate) || !validDate(asOfDate)) return { snapshot_age_days:null, snapshot_freshness:"unknown" };
+  const age = Math.floor((Date.parse(asOfDate + "T00:00:00Z") - Date.parse(snapshotDate + "T00:00:00Z")) / 86400000);
+  if (age < 0) return { snapshot_age_days:age, snapshot_freshness:"future_date" };
+  return { snapshot_age_days:age, snapshot_freshness:age <= 7 ? "fresh" : age <= 30 ? "aging" : "stale" };
+}
+
 export function summarizePromotionChannels(rows = []) {
   const groups = new Map();
   for (const row of rows) {
@@ -95,5 +107,8 @@ export function summarizePromotionChannels(rows = []) {
     conversion_rate:group.leads ? group.conversions/group.leads : 0,
     cost_per_lead_minor:group.leads ? Math.round(group.spend_minor/group.leads) : null,
     cost_per_conversion_minor:group.conversions ? Math.round(group.spend_minor/group.conversions) : null
+  })).map(group => ({
+    ...group,
+    ...classifyPromotionSnapshotFreshness(group.latest_snapshot_date)
   })).sort((a,b)=>b.conversions-a.conversions || b.leads-a.leads || a.channel.localeCompare(b.channel));
 }

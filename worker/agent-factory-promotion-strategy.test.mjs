@@ -72,3 +72,19 @@ test("exposes campaign evidence scope and latest platform snapshot separately",(
  assert.equal(result.campaigns,3);
  assert.equal(result.measured_campaigns,2);
 });
+
+test("classifies platform snapshot freshness with explicit UTC date boundaries",()=>{
+ const [fresh]=buildPromotionStrategyRecommendations([{channel:"LinkedIn",latest_snapshot_date:"2026-12-20"}],{asOfDate:"2026-12-27"});
+ assert.equal(fresh.platform_snapshot_age_days,7);
+ assert.equal(fresh.platform_snapshot_freshness,"fresh");
+ const [aging]=buildPromotionStrategyRecommendations([{channel:"LinkedIn",latest_snapshot_date:"2026-11-27"}],{asOfDate:"2026-12-27"});
+ assert.equal(aging.platform_snapshot_age_days,30);
+ assert.equal(aging.platform_snapshot_freshness,"aging");
+ const [stale]=buildPromotionStrategyRecommendations([{channel:"LinkedIn",latest_snapshot_date:"2026-11-26"}],{asOfDate:"2026-12-27"});
+ assert.equal(stale.platform_snapshot_age_days,31);
+ assert.equal(stale.platform_snapshot_freshness,"stale");
+ const [future]=buildPromotionStrategyRecommendations([{channel:"LinkedIn",latest_snapshot_date:"2026-12-28"}],{asOfDate:"2026-12-27"});
+ assert.equal(future.platform_snapshot_freshness,"future_date");
+ const [missing]=buildPromotionStrategyRecommendations([{channel:"LinkedIn"}],{asOfDate:"2026-12-27"});
+ assert.equal(missing.platform_snapshot_freshness,"missing");
+});
