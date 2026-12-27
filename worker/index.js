@@ -18,7 +18,7 @@ import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SA
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
-import { normalizeMarketplaceAttribution, marketplaceAttributionCounter } from "./agent-factory-marketplace-attribution.js";
+import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, normalizePromotionAttributionId } from "./agent-factory-marketplace-attribution.js";
 import { normalizeMarketplaceInterestStatus } from "./agent-factory-interest-admin.js";
 import { buildMarketplaceLaunchNoticeDraft } from "./agent-factory-notification-draft.js";
 import { buildAgentFactoryPromotionContext, validateAgentFactoryPromotionDraft, assessAgentFactoryPromotionReadiness } from "./agent-factory-promotion.js";
@@ -1718,6 +1718,12 @@ async function recordMarketplaceAttribution(env, listingId, requestUrl, eventTyp
     const eventDate = new Date().toISOString().slice(0,10);
     await env.DB.prepare("INSERT INTO af_marketplace_attribution_daily (id,listing_id,event_date,source,medium,campaign,content,"+counter+") VALUES (?,?,?,?,?,?,?,1) ON CONFLICT(listing_id,event_date,source,medium,campaign,content) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
       .bind(crypto.randomUUID(),listingId,eventDate,event.source,event.medium,event.campaign,event.content).run();
+    const queueId=normalizePromotionAttributionId(url.searchParams.get("utm_id"));
+    if (queueId) {
+      const campaign=await env.DB.prepare("SELECT id FROM af_promotion_queue WHERE id=? AND listing_id=? AND status='approved' AND publication_status='posted' LIMIT 1").bind(queueId,listingId).first();
+      if (campaign) await env.DB.prepare("INSERT INTO af_promotion_attribution_daily (id,queue_id,listing_id,event_date,source,medium,"+counter+") VALUES (?,?,?,?,?,?,1) ON CONFLICT(queue_id,event_date,source,medium) DO UPDATE SET "+counter+"="+counter+"+1,updated_at=CURRENT_TIMESTAMP")
+        .bind(crypto.randomUUID(),queueId,listingId,eventDate,event.source,event.medium).run();
+    }
   } catch {
     // Attribution is best-effort and must never break a public marketplace action.
   }
@@ -2848,6 +2854,14 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({available:false,items:[],note:"Marketplace attribution is awaiting migration 0029."}),origin,allowedOrigins);
       }
     }
+    if (path === "/promotion-attribution" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.published_url,q.published_at,l.title AS listing_title,a.slug AS agent_slug,COALESCE(SUM(pa.page_views),0) AS page_views,COALESCE(SUM(pa.demo_starts),0) AS demo_starts,COALESCE(SUM(pa.demo_completions),0) AS demo_completions,COALESCE(SUM(pa.launch_interests),0) AS launch_interests,MAX(pa.event_date) AS last_activity,m.snapshot_date,m.clicks,m.leads,m.conversions,m.spend_minor FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id JOIN af_agents a ON a.id=l.agent_id LEFT JOIN af_promotion_attribution_daily pa ON pa.queue_id=q.id AND pa.event_date>=date('now','-30 days') LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' AND q.publication_status='posted' GROUP BY q.id ORDER BY page_views DESC,q.published_at DESC LIMIT 100").all();
+        return withCors(json(rows.results || []),origin,allowedOrigins);
+      } catch {
+        return withCors(json({available:false,items:[],note:"Campaign attribution is awaiting migration 0034 or the existing analytics tables."}),origin,allowedOrigins);
+      }
+    }
     if (path === "/promotion-analytics/channels" && request.method === "GET") {
       try {
         const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,m.snapshot_date,m.impressions,m.clicks,m.leads,m.conversions,m.spend_minor FROM af_promotion_queue q LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' ORDER BY q.channel,q.id LIMIT 500").all();
@@ -2892,7 +2906,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const status = String(url.searchParams.get("status") || "").trim();
       if (status && !["pending_review","approved","cancelled"].includes(status)) return withCors(json({ error: "Unsupported promotion queue status." },400),origin,allowedOrigins);
       const limit = Math.max(1,Math.min(100,Number.parseInt(url.searchParams.get("limit") || "50",10) || 50));
-      const rows = await env.DB.prepare("SELECT q.*,p.content,p.compliance_status,p.approval_status AS draft_approval_status,l.title AS listing_title FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id WHERE (?='' OR q.status=?) ORDER BY CASE q.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,q.scheduled_at ASC LIMIT ?").bind(status,status,limit).all();
+      const rows = await env.DB.prepare("SELECT q.*,p.content,p.compliance_status,p.approval_status AS draft_approval_status,l.title AS listing_title,a.slug AS agent_slug FROM af_promotion_queue q JOIN af_promotion_drafts p ON p.id=q.promotion_id JOIN af_listings l ON l.id=q.listing_id JOIN af_agents a ON a.id=l.agent_id WHERE (?='' OR q.status=?) ORDER BY CASE q.status WHEN 'pending_review' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,q.scheduled_at ASC LIMIT ?").bind(status,status,limit).all();
       return withCors(json((rows.results || []).map(item=>({ ...item, ...classifyPromotionQueueTiming(item) }))),origin,allowedOrigins);
     }
     const promotionQueueCreateMatch = path.match(new RegExp("^/promotions/([A-Za-z0-9_-]+)/queue$"));
