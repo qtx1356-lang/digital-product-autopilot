@@ -10,7 +10,7 @@ import { buildBuyerReadinessViewModel } from "./buyer-readiness.js";
   function trackedUrl(path){
     const target=new URL(path,API);
     const current=new URLSearchParams(location.search);
-    ["utm_source","utm_medium","utm_campaign","utm_content"].forEach(key=>{
+    ["utm_source","utm_medium","utm_campaign","utm_content","utm_id"].forEach(key=>{
       const value=current.get(key);
       if(value)target.searchParams.set(key,value);
     });
