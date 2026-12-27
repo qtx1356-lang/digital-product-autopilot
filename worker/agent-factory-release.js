@@ -110,3 +110,16 @@ export function assessAgentListingReadiness(input = {}) {
     return {catalogueStatus:"blocked",cataloguePublishable:false,blockers:[String(error?.message||"Release readiness check failed.").slice(0,240)],salesReady:false,salesBlockers,note:"Resolve catalogue blockers before publication; sales remain disabled until payment and delivery are configured."};
   }
 }
+
+export function findProvenanceBackedReleaseVersion(versions, specificationFingerprint) {
+  if (!Array.isArray(versions) || typeof specificationFingerprint !== "string") return null;
+  return versions.find(item => {
+    try {
+      const quality=JSON.parse(String(item?.quality_report_json || "{}"));
+      return quality.acceptance?.specificationFingerprint === specificationFingerprint &&
+        /^[a-f0-9]{64}$/.test(String(quality.provenance?.provenance_sha256 || ""));
+    } catch {
+      return false;
+    }
+  }) || null;
+}

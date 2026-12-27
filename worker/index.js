@@ -9,7 +9,7 @@ import { isRelevantAgentFactorySearchResult } from "./agent-factory-relevance.js
 import { isSafePublicSourceUrl } from "./agent-factory-source.js";
 import { reviewAgentFactorySpecification, safeCalculate, executeAgentFactoryToolCalls, validateAgentExecutionInput, summarizeAgentRun, parseAgentToolPlan } from "./agent-factory-runtime.js";
 import { buildAgentPackage, buildAgentPackageZip } from "./agent-factory-package.js";
-import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
+import { createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, findProvenanceBackedReleaseVersion, assertAgentListingCanPublish, assessAgentListingReadiness } from "./agent-factory-release.js";
 import { selectAgentFactoryTemplate } from "./agent-factory-templates.js";
 import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, executeAgentFactoryWithSingleRepair } from "./agent-factory-executors.js";
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
@@ -2124,30 +2124,60 @@ async function ensureAgentFactoryReleaseCandidate(env, agentId) {
   try { spec = JSON.parse(agent.workflow_json || "{}"); } catch { throw new Error("The reviewed agent specification is invalid."); }
   const fingerprint = await fingerprintAgentFactorySpecification(spec);
   const packageData = buildAgentPackage(agent);
-  const candidate = createAgentFactoryReleaseCandidate({
-    agent, specificationTest, certificationTest, packageData,
-    currentSpecificationFingerprint: fingerprint
-  });
 
   const priorVersions = await env.DB.prepare("SELECT id,version,quality_report_json FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 20").bind(agentId).all();
-  let version = (priorVersions.results || []).find(item => {
-    try { return JSON.parse(item.quality_report_json || "{}").acceptance?.specificationFingerprint === fingerprint; }
-    catch { return false; }
-  });
+  let version = findProvenanceBackedReleaseVersion(priorVersions.results || [],fingerprint);
+  let provenanceSha256=version?JSON.parse(version.quality_report_json||"{}").provenance.provenance_sha256:null;
+  let artifactStorage=version?"existing_verified_manifest":"inline_snapshot_fallback";
+
   if (!version) {
+    const candidate = createAgentFactoryReleaseCandidate({
+      agent, specificationTest, certificationTest, packageData,
+      currentSpecificationFingerprint: fingerprint
+    });
+    let storedArtifacts=[];
+    let descriptors=[];
     try {
-      await env.DB.batch([
+      descriptors=await prepareAgentReleaseArtifacts({
+        agentId:agent.id,version:candidate.version,packageData,
+        packageZip:buildAgentPackageZip(packageData)
+      });
+      if(env.AGENT_ARTIFACTS){
+        for(const descriptor of descriptors)storedArtifacts.push(await storeAgentArtifact(env.AGENT_ARTIFACTS,descriptor));
+        artifactStorage="r2_verified";
+      }
+      const releaseQuality=JSON.parse(candidate.quality_report_json||"{}");
+      const provenance=await buildAgentReleaseProvenance({
+        agentId:agent.id,version:candidate.version,
+        specificationFingerprint:releaseQuality.acceptance?.specificationFingerprint,
+        certificationReport:releaseQuality.acceptance,
+        artifacts:descriptors,
+        builderVersionId:typeof env.CF_VERSION_METADATA?.id==="string"?env.CF_VERSION_METADATA.id:null,
+        sourceRevision:typeof env.AGENT_FACTORY_SOURCE_REVISION==="string"?env.AGENT_FACTORY_SOURCE_REVISION:null
+      });
+      candidate.quality_report_json=JSON.stringify({...releaseQuality,provenance});
+      provenanceSha256=provenance.provenance_sha256;
+      const statements=[
         env.DB.prepare("INSERT INTO af_agent_versions (id,agent_id,version,snapshot_json,quality_report_json) VALUES (?,?,?,?,?)").bind(candidate.id,candidate.agent_id,candidate.version,candidate.snapshot_json,candidate.quality_report_json),
         env.DB.prepare("UPDATE af_agents SET version=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(candidate.version,agentId)
-      ]);
-      version = { id: candidate.id, version: candidate.version };
-    } catch (error) {
-      const raced = await env.DB.prepare("SELECT id,version,quality_report_json FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 20").bind(agentId).all();
-      version = (raced.results || []).find(item => {
-        try { return JSON.parse(item.quality_report_json || "{}").acceptance?.specificationFingerprint === fingerprint; }
-        catch { return false; }
-      });
-      if (!version) throw error;
+      ];
+      for(const artifact of storedArtifacts){
+        statements.push(env.DB.prepare("INSERT INTO af_agent_artifacts (id,agent_id,agent_version_id,version,artifact_type,object_key,content_type,size_bytes,sha256,etag) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(artifact.id,artifact.agent_id,candidate.id,artifact.version,artifact.artifact_type,artifact.object_key,artifact.content_type,artifact.size_bytes,artifact.sha256,artifact.etag||null));
+      }
+      await env.DB.batch(statements);
+      version={id:candidate.id,version:candidate.version};
+    }catch(error){
+      const raced=await env.DB.prepare("SELECT id,version,quality_report_json FROM af_agent_versions WHERE agent_id=? ORDER BY created_at DESC LIMIT 20").bind(agentId).all();
+      version=findProvenanceBackedReleaseVersion(raced.results||[],fingerprint);
+      if(!version){
+        if(storedArtifacts.length&&typeof env.AGENT_ARTIFACTS?.delete==="function"){
+          try{await env.AGENT_ARTIFACTS.delete(storedArtifacts.map(item=>item.object_key));}catch{}
+        }
+        throw error;
+      }
+      provenanceSha256=JSON.parse(version.quality_report_json||"{}").provenance.provenance_sha256;
+      artifactStorage="concurrent_release_reused";
     }
   }
 
@@ -2163,9 +2193,9 @@ async function ensureAgentFactoryReleaseCandidate(env, agentId) {
   }
   try {
     await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_release_candidate','agent_factory',?,?)")
-      .bind("A certified AI agent release candidate and draft catalogue listing were prepared.",JSON.stringify({agentId,versionId:version.id,version:version.version,listingId:listing.id,ownerApprovalRequired:true})).run();
+      .bind("A certified AI agent release candidate and provenance-backed draft catalogue listing were prepared.",JSON.stringify({agentId,versionId:version.id,version:version.version,listingId:listing.id,provenanceSha256,artifactStorage,ownerApprovalRequired:true})).run();
   } catch {}
-  return { versionId: version.id, version: version.version, listingId: listing.id, status: "draft", ownerApprovalRequired: true };
+  return { versionId: version.id, version: version.version, listingId: listing.id, status: "draft", provenanceSha256, artifactStorage, ownerApprovalRequired: true };
 }
 
 async function processAgentFactoryQueue(env, limit = 2) {

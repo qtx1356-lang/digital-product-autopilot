@@ -73,7 +73,7 @@ jobs:
             echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN."
             exit 1
           fi
-          npx --yes wrangler@4.171.1 deploy --config wrangler.businessfix.toml
+          npx --yes wrangler@4.171.1 deploy --config wrangler.businessfix.toml --var "AGENT_FACTORY_SOURCE_REVISION:${GITHUB_SHA}"
 
       - name: Smoke test deployed BusinessFix API
         run: |
