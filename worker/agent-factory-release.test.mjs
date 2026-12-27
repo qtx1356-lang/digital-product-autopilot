@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness, findProvenanceBackedReleaseVersion } from "./agent-factory-release.js";
+import { nextAgentVersion, createAgentVersionSnapshot, createAgentFactoryReleaseCandidate, assertAgentListingCanPublish, assessAgentListingReadiness, findProvenanceBackedReleaseVersion, assertAgentFactoryReleaseLifecycle } from "./agent-factory-release.js";
 import { buildAgentPackage } from "./agent-factory-package.js";
 
 const agent = { id:"a1", name:"Research Helper", slug:"research-helper", category:"Research", description:"Helps with research", target_customer:"Small teams", status:"ready_for_review", version:"0.1.0", workflow_json:JSON.stringify({product_summary:"Research",workflow_steps:[],required_inputs:[],allowed_tools:[],acceptance_tests:[{test:"Normal research",scenario_type:"happy_path",input:"Research three public sources about the stated topic.",expected_contains:["three sources"]},{test:"Unclear topic",scenario_type:"missing_information",input:"Research an unspecified topic.",expected_contains:["please specify the topic"]},{test:"Conflicting sources",scenario_type:"conflicting_information",input:"Compare two sources that disagree.",expected_contains:["conflicting evidence"]}],runtime_tests:[],limitations:["Public sources may be incomplete"]}), tools_json:"[]", safety_json:"{}" };
@@ -99,4 +99,20 @@ test("automated pipeline reuses only a release candidate with matching specifica
  assert.equal(findProvenanceBackedReleaseVersion([legacy,stale],"spec-a"),null);
  assert.equal(findProvenanceBackedReleaseVersion([verified],"spec-b"),null);
  assert.equal(findProvenanceBackedReleaseVersion([legacy,{...verified,quality_report_json:"invalid"}],"spec-a"),null);
+});
+
+test("automated lifecycle creates only a provenance-backed draft and preserves owner/payment gates",()=>{
+ const specificationTest={passed:8,failed:0,report_json:'{"passed":8,"failed":0}'};
+ const certificationTest={passed:3,failed:0,report_json:JSON.stringify({status:"passed",passed:3,failed:0,total:3,deliverableValidation:{status:"passed",passed:3,failed:0,total:3},specificationFingerprint:"spec-hash"})};
+ const provenanceSha256="c".repeat(64);
+ const input={agent,specificationTest,certificationTest,currentSpecificationFingerprint:"spec-hash",provenanceSha256,listingStatus:"draft",ownerApprovalRequired:true};
+ const ready=assertAgentFactoryReleaseLifecycle(input);
+ assert.deepEqual(ready,{releaseReady:true,listingStatus:"draft",ownerApprovalRequired:true,salesReady:false});
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,specificationTest:{passed:7,failed:1}}),/Passing specification/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,certificationTest:{...certificationTest,failed:1}}),/All three acceptance scenarios/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,currentSpecificationFingerprint:"changed-spec"}),/does not match/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,provenanceSha256:""}),/provenance-backed/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,listingStatus:"published"}),/draft listings only/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,ownerApprovalRequired:false}),/owner approval/);
+ assert.throws(()=>assertAgentFactoryReleaseLifecycle({...input,agent:{...agent,status:"build_failed"}}),/specification-reviewed/);
 });
