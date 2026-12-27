@@ -108,8 +108,13 @@ test("tracks customer upgrades and promotion publication migrations as distinct 
 test("LinkedIn publishing requires its lock migration and a live member connection",()=>{
  const disconnected=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv});
  assert.equal(disconnected.capabilities.find(x=>x.id==="linkedin_member_publishing").status,"not_connected");
- const connected=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,platformConnections:[{provider:"linkedin",status:"connected",expires_at:"2099-01-01T00:00:00.000Z"}]});
+ const connected=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,platformConnections:[{provider:"linkedin",status:"connected",expires_at:"2099-01-01T00:00:00.000Z",granted_scopes_json:JSON.stringify(["openid","profile","w_member_social"])}]});
  assert.equal(connected.capabilities.find(x=>x.id==="linkedin_member_publishing").ready,true);
  const pending=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0033")),env:oauthEnv,platformConnections:[{provider:"linkedin",status:"connected",expires_at:"2099-01-01T00:00:00.000Z"}]});
  assert.equal(pending.capabilities.find(x=>x.id==="linkedin_member_publishing").status,"pending_migration");
+});
+
+test("LinkedIn connection without OIDC profile scopes is not publish-ready",()=>{
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,platformConnections:[{provider:"linkedin",status:"connected",expires_at:"2099-01-01T00:00:00.000Z",granted_scopes_json:JSON.stringify(["w_member_social"])}]});
+ assert.equal(result.capabilities.find(x=>x.id==="linkedin_member_publishing").status,"missing_linkedin_scopes");
 });
