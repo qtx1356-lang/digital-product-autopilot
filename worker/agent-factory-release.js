@@ -123,3 +123,21 @@ export function findProvenanceBackedReleaseVersion(versions, specificationFinger
     }
   }) || null;
 }
+
+/** Final automated-pipeline gate before a release can become a draft listing. */
+export function assertAgentFactoryReleaseLifecycle({
+  agent, specificationTest, certificationTest, currentSpecificationFingerprint,
+  provenanceSha256, listingStatus = "draft", ownerApprovalRequired = true
+} = {}) {
+  if (!agent || agent.status !== "ready_for_review") throw new Error("A specification-reviewed agent is required for release preparation.");
+  if (!specificationTest || Number(specificationTest.passed) < 1 || Number(specificationTest.failed) !== 0) throw new Error("Passing specification and runtime regression evidence is required.");
+  let certification = {};
+  try { certification = JSON.parse(String(certificationTest?.report_json || "{}")); } catch {}
+  const deliverable = certification.deliverableValidation || {};
+  if (!certificationTest || Number(certificationTest.passed) !== 3 || Number(certificationTest.failed) !== 0 || certification.status !== "passed" || Number(certification.passed) !== 3 || Number(certification.failed) !== 0 || Number(certification.total) !== 3 || deliverable.status !== "passed" || Number(deliverable.passed) !== 3 || Number(deliverable.failed) !== 0 || Number(deliverable.total) !== 3) throw new Error("All three acceptance scenarios and all three deliverable validations must pass.");
+  if (!currentSpecificationFingerprint || certification.specificationFingerprint !== currentSpecificationFingerprint) throw new Error("Certification evidence does not match the current agent specification.");
+  if (!/^[a-f0-9]{64}$/.test(String(provenanceSha256 || ""))) throw new Error("A provenance-backed immutable release is required before creating a catalogue listing.");
+  if (listingStatus !== "draft") throw new Error("Automated release preparation may create or update draft listings only.");
+  if (ownerApprovalRequired !== true) throw new Error("Explicit owner approval must remain required before public listing publication.");
+  return { releaseReady: true, listingStatus: "draft", ownerApprovalRequired: true, salesReady: false };
+}
