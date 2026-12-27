@@ -15,7 +15,7 @@ const target={id:"v2",agent_id:"agent-1",version:"2.0.0",created_at:"2026-01-02"
 test("lists published semantic upgrades and ignores older versions published later",async()=>{
  const db=dbFor({credential,updates:[
   {version_id:"v-old",version:"0.9.9",created_at:"2027-01-01"},
-  {version_id:"v2",version:"2.0.0",created_at:"2026-01-02",snapshot_json:JSON.stringify({agent:{name:"Agent",description:"New"},workflow_json:"{\"steps\":[\"b\"]}",tools_json:"[\"search\"]",safety_json:"{}"})},
+  {version_id:"v2",version:"2.0.0",created_at:"2026-01-02",snapshot_json:JSON.stringify({agent:{name:"Agent",description:"New"},workflow_json:"{\"steps\":[\"b\"]}",tools_json:"[\"search\"]",safety_json:"{}"}),quality_report_json:"{\"acceptance\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3,\"deliverableValidation\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3},\"safetyBoundaryEvaluation\":{\"scenarios\":1,\"passed\":1,\"deterministic\":true}}}"},
   {version_id:"v-pre",version:"1.1.0-beta.1",created_at:"2026-01-03"},
   {version_id:"v1",version:"1.0.0",created_at:"2026-01-04"}
  ]});
