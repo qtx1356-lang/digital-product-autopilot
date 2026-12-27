@@ -367,7 +367,7 @@
     finally{if(button)button.disabled=false;}
   }
   async function publishLinkedInPromotion(id,button){
-    if(!window.confirm("Publish this approved draft to your public LinkedIn member profile now? This is a live post and cannot be automatically undone."))return;
+    if(!window.confirm("Publish this approved draft to your public LinkedIn member profile now? A campaign-tracked product link will be appended. This is a live post and cannot be automatically undone."))return;
     if(button)button.disabled=true;
     try{
       const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/linkedin-publish",{method:"POST",body:JSON.stringify({confirm:true})});
