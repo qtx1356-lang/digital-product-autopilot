@@ -69,6 +69,16 @@
         }
         if(!changes.children.length) { const entry=document.createElement("li"); entry.textContent="Change details unavailable."; changes.appendChild(entry); }
         item.appendChild(changes);
+        const certification=update.certification||{};
+        const evidence=document.createElement("p"); evidence.style.fontSize="0.92em"; evidence.style.margin="8px 0";
+        if(certification.status==="passed" && certification.acceptance && certification.deliverables) {
+          const parts=["Release checks: "+certification.acceptance.passed+"/"+certification.acceptance.total+" acceptance scenarios passed","deliverable checks: "+certification.deliverables.passed+"/"+certification.deliverables.total+" passed"];
+          if(certification.safety_regression) parts.push("bounded safety regression: "+certification.safety_regression.passed+"/"+certification.safety_regression.scenarios+" passed");
+          evidence.textContent=parts.join(" · ")+". "+String(certification.note||"");
+        } else {
+          evidence.textContent="Release check details are unavailable or incomplete for this version.";
+        }
+        item.appendChild(evidence);
         const upgrade=document.createElement("button"); upgrade.type="button"; upgrade.textContent="Upgrade to "+update.version;
         upgrade.addEventListener("click",async()=>{
           if(!confirm("Upgrade this customer credential to version "+update.version+"? Your usage allowance and execution history will be preserved.")) return;

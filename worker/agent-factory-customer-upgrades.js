@@ -64,13 +64,46 @@ export function summarizeCustomerReleaseChanges(previousSnapshotJson, nextSnapsh
   return changes.length ? changes : ["No customer-facing configuration changes detected."];
 }
 
+
+/** Expose only aggregate, deterministic release-check evidence to customers. */
+export function summarizeCustomerReleaseCertification(qualityReportJson) {
+  if (typeof qualityReportJson !== "string" || qualityReportJson.length > 256 * 1024) {
+    return { status:"unavailable" };
+  }
+  let report;
+  try { report = JSON.parse(qualityReportJson); } catch { return { status:"unavailable" }; }
+  const acceptance = report?.acceptance;
+  const deliverables = acceptance?.deliverableValidation;
+  const safeCount = (value,total) => Number.isSafeInteger(value) && value >= 0 && Number.isSafeInteger(total) && total > 0 && value <= total;
+  if (!acceptance || !deliverables ||
+      !safeCount(acceptance.passed,acceptance.total) ||
+      !safeCount(deliverables.passed,deliverables.total) ||
+      !Number.isSafeInteger(acceptance.failed) || acceptance.failed < 0 ||
+      !Number.isSafeInteger(deliverables.failed) || deliverables.failed < 0) {
+    return { status:"unavailable" };
+  }
+  const passed = acceptance.status === "passed" && acceptance.failed === 0 && acceptance.passed === acceptance.total &&
+    deliverables.status === "passed" && deliverables.failed === 0 && deliverables.passed === deliverables.total;
+  const result = {
+    status: passed ? "passed" : "incomplete",
+    acceptance: { passed:acceptance.passed, total:acceptance.total },
+    deliverables: { passed:deliverables.passed, total:deliverables.total }
+  };
+  const safety = acceptance.safetyBoundaryEvaluation;
+  if (safety && safeCount(safety.passed,safety.scenarios)) {
+    result.safety_regression = { passed:safety.passed, scenarios:safety.scenarios, deterministic:safety.deterministic === true };
+  }
+  result.note = "These are bounded regression checks, not proof of factual accuracy or general security.";
+  return result;
+}
+
 export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
   if (!db || typeof db.prepare !== "function") throw new Error("A database binding is required.");
   if (typeof tokenHash !== "string" || !/^[a-f0-9]{64}$/.test(tokenHash)) throw new Error("A valid credential hash is required.");
   const credential = await getActiveCustomerCredential(db, tokenHash);
   if (!credential) return null;
   const result = await db.prepare(
-    "SELECT v.id AS version_id,v.version,v.created_at,v.snapshot_json " +
+    "SELECT v.id AS version_id,v.version,v.created_at,v.snapshot_json,v.quality_report_json " +
     "FROM af_agent_versions v JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
     "WHERE v.agent_id=?"
   ).bind(credential.agent_id).all();
@@ -78,7 +111,7 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
     .filter(row => compareSemver(row.version, credential.current_version) > 0)
     .sort((a,b) => compareSemver(a.version,b.version) || String(a.created_at).localeCompare(String(b.created_at)))
     .slice(0,20)
-    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at,changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json)}));
+    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at,changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),certification:summarizeCustomerReleaseCertification(row.quality_report_json)}));
   return { current_version: credential.current_version, updates };
 }
 
