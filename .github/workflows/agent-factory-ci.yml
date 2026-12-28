@@ -28,6 +28,9 @@ on:
       - "worker/agent-factory-orders.test.mjs"
       - "worker/agent-factory-order-storage.js"
       - "worker/agent-factory-order-storage.test.mjs"
+      - "worker/migrations/0036_agent_factory_order_audit_history.sql"
+      - "worker/agent-factory-order-lifecycle.test.mjs"
+      - "worker/agent-factory-order-lifecycle.js"
       - "worker/migrations/0035_agent_factory_order_drafts.sql"
       - "worker/agent-factory-marketplace.js"
       - "worker/agent-factory-marketplace.test.mjs"
@@ -289,6 +292,7 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-orders.test.mjs
           node --check worker/agent-factory-order-storage.js
           node --experimental-default-type=module --test worker/agent-factory-order-storage.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-order-lifecycle.test.mjs
           test -s worker/migrations/0035_agent_factory_order_drafts.sql
           node --check worker/agent-factory-marketplace.js
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
