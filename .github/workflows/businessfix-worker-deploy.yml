@@ -36,6 +36,8 @@ jobs:
           node --check worker/index.js
           node --check worker/business-discovery.js
           node --check worker/agent-factory-customer-usage.js
+          node --check worker/agent-factory-order-storage.js
+          test -s worker/migrations/0035_agent_factory_order_drafts.sql
           echo "Password-change endpoint and dashboard controls are present."
 
       - name: Set up Node.js
@@ -50,6 +52,7 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-customer-usage.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-orders.test.mjs worker/agent-factory-order-storage.test.mjs
 
       - name: Apply pending D1 migrations before Worker deployment
         env:
