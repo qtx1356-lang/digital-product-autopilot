@@ -20,7 +20,7 @@ function fakeDb() {
         values:[],
         bind(...values){this.values=values;return this;},
         async first(){
-          if(sql.includes("FROM af_listings l")) return listing;
+          if(sql.includes("FROM af_listings l")) return this.values[0]===listing.id ? listing : null;
           if(sql.includes("FROM af_orders WHERE buyer_scope_hash")) return records.get(this.values[0]+":"+this.values[1]) || null;
           throw new Error("Unexpected SELECT in fake database");
         },
