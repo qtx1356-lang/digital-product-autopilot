@@ -1,4 +1,5 @@
 import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
+import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 
 function boundedList(value, limit = 20, length = 300) {
   return Array.isArray(value) ? value.slice(0, limit).map(item => String(item ?? "").trim().slice(0, length)).filter(Boolean) : [];
