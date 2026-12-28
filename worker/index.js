@@ -45,7 +45,7 @@ import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./a
 import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
-import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder } from "./agent-factory-order-lifecycle.js";
+import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder, getAgentFactoryOrderDetail } from "./agent-factory-order-lifecycle.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -2325,6 +2325,17 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         const status=/already used for a different order request|already exists/i.test(message)?409:
           /not configured|unavailable/i.test(message)?503:400;
         return withCors(json({error:message},status),origin,allowedOrigins);
+      }
+    }
+    const orderDetailMatch=path.match(/^\/orders\/([A-Za-z0-9_-]+)$/);
+    if(orderDetailMatch && request.method==="GET") {
+      try {
+        const result=await getAgentFactoryOrderDetail({db:env.DB,orderId:orderDetailMatch[1]});
+        return result
+          ? withCors(json(result),origin,allowedOrigins)
+          : withCors(json({error:"Marketplace order not found."},404),origin,allowedOrigins);
+      } catch(error) {
+        return withCors(json({error:String(error?.message||error).slice(0,180)},400),origin,allowedOrigins);
       }
     }
     const orderCancelMatch=path.match(/^\/orders\/([A-Za-z0-9_-]+)\/cancel$/);
