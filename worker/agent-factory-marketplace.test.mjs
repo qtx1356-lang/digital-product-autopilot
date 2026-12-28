@@ -41,7 +41,6 @@ test("returns safe product details from the exact published immutable version",(
   assert.equal(result.commercial_terms.data,"Inputs deleted after 30 days.");
   assert.equal(result.buyer_readiness.checks.licenseTermsDisclosed,true);
   assert.equal(result.buyer_readiness.checks.subscriptionCancellationDisclosed,true);
-  assert.deepEqual(result.commercial_terms,{license:"",support:"",updates:"",refunds:"",cancellation:"",data:""});
   assert.match(result.demo_endpoint,/versions\/0\.2\.0\/demo$/);
   assert.equal("snapshot_json" in result,false);
 });
@@ -61,10 +60,17 @@ test("reports buyer-facing operational disclosures without blocking published pr
       limitationsDisclosed:true,
       approvalPointsDisclosed:true,
       dataHandlingDisclosed:true,
-      toolPermissionsDisclosed:true
+      toolPermissionsDisclosed:true,
+      pricingDisclosed:true,
+      licenseTermsDisclosed:true,
+      supportPolicyDisclosed:true,
+      updatePolicyDisclosed:true,
+      refundPolicyDisclosed:true,
+      subscriptionCancellationDisclosed:true,
+      customerDataPolicyDisclosed:true
     },
-    completedChecks:7,
-    totalChecks:7,
+    completedChecks:14,
+    totalChecks:14,
     status:"details_disclosed"
   });
   const sparseVersion={...version,snapshot_json:JSON.stringify({
@@ -94,6 +100,6 @@ test("normalizes owner-provided commercial terms to a bounded allow-list", () =>
   assert.equal(result.support,"Email support within two business days.");
   assert.equal("unknown" in result,false);
   assert.equal(normalizeAgentFactoryCommercialTerms({license:"x".repeat(1400)}).license.length,1200);
-  assert.equal(normalizeAgentFactoryCommercialTerms({license:"a\\x00b"}).license,"ab");
+  assert.equal(normalizeAgentFactoryCommercialTerms({license:"a"+String.fromCharCode(0)+"b"}).license,"ab");
   assert.deepEqual(normalizeAgentFactoryCommercialTerms(null),{license:"",support:"",updates:"",refunds:"",cancellation:"",data:""});
 });
