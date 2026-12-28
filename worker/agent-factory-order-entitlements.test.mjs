@@ -206,7 +206,7 @@ test("one provider payment reference cannot pay two different orders",async()=>{
 test("entitlement revocation is permitted only after refund and is idempotent",async()=>{
   const db=fakeDb();
   await confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db));
-  await assert.rejects(()=>revokeAgentFactoryOrderEntitlement({db,orderId,now}),/only after the order is refunded/);
+  await assert.rejects(()=>revokeAgentFactoryOrderEntitlement({db,orderId,now}),/only be revoked after the order is refunded/);
   db.state.orders.get(orderId).status="refunded";
   const result=await revokeAgentFactoryOrderEntitlement({db,orderId,reason:"Refund confirmed",now});
   assert.equal(result.revoked,true);
