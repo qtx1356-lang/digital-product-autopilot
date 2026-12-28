@@ -3527,30 +3527,31 @@ export default {
         db:env.DB,orderId:buyerOrderRequestMatch[1],email,token,pepper
       });
       if(challenge.created) {
-        try {
-          portalUrl.searchParams.set("orderId",buyerOrderRequestMatch[1]);
-          portalUrl.hash=new URLSearchParams({token}).toString();
-          const link=portalUrl.toString();
-          const text=[
-            "A secure sign-in link was requested for an AI Agent Factory marketplace order.",
-            "",
-            "Open this link to view the order. It expires in 15 minutes and can be used once:",
-            link,
-            "",
-            "If you did not request this link, you can ignore this email. Do not forward or share it."
-          ].join("\n");
-          const sent=await env.EMAIL.send({
-            from:sender,
-            to:email,
-            subject:"Your AI Agent Factory order access link",
-            text
-          });
-          if(!sent?.messageId) throw new Error("Email service did not accept the message.");
-        } catch(error) {
-          await invalidateBuyerOrderAccessChallenge({db:env.DB,challengeId:challenge.challengeId}).catch(()=>false);
-          console.error("agent_factory_buyer_access_email_failed",String(error?.code||"send_failed").slice(0,80));
-          return privateBuyerJson({error:"The access email could not be sent. Please try again later."},503);
-        }
+        portalUrl.searchParams.set("orderId",buyerOrderRequestMatch[1]);
+        portalUrl.hash=new URLSearchParams({token}).toString();
+        const link=portalUrl.toString();
+        const emailText=[
+          "A secure sign-in link was requested for an AI Agent Factory marketplace order.",
+          "",
+          "Open this link to view the order. It expires in 15 minutes and can be used once:",
+          link,
+          "",
+          "If you did not request this link, you can ignore this email. Do not forward or share it."
+        ].join("\n");
+        ctx.waitUntil((async()=>{
+          try {
+            const sent=await env.EMAIL.send({
+              from:sender,
+              to:email,
+              subject:"Your AI Agent Factory order access link",
+              text:emailText
+            });
+            if(!sent?.messageId) throw new Error("Email service did not accept the message.");
+          } catch(error) {
+            await invalidateBuyerOrderAccessChallenge({db:env.DB,challengeId:challenge.challengeId}).catch(()=>false);
+            console.error("agent_factory_buyer_access_email_failed",String(error?.code||"send_failed").slice(0,80));
+          }
+        })());
       }
       return privateBuyerJson({ok:true,message:"If the order details match, a secure access link will be sent."},202);
     }
