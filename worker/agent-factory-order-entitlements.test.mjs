@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  confirmVerifiedAgentFactoryOrderPayment,revokeAgentFactoryOrderEntitlement,getAgentFactoryOrderEntitlement
+  confirmVerifiedAgentFactoryOrderPayment,revokeAgentFactoryOrderEntitlement,getAgentFactoryOrderEntitlement,
+  buildAgentFactoryOrderEntitlementDownload
 } from "./agent-factory-order-entitlements.js";
 
 const now="2026-12-28T12:00:00.000Z";
@@ -220,3 +221,66 @@ test("entitlement lookup is order-scoped",async()=>{
   assert.equal(await getAgentFactoryOrderEntitlement({db,orderId}),null);
   assert.equal(await getAgentFactoryOrderEntitlement({db,orderId:"bad"}).catch(()=>null),null);
 });
+
+
+async function buyerSessionDb({entitlementStatus="active",authorized=true}={}) {
+  const pepper="buyer-access-pepper-for-download-tests-at-least-32";
+  const email="buyer@example.com";
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("agent-factory-buyer-email:v1:"+email));
+  const emailScopeHash=Array.from(new Uint8Array(sig),b=>b.toString(16).padStart(2,"0")).join("");
+  const row={
+    id:orderId,product_title:"Research Helper",billing_type:"one_time",amount_minor:125000,currency:"INR",
+    status:"paid",created_at:now,updated_at:now,expires_at:null,paid_at:now,cancelled_at:null,refunded_at:null,
+    product_snapshot_json:'{"version":"1.2.0"}',commercial_terms_json:'{"license":"Business use"}',
+    customer_email:email,email_scope_hash:emailScopeHash
+  };
+  const release={
+    agent_id:"agent-123456",agent_version_id:"version-123456",version:"1.2.0",
+    snapshot_json:JSON.stringify({package:{name:"Research Helper",files:[{path:"README.md",content:"ok"}]}}),
+    artifact_id:null
+  };
+  const db={
+    prepare(sql){
+      let values=[];
+      const normalized=sql.replace(/\s+/g," ").trim();
+      return {
+        bind(...args){values=args;return this;},
+        async first(){
+          if(normalized.startsWith("SELECT o.id")) return authorized?row:null;
+          if(normalized.startsWith("SELECT status,billing_type,created_at,revoked_at FROM af_order_entitlements")) {
+            return entitlementStatus?{status:entitlementStatus,billing_type:"one_time",created_at:now,revoked_at:null}:null;
+          }
+          if(normalized.startsWith("SELECT o.agent_id,o.agent_version_id")) return release;
+          throw new Error("Unexpected buyer download SQL: "+normalized);
+        },
+        async all(){return {results:[]};},
+        async run(){return {meta:{changes:1}};}
+      };
+    }
+  };
+  return {db,pepper};
+}
+
+test("paid buyer download requires a valid buyer session and active entitlement",async()=>{
+  const {db,pepper}=await buyerSessionDb();
+  const token="A".repeat(43);
+  const download=await buildAgentFactoryOrderEntitlementDownload({
+    db,orderId,sessionToken:token,pepper,
+    buildAgentPackageZip:async pkg=>new Uint8Array([80,75,3,4])
+  });
+  assert.equal(download.version,"1.2.0");
+  assert.equal(download.storage,"verified_snapshot_fallback");
+  assert.deepEqual([...download.bytes],[80,75,3,4]);
+  const unauthorized=await buildAgentFactoryOrderEntitlementDownload({
+    db:await buyerSessionDb({authorized:false}).then(x=>x.db),orderId,sessionToken:token,pepper,
+    buildAgentPackageZip:async()=>new Uint8Array([1])
+  });
+  assert.equal(unauthorized,null);
+  const revoked=await buildAgentFactoryOrderEntitlementDownload({
+    db:await buyerSessionDb({entitlementStatus:"revoked"}).then(x=>x.db),orderId,sessionToken:token,pepper,
+    buildAgentPackageZip:async()=>new Uint8Array([1])
+  });
+  assert.equal(revoked,null);
+});
+
