@@ -45,7 +45,8 @@ test("rejects unpublished, version-substituted, free and malformed order request
   assert.throws(()=>buildAgentFactoryOrderSnapshot({listing,version:{...version,id:"other-version"},customerEmail:"buyer@example.com",billingType:"one_time",idempotencyKey:"buyer-order-request-0001",orderId:"order-12345678"}),/immutable release/);
   assert.throws(()=>buildAgentFactoryOrderSnapshot({listing:{...listing,one_time_price_minor:0},version,customerEmail:"buyer@example.com",billingType:"one_time",idempotencyKey:"buyer-order-request-0001",orderId:"order-12345678"}),/price/);
   assert.throws(()=>buildAgentFactoryOrderSnapshot({listing,version,customerEmail:"buyer@example.com",billingType:"one_time",idempotencyKey:"short",orderId:"order-12345678"}),/idempotency/);
-  assert.throws(()=>buildAgentFactoryOrderSnapshot({listing,version,customerEmail:"buyer@example.com",billingType:"one_time",idempotencyKey:"buyer-order-request-0001",orderId:"order-12345678",amountMinor:1}),()=>true);
+  const ignoresClientPrice=buildAgentFactoryOrderSnapshot({listing,version,customerEmail:"buyer@example.com",billingType:"one_time",idempotencyKey:"buyer-order-request-0001",orderId:"order-12345678",amountMinor:1});
+  assert.equal(ignoresClientPrice.amount_minor,120000);
   assert.throws(()=>buildAgentFactoryOrderSnapshot({listing,version,customerEmail:"not-an-email",billingType:"one_time",idempotencyKey:"buyer-order-request-0001",orderId:"order-12345678"}),/email/);
 });
 
