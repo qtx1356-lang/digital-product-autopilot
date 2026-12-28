@@ -2327,7 +2327,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({error:message},status),origin,allowedOrigins);
       }
     }
-    const orderCancelMatch=path.match(/^\\/orders\\/([A-Za-z0-9_-]+)\\/cancel$/);
+    const orderCancelMatch=path.match(/^\/orders\/([A-Za-z0-9_-]+)\/cancel$/);
     if(orderCancelMatch && request.method==="POST") {
       const body=await jsonBody();
       if(body!==null && (!body || typeof body!=="object" || Array.isArray(body))) return withCors(json({error:"Send a valid cancellation request."},400),origin,allowedOrigins);
