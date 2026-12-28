@@ -53,6 +53,7 @@ test("rejects unpublished, version-substituted, free and malformed order request
 test("only verified payment confirmation can transition an order to paid",()=>{
   assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"awaiting_payment",nextStatus:"paid",actor:"buyer"}),/verified server-side/);
   assert.deepEqual(transitionAgentFactoryOrder({currentStatus:"awaiting_payment",nextStatus:"paid",actor:"verified_payment_provider"}),{status:"paid",previous_status:"awaiting_payment"});
+  assert.deepEqual(transitionAgentFactoryOrder({currentStatus:"payment_failed",nextStatus:"paid",actor:"verified_payment_provider"}),{status:"paid",previous_status:"payment_failed"});
   assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"paid",nextStatus:"awaiting_payment",actor:"system"}),/not allowed/);
   assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"paid",nextStatus:"refunded",actor:"buyer"}),/authorized owner/);
 });
