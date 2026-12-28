@@ -36,7 +36,7 @@ li{margin:5px 0;overflow-wrap:anywhere}
 .timeline{border-left:1px solid #3b4e69;margin-left:7px;padding-left:20px}
 .event{margin:14px 0;position:relative}
 .event:before{content:"";position:absolute;left:-25px;top:7px;width:8px;height:8px;border-radius:50%;background:#8ab4ff}
-.signout{background:transparent;color:#b8c6d9;border:1px solid #43556f;margin-top:18px}
+.download{margin-top:18px;width:100%}.signout{background:transparent;color:#b8c6d9;border:1px solid #43556f;margin-top:18px}
 footer{text-align:center;color:#71839d;font-size:12px;margin-top:24px}
 @media(max-width:520px){header{padding:18px 16px}main{margin-top:10px;padding:0 14px}.panel{padding:22px 18px}}
 </style>
@@ -60,6 +60,8 @@ footer{text-align:center;color:#71839d;font-size:12px;margin-top:24px}
   <h1 id="order-title">Your order</h1>
   <p id="order-subtitle"></p>
   <div class="order-meta" id="order-meta"></div>
+  <button class="download hidden" id="download-button" type="button">Download agent package</button>
+  <p class="status" id="download-status" role="status" aria-live="polite"></p>
   <div class="note">This page displays order records only. Checkout, payment collection and paid agent delivery are not enabled yet.</div>
   <h2>Commercial terms saved with this order</h2>
   <ul id="order-terms"></ul>
