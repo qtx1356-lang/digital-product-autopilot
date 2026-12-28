@@ -25,7 +25,7 @@ function fakeDb() {
     ]]])
   };
   function statement(sql,values=[]) {
-    const normalized=sql.replace(/\\s+/g," ").trim();
+    const normalized=sql.replace(/\s+/g," ").trim();
     const run=async()=>{
       if(normalized.startsWith("INSERT INTO af_order_access_rate_limits")) {
         const [scopeHash,windowStartedAt,updatedAt,cutoff,resetStart]=values;
@@ -132,7 +132,7 @@ test("rate limits buyer access by hashed IP, email and order scopes",async()=>{
   result=await recordBuyerOrderAccessAttempt({db,orderId,email,ipAddress:"203.0.113.8",pepper,now});
   assert.equal(result.allowed,false);
   assert.equal(db.state.limits.size,3);
-  for(const key of db.state.limits.keys()) assert.doesNotMatch(key,/buyer|example|203\\.0\\.113/);
+  for(const key of db.state.limits.keys()) assert.doesNotMatch(key,/buyer|example|203\.0\.113/);
 });
 
 test("challenge is bound to the exact order email and stores only token/email digests",async()=>{
