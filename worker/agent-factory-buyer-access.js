@@ -1,4 +1,4 @@
-const EMAIL_PATTERN = /^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$/;
+const EMAIL_PATTERN = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/;
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 const ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{8,80}$/;
 
@@ -33,7 +33,7 @@ export function createOpaqueBuyerOrderToken() {
   const bytes=crypto.getRandomValues(new Uint8Array(32));
   let binary="";
   for(const byte of bytes) binary+=String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");
+  return btoa(binary).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
 
 export async function recordBuyerOrderAccessAttempt({db,orderId,email,ipAddress,pepper,now=new Date().toISOString(),windowSeconds=900,maxAttempts=5}) {
