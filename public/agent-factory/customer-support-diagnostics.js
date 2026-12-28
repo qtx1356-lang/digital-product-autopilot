@@ -2,7 +2,7 @@ const count = value => {
   const n=Number(value ?? 0);
   return Number.isSafeInteger(n) && n>=0 ? n : 0;
 };
-const timestamp = value => typeof value==="string" && value.length<=40 && !/[\\r\\n\\0]/.test(value) ? value : null;
+const timestamp = value => typeof value==="string" && value.length<=40 && !/[\r\n\0]/.test(value) ? value : null;
 const status = value => ["active","revoked","running","completed","failed","unknown"].includes(value) ? value : "unknown";
 
 export function buildCustomerSupportDiagnostics(data={}, generatedAt=new Date().toISOString()) {
