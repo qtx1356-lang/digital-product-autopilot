@@ -98,7 +98,7 @@ export async function confirmVerifiedAgentFactoryOrderPayment({
     results=await db.batch([
       db.prepare(
         "UPDATE af_orders SET status='paid',provider_reference=?,paid_at=?,updated_at=? " +
-        "WHERE id=? AND status IN ('awaiting_payment','payment_failed') AND payment_provider=? AND billing_type='one_time' " +
+        "WHERE id=? AND status IN ('awaiting_payment','payment_failed') AND LOWER(payment_provider)=? AND billing_type='one_time' " +
         "AND amount_minor=? AND UPPER(currency)=? AND agent_id IS NOT NULL AND agent_version_id IS NOT NULL " +
         "AND EXISTS (SELECT 1 FROM af_agent_versions v WHERE v.id=af_orders.agent_version_id AND v.agent_id=af_orders.agent_id) " +
         "AND NOT EXISTS (SELECT 1 FROM af_orders other WHERE other.payment_provider=? AND other.provider_reference=? AND other.id<>?)"
