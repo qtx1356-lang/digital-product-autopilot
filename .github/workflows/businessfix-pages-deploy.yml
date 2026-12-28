@@ -105,11 +105,25 @@ jobs:
           DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" | grep -q "Sign in to Agent Factory"
-          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" | grep -q "Meet your next"
-          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" | grep -q "api/agent-marketplace/listings"
-          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.html" | grep -q "Access your order"
-          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.js" | grep -q "access/request"
-          curl --fail --silent --show-error "$DEPLOY_URL/robots.txt" | grep -q "sitemap.xml"
-          curl --fail --silent --show-error "$DEPLOY_URL/sitemap.xml" | grep -q "<urlset"
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" -o /tmp/agent-factory.html
+          grep -q "Sign in to Agent Factory" /tmp/agent-factory.html || { echo "Agent Factory sign-in marker missing"; head -c 600 /tmp/agent-factory.html; exit 1; }
+          echo "Agent Factory page verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" -o /tmp/agent-marketplace.html
+          grep -q "Meet your next" /tmp/agent-marketplace.html || { echo "Marketplace marker missing"; head -c 600 /tmp/agent-marketplace.html; exit 1; }
+          echo "Marketplace page verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" -o /tmp/agent-marketplace.js
+          grep -q "api/agent-marketplace/listings" /tmp/agent-marketplace.js || { echo "Marketplace app marker missing"; head -c 600 /tmp/agent-marketplace.js; exit 1; }
+          echo "Marketplace app verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.html" -o /tmp/order-access.html
+          grep -q "Access your order" /tmp/order-access.html || { echo "Buyer portal HTML marker missing"; head -c 1000 /tmp/order-access.html; exit 1; }
+          echo "Buyer portal HTML verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.js" -o /tmp/order-access.js
+          grep -q "access/request" /tmp/order-access.js || { echo "Buyer portal JS marker missing"; head -c 1000 /tmp/order-access.js; exit 1; }
+          echo "Buyer portal JS verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/robots.txt" -o /tmp/robots.txt
+          grep -q "sitemap.xml" /tmp/robots.txt || { echo "Robots sitemap marker missing"; cat /tmp/robots.txt; exit 1; }
+          echo "Robots.txt verified."
+          curl --fail --silent --show-error "$DEPLOY_URL/sitemap.xml" -o /tmp/sitemap.xml
+          grep -q "<urlset" /tmp/sitemap.xml || { echo "Sitemap marker missing"; head -c 600 /tmp/sitemap.xml; exit 1; }
+          echo "Sitemap verified."
           echo "Agent Factory and public marketplace smoke tests passed."
