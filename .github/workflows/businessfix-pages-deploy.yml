@@ -40,9 +40,12 @@ jobs:
           test -s public/agent-marketplace/index.html
           test -s public/agent-marketplace/styles.css
           test -s public/agent-marketplace/app.js
+          test -s public/agent-marketplace/order-access.html
+          test -s public/agent-marketplace/order-access.js
           node --check public/freelancing.js
           node --check public/agent-factory/app.js
           node --check public/agent-marketplace/app.js
+          node --check public/agent-marketplace/order-access.js
           node --experimental-default-type=module --check public/agent-marketplace/product.js
           node --experimental-default-type=module --check public/agent-marketplace/seo.js
           node --experimental-default-type=module --test public/agent-marketplace/seo.test.mjs
@@ -105,6 +108,8 @@ jobs:
           curl --fail --silent --show-error "$DEPLOY_URL/agent-factory/" | grep -q "Sign in to Agent Factory"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/" | grep -q "Meet your next"
           curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/app.js" | grep -q "api/agent-marketplace/listings"
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.html" | grep -q "Access your order"
+          curl --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.js" | grep -q "access/request"
           curl --fail --silent --show-error "$DEPLOY_URL/robots.txt" | grep -q "sitemap.xml"
           curl --fail --silent --show-error "$DEPLOY_URL/sitemap.xml" | grep -q "<urlset"
           echo "Agent Factory and public marketplace smoke tests passed."
