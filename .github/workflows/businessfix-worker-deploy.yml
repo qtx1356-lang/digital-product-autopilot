@@ -94,6 +94,8 @@ jobs:
           test "$orders_status" = "401"
           order_detail_status="$(curl --silent --show-error --output /tmp/agent-factory-order-detail-auth-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/orders/order-smoke-test)"
           test "$order_detail_status" = "401"
+          buyer_order_status="$(curl --silent --show-error --output /tmp/agent-factory-buyer-order-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/orders/order-smoke-test)"
+          test "$buyer_order_status" = "404"
           order_cancel_status="$(curl --silent --show-error --output /tmp/agent-factory-order-cancel-auth-check.json --write-out '%{http_code}' -X POST -H 'content-type: application/json' --data '{}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/orders/order-smoke-test/cancel)"
           test "$order_cancel_status" = "401"
                     catalogue_status="$(curl --silent --show-error --output /tmp/agent-marketplace-catalogue.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/listings)"
