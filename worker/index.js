@@ -3297,6 +3297,7 @@ export default {
         try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_reply_check_failed','business','Scheduled business reply check failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
       }));
       ctx.waitUntil(processAgentFactoryQueue(env, 1).catch(error => console.error("agent_factory_queue_failed", String(error?.message || error).slice(0,300))));
+      ctx.waitUntil(expireAgentFactoryOrderDrafts({db:env.DB,limit:250}).catch(error => console.error("agent_factory_order_expiry_failed",String(error?.message || error).slice(0,200))));
       ctx.waitUntil(refreshYouTubeConnection(env).then(result => { if (["action_required","retryable_error"].includes(result.status)) console.error("youtube_token_refresh",result.status,result.message); }).catch(error => console.error("youtube_token_refresh_failed",String(error?.message || error).slice(0,180))));
     } else if (controller.cron === "0 2,14 * * *") ctx.waitUntil(runBusinessDiscovery(env, { market: "both", segments: ["home_services", "coaching", "professional_services", "hospitality", "ecommerce"] }).catch(async error => {
       try { await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('business_discovery_failed','business','Scheduled business discovery failed',?)").bind(String(error?.message || error).slice(0,300)).run(); } catch {}
