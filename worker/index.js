@@ -3568,7 +3568,7 @@ export default {
 
     if (url.pathname === "/api/agent-runtime/history" && request.method === "GET") {
       if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer history is not configured."},503),origin,allowedOrigins);
-      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
       if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
       const status=url.searchParams.get("status") || "";
       if(status && !["completed","failed","running"].includes(status)) return withCors(json({error:"Unsupported customer execution status filter."},400),origin,allowedOrigins);
