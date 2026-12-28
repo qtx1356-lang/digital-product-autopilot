@@ -29,9 +29,9 @@ function fakeDb() {
     const run=async()=>{
       if(normalized.startsWith("SELECT attempts FROM af_order_access_rate_limits")) return {results:[state.limits.get(values[0])].filter(Boolean)};
       if(normalized.startsWith("INSERT INTO af_order_access_rate_limits")) {
-        const [scopeHash,windowStartedAt,updatedAt,cutoff,resetStart]=values;
+        const [scopeHash,windowStartedAt,updatedAt,cutoff]=values;
         const old=state.limits.get(scopeHash);
-        if(!old || old.window_started_at<=cutoff) state.limits.set(scopeHash,{scope_hash:scopeHash,window_started_at:resetStart,attempts:1,updated_at:updatedAt});
+        if(!old || old.window_started_at<=cutoff) state.limits.set(scopeHash,{scope_hash:scopeHash,window_started_at:windowStartedAt,attempts:1,updated_at:updatedAt});
         else state.limits.set(scopeHash,{...old,attempts:old.attempts+1,updated_at:updatedAt});
         return {meta:{changes:1}};
       }
