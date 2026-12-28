@@ -42,6 +42,7 @@ import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-custome
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
+import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -3563,6 +3564,38 @@ export default {
         if(result.status==="conflict") return withCors(json({error:"The agent version changed in another request. Refresh updates and try again."},409),origin,allowedOrigins);
         return withCors(json(result),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message||"Customer version upgrade failed.").slice(0,160)},503),origin,allowedOrigins); }
+    }
+
+    if (url.pathname === "/api/agent-runtime/history" && request.method === "GET") {
+      if (!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length < 32) return withCors(json({error:"Customer history is not configured."},503),origin,allowedOrigins);
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\\s+/i,"").trim();
+      if(!isCustomerCredentialFormatValid(bearer)) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+      const status=url.searchParams.get("status") || "";
+      if(status && !["completed","failed","running"].includes(status)) return withCors(json({error:"Unsupported customer execution status filter."},400),origin,allowedOrigins);
+      const rawLimit=url.searchParams.get("limit") || "20";
+      const limit=Number(rawLimit);
+      if(!/^[0-9]{1,2}$/.test(rawLimit) || !Number.isInteger(limit) || limit<1 || limit>50) return withCors(json({error:"limit must be an integer from 1 to 50."},400),origin,allowedOrigins);
+      const rawCursor=url.searchParams.get("cursor") || "";
+      const cursor=rawCursor ? decodeCustomerExecutionCursor(rawCursor) : null;
+      if(rawCursor && !cursor) return withCors(json({error:"Invalid customer execution cursor."},400),origin,allowedOrigins);
+      try {
+        const tokenHash=await hashCustomerCredential(bearer,env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+        const credential=await env.DB.prepare("SELECT id,status,expires_at FROM af_customer_access_credentials WHERE token_hash=? LIMIT 1").bind(tokenHash).first();
+        if(!credential || credential.status!=="active" || (credential.expires_at && Date.parse(credential.expires_at)<=Date.now())) return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
+        const fetched=await env.DB.prepare("SELECT id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE credential_id=? AND (?='' OR status=?) AND (? IS NULL OR created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC,id DESC LIMIT ?")
+          .bind(credential.id,status,status,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.createdAt ?? null,cursor?.id ?? null,limit+1).all();
+        const rows=fetched.results || [];
+        const hasMore=rows.length>limit;
+        const pageRows=rows.slice(0,limit);
+        const last=pageRows[pageRows.length-1];
+        return withCors(json({
+          items:buildCustomerSelfServiceHistory({rows:pageRows}),
+          next_cursor:hasMore && last ? encodeCustomerExecutionCursor(last) : null,
+          has_more:hasMore
+        }),origin,allowedOrigins);
+      } catch {
+        return withCors(json({error:"Customer execution history is temporarily unavailable."},503),origin,allowedOrigins);
+      }
     }
 
     if (url.pathname === "/api/agent-runtime/usage" && request.method === "GET") {
