@@ -171,6 +171,7 @@ export async function getVerifiedBuyerOrder({db,orderId,sessionToken,pepper,now=
   if(expectedEmailHash!==row.email_scope_hash) return null;
   await db.prepare("UPDATE af_order_buyer_sessions SET last_seen_at=? WHERE session_token_hash=? AND revoked_at IS NULL").bind(now,sessionHash).run();
   const events=await db.prepare("SELECT event_type,from_status,to_status,created_at FROM af_order_events WHERE order_id=? ORDER BY created_at ASC,id ASC LIMIT 100").bind(id).all();
+  const entitlement=await db.prepare("SELECT status,billing_type,created_at,revoked_at FROM af_order_entitlements WHERE order_id=? LIMIT 1").bind(id).first();
   let productSnapshot={},commercialTerms={};
   try { productSnapshot=JSON.parse(row.product_snapshot_json||"{}"); } catch {}
   try { commercialTerms=JSON.parse(row.commercial_terms_json||"{}"); } catch {}
@@ -182,6 +183,7 @@ export async function getVerifiedBuyerOrder({db,orderId,sessionToken,pepper,now=
       paid_at:row.paid_at,cancelled_at:row.cancelled_at,refunded_at:row.refunded_at,
       product_snapshot:productSnapshot,commercial_terms:commercialTerms
     },
+    entitlement:entitlement ? {status:entitlement.status,billing_type:entitlement.billing_type,created_at:entitlement.created_at,revoked_at:entitlement.revoked_at} : null,
     events:(events.results||[]).map(event=>({
       event_type:event.event_type,from_status:event.from_status,to_status:event.to_status,created_at:event.created_at
     }))
