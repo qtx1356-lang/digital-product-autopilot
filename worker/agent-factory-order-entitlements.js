@@ -1,3 +1,5 @@
+import { getVerifiedBuyerOrder } from "./agent-factory-buyer-access.js";
+
 function clean(value,max) {
   return String(value ?? "").trim().slice(0,max);
 }
@@ -174,6 +176,46 @@ export async function revokeAgentFactoryOrderEntitlement({db,orderId,actor="auth
     ).bind(id,JSON.stringify({orderId:id,reason:clean(reason,300),at:now}))
   ]);
   return {revoked:changed(results?.[0]),entitlement:await readEntitlement(db,id)};
+}
+
+export async function buildAgentFactoryOrderEntitlementDownload({
+  db,orderId,sessionToken,pepper,artifactBucket=null,readArtifact,buildAgentPackageZip
+}) {
+  if(!db?.prepare) throw new Error("Order entitlement storage is unavailable.");
+  if(typeof buildAgentPackageZip!=="function") throw new Error("The package archive builder is unavailable.");
+  const id=clean(orderId,80);
+  if(!validOrderId(id)) throw new Error("A valid order ID is required.");
+  const buyer=await getVerifiedBuyerOrder({db,orderId:id,sessionToken,pepper});
+  if(!buyer || buyer.order.status!=="paid" || buyer.entitlement?.status!=="active") return null;
+  const row=await db.prepare(
+    "SELECT o.agent_id,o.agent_version_id,v.version,v.snapshot_json," +
+    "a.id AS artifact_id,a.agent_id AS artifact_agent_id,a.version AS artifact_version," +
+    "a.artifact_type,a.object_key,a.size_bytes,a.sha256,a.etag " +
+    "FROM af_orders o " +
+    "JOIN af_order_entitlements e ON e.order_id=o.id AND e.status='active' " +
+    "JOIN af_agent_versions v ON v.id=o.agent_version_id AND v.agent_id=o.agent_id " +
+    "LEFT JOIN af_agent_artifacts a ON a.agent_version_id=v.id AND a.artifact_type='package_zip' " +
+    "WHERE o.id=? AND o.status='paid' AND o.billing_type='one_time' LIMIT 1"
+  ).bind(id).first();
+  if(!row) return null;
+  let bytes,etag="",storage="verified_snapshot_fallback";
+  if(row.artifact_id && artifactBucket && typeof readArtifact==="function") {
+    const artifact=await readArtifact(artifactBucket,{
+      agent_id:row.artifact_agent_id,version:row.artifact_version,artifact_type:row.artifact_type,
+      object_key:row.object_key,size_bytes:row.size_bytes,sha256:row.sha256,etag:row.etag
+    });
+    bytes=artifact.bytes;etag=artifact.etag||"";storage="r2_verified";
+  } else {
+    let snapshot;
+    try { snapshot=JSON.parse(row.snapshot_json||"{}"); }
+    catch { throw new Error("The purchased immutable agent release snapshot is invalid."); }
+    if(!snapshot.package || typeof snapshot.package!=="object") throw new Error("The purchased agent package is unavailable.");
+    bytes=await buildAgentPackageZip(snapshot.package);
+  }
+  if(!(bytes instanceof Uint8Array) && !(bytes instanceof ArrayBuffer)) throw new Error("The purchased agent archive is invalid.");
+  const archive=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+  if(!archive.byteLength || archive.byteLength>8*1024*1024) throw new Error("The purchased agent archive exceeds the allowed size.");
+  return {orderId:id,agentId:row.agent_id,version:row.version,bytes:archive,etag,storage};
 }
 
 export async function getAgentFactoryOrderEntitlement({db,orderId}) {
