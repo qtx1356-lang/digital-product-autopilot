@@ -1,3 +1,4 @@
+import { buildCustomerSupportDiagnostics } from "./customer-support-diagnostics.js";
 (() => {
   const API_BASE = "https://businessfix-ai-api.sanjivsinha06.workers.dev";
   const $ = id => document.getElementById(id);
@@ -48,6 +49,16 @@
         "Last used: "+(c.last_used_at||"Never"),"Expires: "+(c.expires_at||"No expiry"),"",
         "Recent runs:",...(runs.length?runs.map(run=>(run.status||"unknown")+" · "+(run.created_at||"")+(run.error_code?" · "+run.error_code:"")):["No executions recorded."])
       ].join("\n");
+      $("support-diagnostics-button").classList.remove("hidden");
+      $("support-diagnostics-button").onclick=async()=>{
+        try {
+          const report=buildCustomerSupportDiagnostics(data);
+          await navigator.clipboard.writeText(JSON.stringify(report,null,2));
+          $("status").textContent="Safe support diagnostics copied. Review them before sharing.";
+        } catch {
+          $("status").textContent="Could not copy diagnostics. Check clipboard permission and try again.";
+        }
+      };
       $("status").textContent="Usage loaded.";
     } catch(error) { panel.textContent=error.message||"Could not load usage."; $("status").textContent="Usage unavailable."; }
     finally { button.disabled=false; }
