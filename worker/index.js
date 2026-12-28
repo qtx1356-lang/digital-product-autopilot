@@ -3553,7 +3553,7 @@ export default {
           }
         })());
       }
-      return privateBuyerJson({ok:true,message:"If the order details match, a secure access link will be sent."},202);
+      return privateBuyerJson({ok:true,message:"If the order details match and email delivery is available, a secure access link will be sent."},202);
     }
     if(buyerOrderVerifyMatch && request.method==="POST") {
       if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
