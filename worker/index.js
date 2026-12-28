@@ -2300,7 +2300,14 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     if (path === "/orders/draft" && request.method === "POST") {
       const declaredLength = Number(request.headers.get("Content-Length") || 0);
       if (declaredLength > 4096) return withCors(json({error:"Request is too large."},413),origin,allowedOrigins);
-      const body = await jsonBody();
+      let body;
+      try {
+        const raw=await request.text();
+        if(raw.length>4096) return withCors(json({error:"Request is too large."},413),origin,allowedOrigins);
+        body=JSON.parse(raw);
+      } catch {
+        return withCors(json({error:"Send a valid JSON order draft request."},400),origin,allowedOrigins);
+      }
       if (!body || typeof body !== "object" || Array.isArray(body)) return withCors(json({error:"Send a valid order draft request."},400),origin,allowedOrigins);
       try {
         const result = await createAgentFactoryOrderDraft({
