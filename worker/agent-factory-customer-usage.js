@@ -4,7 +4,7 @@ const safeCount = value => {
   return Number.isSafeInteger(number) && number >= 0 ? number : 0;
 };
 
-export function buildCustomerCredentialUsage({ credential, summary = {}, recentRuns = [] } = {}) {
+export function buildCustomerCredentialUsage({ credential, summary = {}, recentRuns = [], health = {} } = {}) {
   if (!credential || typeof credential.id !== "string") throw new Error("A customer credential record is required.");
   const maxRuns = safeCount(credential.max_runs);
   const runsUsed = Math.min(maxRuns, safeCount(credential.runs_used));
@@ -13,7 +13,7 @@ export function buildCustomerCredentialUsage({ credential, summary = {}, recentR
   const failed = Math.min(total - completed, safeCount(summary.failed));
   const runs = Array.isArray(recentRuns) ? recentRuns.slice(0,10).map(run => ({
     id: safeText(run?.id,80),
-    status: ["completed","failed"].includes(run?.status) ? run.status : "unknown",
+    status: ["running","completed","failed"].includes(run?.status) ? run.status : "unknown",
     input_chars: Math.min(4000,safeCount(run?.input_chars)),
     error_code: safeText(run?.error_text,64),
     created_at: safeText(run?.created_at,40)
@@ -39,13 +39,22 @@ export function buildCustomerCredentialUsage({ credential, summary = {}, recentR
       failed,
       latest_at: safeText(summary.latest_at,40)
     },
-    recent_runs: runs
+    recent_runs: runs,
+    health: {
+      total: safeCount(health.total),
+      completed: safeCount(health.completed),
+      failed: safeCount(health.failed),
+      running: safeCount(health.running),
+      stale_running: Math.min(safeCount(health.running),safeCount(health.stale_running)),
+      latest_at: safeText(health.latest_at,40),
+      oldest_stale_at: safeText(health.oldest_stale_at,40)
+    }
   };
 }
 
 /** Public projection for a customer who authenticates with their own bearer credential. */
-export function buildCustomerSelfServiceUsage({ credential, summary = {}, recentRuns = [] } = {}) {
-  const full = buildCustomerCredentialUsage({ credential, summary, recentRuns });
+export function buildCustomerSelfServiceUsage({ credential, summary = {}, recentRuns = [], health = {} } = {}) {
+  const full = buildCustomerCredentialUsage({ credential, summary, recentRuns, health });
   return {
     credential: {
       label: full.credential.label, status: full.credential.status,
@@ -54,6 +63,7 @@ export function buildCustomerSelfServiceUsage({ credential, summary = {}, recent
       last_used_at: full.credential.last_used_at
     },
     usage: full.usage,
+    health: full.health,
     recent_runs: full.recent_runs.map(run => ({
       status: run.status, input_chars: run.input_chars,
       created_at: run.created_at
