@@ -60,20 +60,20 @@ export async function confirmVerifiedAgentFactoryOrderPayment({
   if(!savedEvent || savedEvent.order_id!==id || savedEvent.payload_sha256!==fingerprint) {
     throw new Error("The provider event ID was reused with different payment data.");
   }
-  if(savedEvent.status==="processed") {
-    return {paid:true,duplicate:true,entitlement:await readEntitlement(db,id)};
-  }
   if(savedEvent.status==="rejected") {
     return {paid:false,duplicate:true,reason:"previously_rejected"};
   }
 
-  if(order.payment_provider!==provider || Number(order.amount_minor)!==amount || String(order.currency).toUpperCase()!==moneyCode) {
+  if(String(order.payment_provider).toLowerCase()!==provider || Number(order.amount_minor)!==amount || String(order.currency).toUpperCase()!==moneyCode) {
     await markPaymentEvent(db,{eventRowId:savedEvent.id,status:"rejected",now});
     throw new Error("The verified payment does not match the order provider, amount and currency.");
   }
   if(order.billing_type!=="one_time") {
     await markPaymentEvent(db,{eventRowId:savedEvent.id,status:"rejected",now});
     throw new Error("Subscription orders require the subscription entitlement lifecycle.");
+  }
+  if(savedEvent.status==="processed") {
+    return {paid:true,duplicate:true,entitlement:await readEntitlement(db,id)};
   }
   if(order.status==="paid" && order.provider_reference===reference) {
     const entitlement=await readEntitlement(db,id);
@@ -99,7 +99,7 @@ export async function confirmVerifiedAgentFactoryOrderPayment({
       db.prepare(
         "UPDATE af_orders SET status='paid',provider_reference=?,paid_at=?,updated_at=? " +
         "WHERE id=? AND status IN ('awaiting_payment','payment_failed') AND payment_provider=? AND billing_type='one_time' " +
-        "AND amount_minor=? AND currency=? AND agent_id IS NOT NULL AND agent_version_id IS NOT NULL " +
+        "AND amount_minor=? AND UPPER(currency)=? AND agent_id IS NOT NULL AND agent_version_id IS NOT NULL " +
         "AND EXISTS (SELECT 1 FROM af_agent_versions v WHERE v.id=af_orders.agent_version_id AND v.agent_id=af_orders.agent_id) " +
         "AND NOT EXISTS (SELECT 1 FROM af_orders other WHERE other.payment_provider=? AND other.provider_reference=? AND other.id<>?)"
       ).bind(reference,now,now,id,provider,amount,moneyCode,provider,reference,id),
