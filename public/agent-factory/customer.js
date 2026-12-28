@@ -63,6 +63,47 @@ import { buildCustomerSupportDiagnostics } from "./customer-support-diagnostics.
     } catch(error) { panel.textContent=error.message||"Could not load usage."; $("status").textContent="Usage unavailable."; }
     finally { button.disabled=false; }
   });
+  let historyCursor = null, historyCredential = "", historyHasMore = false;
+  async function loadExecutionHistory() {
+    const credential=$("access-token").value.trim(), button=$("history-button"), panel=$("history-panel");
+    if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
+    if (historyCredential !== credential) { historyCursor=null; historyCredential=credential; panel.replaceChildren(); }
+    button.disabled=true; button.textContent=historyCursor?"Loading more…":"Loading history…";
+    panel.classList.remove("hidden");
+    try {
+      const params=new URLSearchParams({limit:"20"});
+      if(historyCursor) params.set("cursor",historyCursor);
+      const response=await fetch(API_BASE+"/api/agent-runtime/history?"+params.toString(),{headers:{authorization:"Bearer "+credential}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok) throw new Error(data.error||"Could not load execution history.");
+      if(!historyCursor) panel.replaceChildren();
+      const items=Array.isArray(data.items)?data.items:[];
+      if(!items.length && !panel.children.length) {
+        const empty=document.createElement("p"); empty.textContent="No agent executions have been recorded yet."; panel.appendChild(empty);
+      }
+      for(const run of items) {
+        const entry=document.createElement("div"); entry.style.padding="10px 0"; entry.style.borderBottom="1px solid #344462";
+        const heading=document.createElement("strong"); heading.textContent=String(run.status||"unknown").toUpperCase(); entry.appendChild(heading);
+        const meta=document.createElement("p"); meta.className="meta";
+        meta.textContent=String(run.created_at||"Date unavailable")+" · "+String(run.input_chars||0)+" input characters";
+        entry.appendChild(meta);
+        if(run.diagnostic) { const note=document.createElement("p"); note.className="muted"; note.textContent=String(run.diagnostic); entry.appendChild(note); }
+        panel.appendChild(entry);
+      }
+      historyCursor=typeof data.next_cursor==="string"?data.next_cursor:null;
+      historyHasMore=Boolean(data.has_more && historyCursor);
+      button.textContent=historyHasMore?"Load more runs":"Refresh execution history";
+      $("status").textContent=items.length?"Execution history loaded.":"No additional executions.";
+    } catch(error) {
+      $("status").textContent=error.message||"Execution history unavailable.";
+      button.textContent="Retry execution history";
+    } finally { button.disabled=false; }
+  }
+  $("history-button").addEventListener("click",async()=>{
+    if(!historyHasMore) historyCursor=null;
+    await loadExecutionHistory();
+  });
+
   async function loadAgentUpdates() {
     const credential=$("access-token").value.trim(), panel=$("updates-panel");
     if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
