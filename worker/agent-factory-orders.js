@@ -4,7 +4,7 @@ const ORDER_STATUSES = Object.freeze(["draft","awaiting_payment","payment_failed
 const TRANSITIONS = Object.freeze({
   draft: ["awaiting_payment","cancelled","expired"],
   awaiting_payment: ["payment_failed","paid","cancelled","expired"],
-  payment_failed: ["awaiting_payment","cancelled","expired"],
+  payment_failed: ["awaiting_payment","paid","cancelled","expired"],
   paid: ["refunded"],
   cancelled: [],
   expired: [],

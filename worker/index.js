@@ -46,6 +46,7 @@ import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-histor
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
 import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder, getAgentFactoryOrderDetail } from "./agent-factory-order-lifecycle.js";
+import { buildAgentFactoryOrderEntitlementDownload } from "./agent-factory-order-entitlements.js";
 import {
   normalizeBuyerOrderEmail,createOpaqueBuyerOrderToken,recordBuyerOrderAccessAttempt,recordBuyerOrderVerificationAttempt,
   createBuyerOrderAccessChallenge,invalidateBuyerOrderAccessChallenge,exchangeBuyerOrderAccessChallenge,
@@ -3484,6 +3485,7 @@ export default {
     const buyerOrderRequestMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/request$/);
     const buyerOrderVerifyMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/verify$/);
     const buyerOrderRevokeMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/revoke$/);
+    const buyerOrderDownloadMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/download$/);
     const buyerOrderDetailMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})$/);
     const privateBuyerJson=(data,status=200)=>{
       const response=withCors(json(data,status),origin,allowedOrigins);
@@ -3579,6 +3581,31 @@ export default {
       });
       if(!result.authenticated) return privateBuyerJson({error:"The verification link is invalid or expired."},401);
       return privateBuyerJson({sessionToken:result.sessionToken,expiresAt:result.expiresAt});
+    }
+    if(buyerOrderDownloadMatch && request.method==="GET") {
+      if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
+        return privateBuyerJson({error:"Paid agent delivery is unavailable or not entitled."},404);
+      }
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      const download=await buildAgentFactoryOrderEntitlementDownload({
+        db:env.DB,orderId:buyerOrderDownloadMatch[1],sessionToken:bearer,
+        pepper:String(env.AGENT_FACTORY_CREDENTIAL_PEPPER),artifactBucket:env.AGENT_ARTIFACTS,
+        readArtifact:readAgentArtifact,buildAgentPackageZip
+      });
+      if(!download) return privateBuyerJson({error:"Paid agent delivery is unavailable or not entitled."},404);
+      const safeVersion=String(download.version||"release").replace(/[^A-Za-z0-9._-]/g,"-").slice(0,40);
+      const response=new Response(download.bytes,{
+        status:200,
+        headers:{
+          "content-type":"application/zip",
+          "content-disposition":'attachment; filename="agent-'+safeVersion+'.zip"',
+          "content-length":String(download.bytes.byteLength),
+          "cache-control":"private, no-store",
+          "x-content-type-options":"nosniff"
+        }
+      });
+      if(download.etag) response.headers.set("etag",download.etag);
+      return withCors(response,origin,allowedOrigins);
     }
     if(buyerOrderDetailMatch && request.method==="GET") {
       if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {

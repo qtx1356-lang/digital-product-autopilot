@@ -20,7 +20,7 @@ function fakeDb() {
       product_snapshot_json:'{"version":"1.2.0"}',
       commercial_terms_json:'{"license":"Business use"}'
     }]]),
-    limits:new Map(),challenges:new Map(),sessions:new Map(),events:new Map([[orderId,[
+    limits:new Map(),challenges:new Map(),sessions:new Map(),entitlements:new Map(),events:new Map([[orderId,[
       {event_type:"cancelled",from_status:"draft",to_status:"cancelled",created_at:now,actor:"authorized_owner",reason:"private"}
     ]]])
   };
@@ -92,6 +92,7 @@ function fakeDb() {
           const [id,hash,at]=values;
           return [...state.challenges.values()].find(row=>row.order_id===id && row.token_hash===hash && !row.consumed_at && !row.invalidated_at && row.expires_at>at) ? {id:[...state.challenges.values()].find(row=>row.order_id===id && row.token_hash===hash && !row.consumed_at && !row.invalidated_at && row.expires_at>at).id}:null;
         }
+        if(normalized.startsWith("SELECT status,billing_type,created_at,revoked_at FROM af_order_entitlements")) return state.entitlements.get(values[0])||null;
         if(normalized.startsWith("SELECT o.id")) {
           const [id,hash,at]=values; const order=state.orders.get(id);
           const session=[...state.sessions.values()].find(row=>row.order_id===id && row.session_token_hash===hash && !row.revoked_at && row.expires_at>at);

@@ -4,6 +4,8 @@
   const $=id=>document.getElementById(id);
   const validOrderId=value=>/^[A-Za-z0-9_-]{8,80}$/.test(String(value||""));
   const sessionKey=id=>"agent-factory-order-session:"+id;
+  let currentOrderId="";
+  let currentSessionToken="";
   function status(node,message,error=false){node.textContent=message||"";node.classList.toggle("error",!!error);}
   function formatDate(value){
     if(!value)return "Not available";
@@ -21,8 +23,9 @@
     const strong=document.createElement("strong");strong.textContent=value||"Not available";
     card.append(small,strong);container.append(card);
   }
-  function renderOrder(data){
+  function renderOrder(data,orderId,sessionToken){
     const order=data.order||{};
+    currentOrderId=orderId;currentSessionToken=sessionToken;
     $("request-panel").classList.add("hidden");
     $("order-panel").classList.remove("hidden");
     $("order-title").textContent=order.product_title||"Your order";
@@ -35,6 +38,15 @@
     addMeta(meta,"Last updated",formatDate(order.updated_at));
     addMeta(meta,"Expires",formatDate(order.expires_at));
     if(order.product_snapshot?.version)addMeta(meta,"Agent release","v"+order.product_snapshot.version);
+    const entitlementStatus=data.entitlement?.status||"not_granted";
+    addMeta(meta,"Agent access",entitlementStatus.replace(/_/g," "));
+    $("download-button").classList.toggle("hidden",entitlementStatus!=="active");
+    const note=$("order-note");
+    if(entitlementStatus==="active") note.textContent="Your verified paid entitlement is active for this pinned release. Use the download button to retrieve the package.";
+    else if(entitlementStatus==="revoked") note.textContent="This order entitlement has been revoked. Agent downloads are no longer available.";
+    else if(order.status==="paid") note.textContent="Payment is recorded, but no active agent entitlement is available. Please contact support.";
+    else note.textContent="No paid entitlement exists for this order. Agent downloads become available only after verified payment.";
+    status($("download-status"),entitlementStatus==="active"?"Your paid agent access is active.": "A download becomes available only after verified payment grants an active entitlement.");
     const terms=$("order-terms");terms.replaceChildren();
     const labels={license:"License",support:"Support",updates:"Updates",refunds:"Refunds",cancellation:"Cancellation",data:"Data handling"};
     const saved=order.commercial_terms&&typeof order.commercial_terms==="object"?order.commercial_terms:{};
@@ -60,7 +72,7 @@
     });
     const data=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(data.error||"Order access is unavailable or expired.");
-    renderOrder(data);
+    renderOrder(data,orderId,token);
   }
   async function requestAccess(event){
     event.preventDefault();
@@ -115,6 +127,29 @@
       }
     }
   }
+  async function downloadAgent(){
+    if(!validOrderId(currentOrderId)||!currentSessionToken)return;
+    const button=$("download-button");button.disabled=true;button.textContent="Preparing download…";
+    status($("download-status"),"Checking your paid entitlement and preparing the pinned release…");
+    try{
+      const response=await fetch(API+"/api/agent-marketplace/orders/"+encodeURIComponent(currentOrderId)+"/download",{
+        headers:{Authorization:"Bearer "+currentSessionToken},cache:"no-store"
+      });
+      if(!response.ok){
+        const data=await response.json().catch(()=>({}));
+        throw new Error(data.error||"The agent download is not available.");
+      }
+      const blob=await response.blob();
+      const disposition=response.headers.get("content-disposition")||"";
+      const match=disposition.match(/filename="([^"]+)"/i);
+      const filename=match?.[1]||"agent-package.zip";
+      const url=URL.createObjectURL(blob);
+      const link=document.createElement("a");link.href=url;link.download=filename;
+      document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+      status($("download-status"),"Your agent package download has started.");
+    }catch(error){status($("download-status"),error.message||"The download could not be completed.",true);}
+    finally{button.disabled=false;button.textContent="Download agent package";}
+  }
   async function signOut(){
     const orderId=new URLSearchParams(location.search).get("orderId")||"";
     const token=validOrderId(orderId)?sessionStorage.getItem(sessionKey(orderId)):"";
@@ -124,10 +159,12 @@
       }).catch(()=>{});
       sessionStorage.removeItem(sessionKey(orderId));
     }
+    currentOrderId="";currentSessionToken="";
     $("order-panel").classList.add("hidden");$("request-panel").classList.remove("hidden");
     status($("request-status"),"You have signed out of this order.");
   }
   $("access-form").addEventListener("submit",requestAccess);
   $("signout-button").addEventListener("click",signOut);
+  $("download-button").addEventListener("click",downloadAgent);
   verifyFragment().catch(error=>status($("request-status"),error.message||"Order access could not be loaded.",true));
 })();
