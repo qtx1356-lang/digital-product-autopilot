@@ -41,6 +41,11 @@
     const entitlementStatus=data.entitlement?.status||"not_granted";
     addMeta(meta,"Agent access",entitlementStatus.replace(/_/g," "));
     $("download-button").classList.toggle("hidden",entitlementStatus!=="active");
+    const note=$("order-note");
+    if(entitlementStatus==="active") note.textContent="Your verified paid entitlement is active for this pinned release. Use the download button to retrieve the package.";
+    else if(entitlementStatus==="revoked") note.textContent="This order entitlement has been revoked. Agent downloads are no longer available.";
+    else if(order.status==="paid") note.textContent="Payment is recorded, but no active agent entitlement is available. Please contact support.";
+    else note.textContent="No paid entitlement exists for this order. Agent downloads become available only after verified payment.";
     status($("download-status"),entitlementStatus==="active"?"Your paid agent access is active.": "A download becomes available only after verified payment grants an active entitlement.");
     const terms=$("order-terms");terms.replaceChildren();
     const labels={license:"License",support:"Support",updates:"Updates",refunds:"Refunds",cancellation:"Cancellation",data:"Data handling"};
@@ -154,6 +159,7 @@
       }).catch(()=>{});
       sessionStorage.removeItem(sessionKey(orderId));
     }
+    currentOrderId="";currentSessionToken="";
     $("order-panel").classList.add("hidden");$("request-panel").classList.remove("hidden");
     status($("request-status"),"You have signed out of this order.");
   }
