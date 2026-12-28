@@ -45,6 +45,7 @@ import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./a
 import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
+import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder } from "./agent-factory-order-lifecycle.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -2326,8 +2327,22 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({error:message},status),origin,allowedOrigins);
       }
     }
+    const orderCancelMatch=path.match(/^\/orders\/([A-Za-z0-9_-]+)\/cancel$/);
+    if(orderCancelMatch && request.method==="POST") {
+      const body=await jsonBody();
+      if(body!==null && (!body || typeof body!=="object" || Array.isArray(body))) return withCors(json({error:"Send a valid cancellation request."},400),origin,allowedOrigins);
+      try {
+        const result=await cancelAgentFactoryOrder({db:env.DB,orderId:orderCancelMatch[1],reason:body?.reason||""});
+        return withCors(json(result),origin,allowedOrigins);
+      } catch(error) {
+        const message=String(error?.message||error).slice(0,220);
+        const status=/not found/i.test(message)?404:/not allowed|concurrently/i.test(message)?409:400;
+        return withCors(json({error:message},status),origin,allowedOrigins);
+      }
+    }
     if (path === "/orders" && request.method === "GET") {
       const limit=Math.max(1,Math.min(100,Number(url.searchParams.get("limit"))||50));
+      await expireAgentFactoryOrderDrafts({db:env.DB});
       const rows=await env.DB.prepare(
         "SELECT o.id,o.listing_id,o.agent_id,o.agent_version_id,o.product_title,o.customer_email,o.billing_type,o.amount_minor,o.currency,o.status,o.created_at,o.updated_at,o.expires_at,l.title AS listing_title FROM af_orders o LEFT JOIN af_listings l ON l.id=o.listing_id WHERE o.agent_id IS NOT NULL ORDER BY o.created_at DESC LIMIT ?"
       ).bind(limit).all();
