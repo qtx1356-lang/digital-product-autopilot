@@ -116,9 +116,11 @@ jobs:
           echo "Marketplace app verified."
           curl --location --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.html" -o /tmp/order-access.html
           grep -q "Access your order" /tmp/order-access.html || { echo "Buyer portal HTML marker missing"; head -c 1000 /tmp/order-access.html; exit 1; }
+          grep -q "download-button" /tmp/order-access.html || { echo "Buyer portal download control missing"; exit 1; }
           echo "Buyer portal HTML verified."
           curl --location --fail --silent --show-error "$DEPLOY_URL/agent-marketplace/order-access.js" -o /tmp/order-access.js
           grep -q "access/request" /tmp/order-access.js || { echo "Buyer portal JS marker missing"; head -c 1000 /tmp/order-access.js; exit 1; }
+          grep -q "/download" /tmp/order-access.js || { echo "Buyer package download client missing"; exit 1; }
           echo "Buyer portal JS verified."
           curl --location --fail --silent --show-error "$DEPLOY_URL/robots.txt" -o /tmp/robots.txt
           grep -q "sitemap.xml" /tmp/robots.txt || { echo "Robots sitemap marker missing"; cat /tmp/robots.txt; exit 1; }
