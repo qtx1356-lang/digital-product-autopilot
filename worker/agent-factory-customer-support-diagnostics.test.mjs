@@ -23,9 +23,9 @@ test("clamps malformed counts, status and timestamps",()=>{
   const result=buildCustomerSupportDiagnostics({
     credential:{status:"unexpected",max_runs:-1,runs_used:10,remaining_runs:9},
     usage:{total:"not-a-number",completed:99,failed:-4,latest_at:"x".repeat(41)},
-    health:{running:2,stale_running:8,oldest_stale_at:"bad\\nvalue"},
-    recent_runs:[{status:"unexpected",input_chars:999999,created_at:"bad\\nvalue"}]
-  },"bad\\nreport-date");
+    health:{running:2,stale_running:8,oldest_stale_at:"bad\nvalue"},
+    recent_runs:[{status:"unexpected",input_chars:999999,created_at:"bad\nvalue"}]
+  },"bad\nreport-date");
   assert.equal(result.credential_status,"unknown");
   assert.equal(result.quota.max_runs,0);
   assert.equal(result.quota.runs_used,0);
