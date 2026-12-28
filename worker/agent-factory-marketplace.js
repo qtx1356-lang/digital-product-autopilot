@@ -29,6 +29,16 @@ export function resolvePublishedAgentProduct({ listing, version }) {
     dataHandlingDisclosed: Array.isArray(workflow.data_handling) && workflow.data_handling.length > 0,
     toolPermissionsDisclosed: tools.length === 0 || tools.every(tool => ["read_only", "write_limited", "human_approved"].includes(tool.permission))
   };
+  const commercialTerms = normalizeAgentFactoryCommercialTerms(workflow.commercial_terms);
+  const oneTimePrice = Number(listing.one_time_price_minor || 0);
+  const monthlyPrice = Number(listing.monthly_price_minor || 0);
+  readinessChecks.pricingDisclosed = (Number.isSafeInteger(oneTimePrice) && oneTimePrice > 0) || (Number.isSafeInteger(monthlyPrice) && monthlyPrice > 0);
+  readinessChecks.licenseTermsDisclosed = Boolean(commercialTerms.license);
+  readinessChecks.supportPolicyDisclosed = Boolean(commercialTerms.support);
+  readinessChecks.updatePolicyDisclosed = Boolean(commercialTerms.updates);
+  readinessChecks.refundPolicyDisclosed = Boolean(commercialTerms.refunds);
+  readinessChecks.subscriptionCancellationDisclosed = !(Number.isSafeInteger(monthlyPrice) && monthlyPrice > 0) || Boolean(commercialTerms.cancellation);
+  readinessChecks.customerDataPolicyDisclosed = Boolean(commercialTerms.data);
   const readinessItems = Object.values(readinessChecks);
   const buyerReadiness = {
     advisoryOnly: true,
@@ -60,6 +70,7 @@ export function resolvePublishedAgentProduct({ listing, version }) {
     data_handling: boundedList(workflow.data_handling, 20, 300),
     allowed_tools: tools,
     buyer_readiness: buyerReadiness,
+    commercial_terms: commercialTerms,
     demo_endpoint: "/api/agent-marketplace/" + encodeURIComponent(String(listing.slug || "")) + "/versions/" + encodeURIComponent(resolved.version) + "/demo"
   };
 }
