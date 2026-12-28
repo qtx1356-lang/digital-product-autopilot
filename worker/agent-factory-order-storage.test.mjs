@@ -27,7 +27,7 @@ function fakeDb() {
         async run(){
           if(!sql.includes("INSERT OR IGNORE INTO af_orders")) throw new Error("Unexpected write in fake database");
           const v=this.values;
-          const key=v[10]+":"+v[11];
+          const key=v[9]+":"+v[10];
           if(!records.has(key)){
             records.set(key,{
               id:v[0],listing_id:v[1],customer_email:v[2],billing_type:v[3],amount_minor:v[4],currency:v[5],status:v[6],
