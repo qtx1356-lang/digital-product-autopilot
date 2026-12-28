@@ -16,7 +16,7 @@ test("creates a bounded customer support report from allow-listed aggregate fiel
   assert.equal(result.recent_runs[0].status,"failed");
   const serialized=JSON.stringify(result);
   for(const secret of ["af_live_secret","credential-secret","agent-secret","run-secret","private prompt","private answer","secret-error"]) assert.equal(serialized.includes(secret),false);
-  assert.deepEqual(result.excluded.length,5);
+  assert.equal(result.excluded.length,4);
 });
 
 test("clamps malformed counts, status and timestamps",()=>{
