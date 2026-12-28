@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  normalizeBuyerOrderEmail,createOpaqueBuyerOrderToken,recordBuyerOrderAccessAttempt,
-  createBuyerOrderAccessChallenge,exchangeBuyerOrderAccessChallenge,getVerifiedBuyerOrder,
+  normalizeBuyerOrderEmail,createOpaqueBuyerOrderToken,recordBuyerOrderAccessAttempt,recordBuyerOrderVerificationAttempt,
+  createBuyerOrderAccessChallenge,invalidateBuyerOrderAccessChallenge,exchangeBuyerOrderAccessChallenge,getVerifiedBuyerOrder,
   revokeBuyerOrderAccessSession
 } from "./agent-factory-buyer-access.js";
 
@@ -34,6 +34,11 @@ function fakeDb() {
         if(!old || old.window_started_at<=cutoff) state.limits.set(scopeHash,{scope_hash:scopeHash,window_started_at:windowStartedAt,attempts:1,updated_at:updatedAt});
         else state.limits.set(scopeHash,{...old,attempts:old.attempts+1,updated_at:updatedAt});
         return {meta:{changes:1}};
+      }
+      if(normalized.startsWith("UPDATE af_order_access_challenges SET invalidated_at") && normalized.includes("WHERE id=?")) {
+        const [at,id]=values; const row=state.challenges.get(id);
+        if(row && !row.consumed_at && !row.invalidated_at){row.invalidated_at=at;return {meta:{changes:1}};}
+        return {meta:{changes:0}};
       }
       if(normalized.startsWith("UPDATE af_order_access_challenges SET invalidated_at")) {
         const [at,id]=values; let changes=0;
@@ -147,6 +152,22 @@ test("challenge is bound to the exact order email and stores only token/email di
   assert.notEqual(saved.email_scope_hash,email);
   assert.equal(saved.expires_at,"2026-12-28T10:15:00.000Z");
   assert.equal(Object.hasOwn(saved,"customer_email"),false);
+});
+
+test("verification attempts are independently rate limited by hashed IP and order",async()=>{
+  const db=fakeDb();
+  let result;
+  for(let i=0;i<12;i++) result=await recordBuyerOrderVerificationAttempt({db,orderId,ipAddress:"203.0.113.9",pepper,now});
+  assert.equal(result.allowed,true);
+  result=await recordBuyerOrderVerificationAttempt({db,orderId,ipAddress:"203.0.113.9",pepper,now});
+  assert.equal(result.allowed,false);
+});
+
+test("failed email delivery can invalidate an unconsumed challenge",async()=>{
+  const db=fakeDb(),token=createOpaqueBuyerOrderToken();
+  const challenge=await createBuyerOrderAccessChallenge({db,orderId,email,token,pepper,now});
+  assert.equal(await invalidateBuyerOrderAccessChallenge({db,challengeId:challenge.challengeId,now}),true);
+  assert.equal((await exchangeBuyerOrderAccessChallenge({db,orderId,token,pepper,now})).authenticated,false);
 });
 
 test("challenge exchange is single-use and creates a buyer session scoped to one order",async()=>{

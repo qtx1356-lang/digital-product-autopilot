@@ -63,6 +63,32 @@ export async function recordBuyerOrderAccessAttempt({db,orderId,email,ipAddress,
   return {allowed:attempts.every(count=>count<=Math.max(1,Math.min(20,Number(maxAttempts)||5))),attempts};
 }
 
+export async function recordBuyerOrderVerificationAttempt({db,orderId,ipAddress,pepper,now=new Date().toISOString(),windowSeconds=900,maxAttempts=12}) {
+  if(!db?.prepare || typeof db.batch!=="function") throw new Error("Buyer access storage is unavailable.");
+  assertPepper(pepper);
+  const id=clean(orderId,80);
+  if(!ORDER_ID_PATTERN.test(id)) throw new Error("A valid order ID is required.");
+  const ip=clean(ipAddress,128) || "unknown";
+  const windowStart=new Date(Date.parse(now)-Math.max(60,Math.min(3600,Number(windowSeconds)||900))*1000).toISOString();
+  const scopes=["verify-ip:"+ip,"verify-order:"+id];
+  const hashes=await Promise.all(scopes.map(scope=>hmacHex(pepper,"agent-factory-buyer-access-rate:v1:"+scope)));
+  const statements=[];
+  for(const hash of hashes) {
+    statements.push(db.prepare(`
+      INSERT INTO af_order_access_rate_limits(scope_hash,window_started_at,attempts,updated_at)
+      VALUES(?,?,1,?)
+      ON CONFLICT(scope_hash) DO UPDATE SET
+        attempts=CASE WHEN af_order_access_rate_limits.window_started_at <= ? THEN 1 ELSE af_order_access_rate_limits.attempts+1 END,
+        window_started_at=CASE WHEN af_order_access_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE af_order_access_rate_limits.window_started_at END,
+        updated_at=excluded.updated_at
+    `).bind(hash,now,now,windowStart,windowStart));
+    statements.push(db.prepare("SELECT attempts FROM af_order_access_rate_limits WHERE scope_hash=? LIMIT 1").bind(hash));
+  }
+  const results=await db.batch(statements);
+  const attempts=[1,3].map(index=>Number(results?.[index]?.results?.[0]?.attempts)||0);
+  return {allowed:attempts.every(count=>count<=Math.max(1,Math.min(30,Number(maxAttempts)||12))),attempts};
+}
+
 export async function createBuyerOrderAccessChallenge({db,orderId,email,token,pepper,now=new Date().toISOString(),ttlSeconds=900}) {
   if(!db?.prepare || typeof db.batch!=="function") throw new Error("Buyer access storage is unavailable.");
   assertPepper(pepper);
@@ -84,6 +110,15 @@ export async function createBuyerOrderAccessChallenge({db,orderId,email,token,pe
       .bind(challengeId,id,emailScopeHash,tokenHash,now,expiresAt)
   ]);
   return {created:true,challengeId,expiresAt};
+}
+
+export async function invalidateBuyerOrderAccessChallenge({db,challengeId,now=new Date().toISOString()}) {
+  if(!db?.prepare) throw new Error("Buyer access storage is unavailable.");
+  const id=clean(challengeId,80);
+  if(!id) return false;
+  const result=await db.prepare("UPDATE af_order_access_challenges SET invalidated_at=? WHERE id=? AND consumed_at IS NULL AND invalidated_at IS NULL")
+    .bind(now,id).run();
+  return Number(result?.meta?.changes ?? result?.changes ?? 0)===1;
 }
 
 export async function exchangeBuyerOrderAccessChallenge({db,orderId,token,pepper,now=new Date().toISOString(),sessionTtlSeconds=43200}) {

@@ -79,6 +79,8 @@ on:
       - "worker/migrations/0028_agent_factory_oauth_vault.sql"
       - "worker/migrations/0023_agent_marketplace_interest.sql"
       - "public/agent-marketplace/product.html"
+      - "public/agent-marketplace/order-access.html"
+      - "public/agent-marketplace/order-access.js"
       - "public/agent-marketplace/seo.js"
       - "public/agent-marketplace/seo.test.mjs"
       - "scripts/generate-agent-marketplace-sitemap.mjs"
@@ -172,6 +174,8 @@ on:
       - "public/agent-marketplace/app.js"
       - "public/agent-marketplace/styles.css"
       - "public/agent-marketplace/product.html"
+      - "public/agent-marketplace/order-access.html"
+      - "public/agent-marketplace/order-access.js"
       - "public/agent-marketplace/product.js"
       - "public/agent-marketplace/seo.js"
       - "public/agent-marketplace/seo.test.mjs"
@@ -340,6 +344,7 @@ jobs:
           test -s worker/migrations/0025_agent_factory_promotion_queue.sql
           test -s worker/migrations/0023_agent_marketplace_interest.sql
           node --check public/agent-marketplace/app.js
+          node --check public/agent-marketplace/order-access.js
           node --experimental-default-type=module --check public/agent-marketplace/product.js
           node --experimental-default-type=module --check public/agent-marketplace/buyer-readiness.js
           node --experimental-default-type=module --test public/agent-marketplace/buyer-readiness.test.mjs

@@ -10,6 +10,7 @@ binding = "CF_VERSION_METADATA"
 [vars]
 ENVIRONMENT = "preview"
 ALLOWED_ORIGIN = "https://businessfix-ai-preview.pages.dev"
+AGENT_FACTORY_BUYER_PORTAL_URL = "https://businessfix-ai-preview.pages.dev/agent-marketplace/order-access.html"
 AI_MODEL = "@cf/zai-org/glm-4.7-flash"
 
 [[d1_databases]]
@@ -17,6 +18,9 @@ binding = "DB"
 database_name = "businessfix-ai-db"
 database_id = "b74e1ea4-5970-4e9f-85c8-980281c6ab9e"
 migrations_dir = "worker/migrations"
+
+[[send_email]]
+name = "EMAIL"
 
 [assets]
 directory = "./public"

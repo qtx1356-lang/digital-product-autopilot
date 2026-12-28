@@ -46,6 +46,11 @@ import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-histor
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
 import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder, getAgentFactoryOrderDetail } from "./agent-factory-order-lifecycle.js";
+import {
+  normalizeBuyerOrderEmail,createOpaqueBuyerOrderToken,recordBuyerOrderAccessAttempt,recordBuyerOrderVerificationAttempt,
+  createBuyerOrderAccessChallenge,invalidateBuyerOrderAccessChallenge,exchangeBuyerOrderAccessChallenge,
+  getVerifiedBuyerOrder,revokeBuyerOrderAccessSession
+} from "./agent-factory-buyer-access.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -3476,6 +3481,128 @@ export default {
 
     const ownerToken = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
     const ownerOk = !!env.SESSION_SIGNING_KEY && await verifySession(ownerToken, env.SESSION_SIGNING_KEY);
+    const buyerOrderRequestMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/request$/);
+    const buyerOrderVerifyMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/verify$/);
+    const buyerOrderRevokeMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})\/access\/revoke$/);
+    const buyerOrderDetailMatch=url.pathname.match(/^\/api\/agent-marketplace\/orders\/([A-Za-z0-9_-]{8,80})$/);
+    const privateBuyerJson=(data,status=200)=>{
+      const response=withCors(json(data,status),origin,allowedOrigins);
+      response.headers.set("cache-control","no-store, private");
+      return response;
+    };
+    if(buyerOrderRequestMatch && request.method==="POST") {
+      if(!env.DB || !env.EMAIL?.send || !env.AGENT_FACTORY_EMAIL_FROM || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
+        return privateBuyerJson({error:"Buyer email verification is not configured yet."},503);
+      }
+      const sender=String(env.AGENT_FACTORY_EMAIL_FROM).trim();
+      if(sender.length>254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(sender)) {
+        return privateBuyerJson({error:"Buyer email verification is not configured yet."},503);
+      }
+      let portalUrl;
+      try { portalUrl=new URL(String(env.AGENT_FACTORY_BUYER_PORTAL_URL||"")); } catch {}
+      if(!portalUrl || portalUrl.protocol!=="https:" || !allowedOrigins.has(portalUrl.origin) ||
+        !portalUrl.pathname.endsWith("/agent-marketplace/order-access.html") || portalUrl.search || portalUrl.hash) {
+        return privateBuyerJson({error:"Buyer email verification is not configured yet."},503);
+      }
+      const declaredLength=Number(request.headers.get("Content-Length")||0);
+      if(declaredLength>2048) return privateBuyerJson({error:"Request is too large."},413);
+      let body;
+      try {
+        const raw=await request.text();
+        if(raw.length>2048) return privateBuyerJson({error:"Request is too large."},413);
+        body=JSON.parse(raw);
+      } catch {
+        return privateBuyerJson({error:"Send a valid email address."},400);
+      }
+      let email;
+      try { email=normalizeBuyerOrderEmail(body?.email); }
+      catch { return privateBuyerJson({error:"Send a valid email address."},400); }
+      const clientIp=request.headers.get("CF-Connecting-IP")||"";
+      if(!clientIp) return privateBuyerJson({error:"Unable to establish a safe request session. Please retry."},503);
+      const pepper=String(env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+      const rate=await recordBuyerOrderAccessAttempt({db:env.DB,orderId:buyerOrderRequestMatch[1],email,ipAddress:clientIp,pepper});
+      if(!rate.allowed) return privateBuyerJson({error:"Too many access requests. Please try again later."},429);
+      const token=createOpaqueBuyerOrderToken();
+      const challenge=await createBuyerOrderAccessChallenge({
+        db:env.DB,orderId:buyerOrderRequestMatch[1],email,token,pepper
+      });
+      if(challenge.created) {
+        portalUrl.searchParams.set("orderId",buyerOrderRequestMatch[1]);
+        portalUrl.hash=new URLSearchParams({token}).toString();
+        const link=portalUrl.toString();
+        const emailText=[
+          "A secure sign-in link was requested for an AI Agent Factory marketplace order.",
+          "",
+          "Open this link to view the order. It expires in 15 minutes and can be used once:",
+          link,
+          "",
+          "If you did not request this link, you can ignore this email. Do not forward or share it."
+        ].join("\n");
+        ctx.waitUntil((async()=>{
+          try {
+            const sent=await env.EMAIL.send({
+              from:sender,
+              to:email,
+              subject:"Your AI Agent Factory order access link",
+              text:emailText
+            });
+            if(!sent?.messageId) throw new Error("Email service did not accept the message.");
+          } catch(error) {
+            await invalidateBuyerOrderAccessChallenge({db:env.DB,challengeId:challenge.challengeId}).catch(()=>false);
+            console.error("agent_factory_buyer_access_email_failed",String(error?.code||"send_failed").slice(0,80));
+          }
+        })());
+      }
+      return privateBuyerJson({ok:true,message:"If the order details match and email delivery is available, a secure access link will be sent."},202);
+    }
+    if(buyerOrderVerifyMatch && request.method==="POST") {
+      if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
+        return privateBuyerJson({error:"Buyer order access is temporarily unavailable."},503);
+      }
+      const declaredLength=Number(request.headers.get("Content-Length")||0);
+      if(declaredLength>2048) return privateBuyerJson({error:"Request is too large."},413);
+      let body;
+      try {
+        const raw=await request.text();
+        if(raw.length>2048) return privateBuyerJson({error:"Request is too large."},413);
+        body=JSON.parse(raw);
+      } catch {
+        return privateBuyerJson({error:"The verification link is invalid or expired."},401);
+      }
+      const clientIp=request.headers.get("CF-Connecting-IP")||"";
+      if(!clientIp) return privateBuyerJson({error:"Unable to establish a safe request session. Please retry."},503);
+      const pepper=String(env.AGENT_FACTORY_CREDENTIAL_PEPPER);
+      const rate=await recordBuyerOrderVerificationAttempt({db:env.DB,orderId:buyerOrderVerifyMatch[1],ipAddress:clientIp,pepper});
+      if(!rate.allowed) return privateBuyerJson({error:"Too many verification attempts. Request a new access link later."},429);
+      const result=await exchangeBuyerOrderAccessChallenge({
+        db:env.DB,orderId:buyerOrderVerifyMatch[1],token:body?.token,pepper
+      });
+      if(!result.authenticated) return privateBuyerJson({error:"The verification link is invalid or expired."},401);
+      return privateBuyerJson({sessionToken:result.sessionToken,expiresAt:result.expiresAt});
+    }
+    if(buyerOrderDetailMatch && request.method==="GET") {
+      if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
+        return privateBuyerJson({error:"Order access is unavailable or expired."},404);
+      }
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      const result=await getVerifiedBuyerOrder({
+        db:env.DB,orderId:buyerOrderDetailMatch[1],sessionToken:bearer,pepper:String(env.AGENT_FACTORY_CREDENTIAL_PEPPER)
+      });
+      if(!result) return privateBuyerJson({error:"Order access is unavailable or expired."},404);
+      return privateBuyerJson(result);
+    }
+    if(buyerOrderRevokeMatch && request.method==="POST") {
+      if(!env.DB || !env.AGENT_FACTORY_CREDENTIAL_PEPPER || String(env.AGENT_FACTORY_CREDENTIAL_PEPPER).length<32) {
+        return privateBuyerJson({error:"Order access is unavailable or expired."},404);
+      }
+      const bearer=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").trim();
+      const revoked=await revokeBuyerOrderAccessSession({
+        db:env.DB,orderId:buyerOrderRevokeMatch[1],sessionToken:bearer,pepper:String(env.AGENT_FACTORY_CREDENTIAL_PEPPER)
+      });
+      if(!revoked) return privateBuyerJson({error:"Order access is unavailable or expired."},404);
+      return privateBuyerJson({revoked:true});
+    }
+
     const publicInterestMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/interest$/i);
     if (publicInterestMatch && request.method === "POST") {
       if (!env.DB || !env.SESSION_SIGNING_KEY) return withCors(json({ error: "Launch notifications are temporarily unavailable." },503),origin,allowedOrigins);
