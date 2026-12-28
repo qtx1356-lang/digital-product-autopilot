@@ -74,14 +74,14 @@ export async function recordBuyerOrderVerificationAttempt({db,orderId,ipAddress,
   const hashes=await Promise.all(scopes.map(scope=>hmacHex(pepper,"agent-factory-buyer-access-rate:v1:"+scope)));
   const statements=[];
   for(const hash of hashes) {
-    statements.push(db.prepare(\`
+    statements.push(db.prepare(`
       INSERT INTO af_order_access_rate_limits(scope_hash,window_started_at,attempts,updated_at)
       VALUES(?,?,1,?)
       ON CONFLICT(scope_hash) DO UPDATE SET
         attempts=CASE WHEN af_order_access_rate_limits.window_started_at <= ? THEN 1 ELSE af_order_access_rate_limits.attempts+1 END,
         window_started_at=CASE WHEN af_order_access_rate_limits.window_started_at <= ? THEN excluded.window_started_at ELSE af_order_access_rate_limits.window_started_at END,
         updated_at=excluded.updated_at
-    \`).bind(hash,now,now,windowStart,windowStart));
+    `).bind(hash,now,now,windowStart,windowStart));
     statements.push(db.prepare("SELECT attempts FROM af_order_access_rate_limits WHERE scope_hash=? LIMIT 1").bind(hash));
   }
   const results=await db.batch(statements);
