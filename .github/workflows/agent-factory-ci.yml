@@ -26,6 +26,9 @@ on:
       - "worker/agent-factory-commercial-terms.js"
       - "worker/agent-factory-orders.js"
       - "worker/agent-factory-orders.test.mjs"
+      - "worker/agent-factory-order-storage.js"
+      - "worker/agent-factory-order-storage.test.mjs"
+      - "worker/migrations/0035_agent_factory_order_drafts.sql"
       - "worker/agent-factory-marketplace.js"
       - "worker/agent-factory-marketplace.test.mjs"
       - "worker/agent-factory-interest.js"
@@ -149,6 +152,9 @@ on:
       - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/index.js"
+      - "worker/agent-factory-order-storage.js"
+      - "worker/agent-factory-order-storage.test.mjs"
+      - "worker/migrations/0035_agent_factory_order_drafts.sql"
       - "worker/agent-factory-public-demo.js"
       - "worker/agent-factory-public-demo.test.mjs"
       - "worker/agent-factory-commercial-terms.js"
@@ -281,6 +287,9 @@ jobs:
           node --check worker/agent-factory-commercial-terms.js
           node --check worker/agent-factory-orders.js
           node --experimental-default-type=module --test worker/agent-factory-orders.test.mjs
+          node --check worker/agent-factory-order-storage.js
+          node --experimental-default-type=module --test worker/agent-factory-order-storage.test.mjs
+          test -s worker/migrations/0035_agent_factory_order_drafts.sql
           node --check worker/agent-factory-marketplace.js
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
           node --check worker/agent-factory-interest.js
