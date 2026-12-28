@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
+import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
 
 const credential = {
   id:"credential-1",agent_id:"agent-1",agent_version_id:"version-1",label:"Customer API",
@@ -74,4 +75,18 @@ test("customer health projection clamps counts and exposes no execution identifi
   assert.equal(result.health.oldest_stale_at,"2026-12-25T00:00:00Z");
   assert.equal(JSON.stringify(result).includes("credential-1"),false);
   assert.equal(JSON.stringify(result).includes("agent-1"),false);
+});
+
+
+test("customer history returns bounded allow-listed metadata and never exposes IDs or raw errors", () => {
+  const result=buildCustomerSelfServiceHistory({rows:[
+    {id:"private-run-id",status:"failed",input_chars:99999,error_text:"execution_timeout",created_at:"2026-12-28T01:00:00Z",output_json:"private output"},
+    {id:"another-id",status:"completed",input_chars:42,error_text:"provider response with private data",created_at:"2026-12-28T00:00:00Z"}
+  ]});
+  assert.equal(result.length,2);
+  assert.deepEqual(result[0],{status:"failed",input_chars:4000,created_at:"2026-12-28T01:00:00Z",diagnostic:"The execution exceeded its runtime deadline."});
+  assert.equal(result[1].diagnostic,null);
+  assert.equal(JSON.stringify(result).includes("private-run-id"),false);
+  assert.equal(JSON.stringify(result).includes("provider response"),false);
+  assert.equal(JSON.stringify(result).includes("private output"),false);
 });
