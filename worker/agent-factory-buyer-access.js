@@ -24,7 +24,7 @@ function assertPepper(pepper) {
 }
 
 export function normalizeBuyerOrderEmail(value) {
-  const email=clean(value,254).toLowerCase();
+  const email=String(value ?? "").trim().toLowerCase();
   if(email.length>254 || !EMAIL_PATTERN.test(email)) throw new Error("A valid buyer email address is required.");
   return email;
 }
