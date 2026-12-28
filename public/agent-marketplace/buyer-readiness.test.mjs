@@ -9,14 +9,16 @@ test("builds a complete seven-item disclosure checklist from known boolean check
       productSummaryPresent: true, workflowStepsPresent: true,
       requiredInputsDisclosed: true, limitationsDisclosed: true,
       approvalPointsDisclosed: true, dataHandlingDisclosed: true,
-      toolPermissionsDisclosed: true, unrecognizedFutureCheck: false
+      toolPermissionsDisclosed: true, pricingDisclosed: true, licenseTermsDisclosed: true,
+      supportPolicyDisclosed: true, updatePolicyDisclosed: true, refundPolicyDisclosed: true,
+      subscriptionCancellationDisclosed: true, customerDataPolicyDisclosed: true, unrecognizedFutureCheck: false
     }
   });
-  assert.equal(result.completed, 7);
-  assert.equal(result.total, 7);
+  assert.equal(result.completed, 14);
+  assert.equal(result.total, 14);
   assert.equal(result.status, "details_disclosed");
-  assert.equal(result.scoreLabel, "7/7 disclosures present");
-  assert.equal(result.items.length, 7);
+  assert.equal(result.scoreLabel, "14/14 disclosures present");
+  assert.equal(result.items.length, 14);
 });
 
 test("marks missing or false disclosures without treating unknown values as complete", () => {

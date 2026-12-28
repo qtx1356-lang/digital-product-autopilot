@@ -23,6 +23,7 @@ on:
       - "worker/agent-factory-certification.js"
       - "worker/agent-factory-certification.test.mjs"
       - "worker/agent-factory-public-demo.js"
+      - "worker/agent-factory-commercial-terms.js"
       - "worker/agent-factory-marketplace.js"
       - "worker/agent-factory-marketplace.test.mjs"
       - "worker/agent-factory-interest.js"
@@ -148,6 +149,7 @@ on:
       - "worker/index.js"
       - "worker/agent-factory-public-demo.js"
       - "worker/agent-factory-public-demo.test.mjs"
+      - "worker/agent-factory-commercial-terms.js"
       - "worker/agent-factory-marketplace.js"
       - "worker/agent-factory-marketplace.test.mjs"
       - "public/agent-marketplace/app.js"
@@ -274,6 +276,7 @@ jobs:
           test -s worker/migrations/0022_agent_customer_execution_idempotency.sql
           node --check worker/agent-factory-public-demo.js
           node --experimental-default-type=module --test worker/agent-factory-public-demo.test.mjs
+          node --check worker/agent-factory-commercial-terms.js
           node --check worker/agent-factory-marketplace.js
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
           node --check worker/agent-factory-interest.js

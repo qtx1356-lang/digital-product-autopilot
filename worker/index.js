@@ -43,6 +43,7 @@ import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
 import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
+import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { buildCustomerAgentDownload } from "./agent-factory-customer-download.js";
 import { listCustomerAgentUpdates, upgradeCustomerAgentVersion } from "./agent-factory-customer-upgrades.js";
 import { mergePublicSearchResults } from "./public-search-results.js";
@@ -2243,7 +2244,7 @@ async function processAgentFactoryQueue(env, limit = 2) {
       if (first < 0 || last <= first) throw new Error("Model did not return a JSON product specification.");
       const spec = JSON.parse(raw.slice(first, last + 1));
       const review = reviewAgentFactorySpecification(spec);
-      const workflow = { ...spec, workflowDraft: String(input.workflowDraft || "") };
+      const workflow = { ...spec, workflowDraft: String(input.workflowDraft || ""), commercial_terms: normalizeAgentFactoryCommercialTerms(input.commercialTerms) };
       const tools = review.allowedTools;
       const safety = {
         ownerReviewRequired: true,
@@ -2467,7 +2468,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const id = crypto.randomUUID(), runId = crypto.randomUUID();
       const oneTime = Math.max(0, Math.round(Number(body?.oneTimePriceMinor) || 0));
       const monthly = Math.max(0, Math.round(Number(body?.monthlyPriceMinor) || 0));
-      const input = { workflowDraft: String(body?.workflow || "").slice(0,1800), safetyDraft: String(body?.safety || "").slice(0,1800), billing: String(body?.billing || "both"), oneTimePriceMinor: oneTime, monthlyPriceMinor: monthly };
+      const input = { workflowDraft: String(body?.workflow || "").slice(0,1800), safetyDraft: String(body?.safety || "").slice(0,1800), billing: String(body?.billing || "both"), oneTimePriceMinor: oneTime, monthlyPriceMinor: monthly, commercialTerms: normalizeAgentFactoryCommercialTerms(body?.commercialTerms) };
       await env.DB.batch([
         env.DB.prepare("INSERT INTO af_agents (id,name,slug,category,description,target_customer,one_time_price_minor,monthly_price_minor,status) VALUES (?,?,?,?,?,?,?,?, 'queued')").bind(id,name,slug,category,description,audience,oneTime,monthly),
         env.DB.prepare("INSERT INTO af_build_runs (id,agent_id,stage,status,input_json) VALUES (?,?,'product_spec','queued',?)").bind(runId,id,JSON.stringify(input))
