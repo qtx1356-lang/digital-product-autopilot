@@ -50,5 +50,5 @@ BEGIN
 END;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_af_orders_provider_reference_unique
-  ON af_orders(payment_provider,provider_reference)
+  ON af_orders(LOWER(payment_provider),provider_reference)
   WHERE provider_reference IS NOT NULL AND payment_provider <> 'not_selected';
