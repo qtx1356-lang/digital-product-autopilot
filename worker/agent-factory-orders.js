@@ -21,7 +21,7 @@ export function buildAgentFactoryOrderSnapshot({ listing, version, customerEmail
     throw new Error("The order must reference the exact immutable release pinned to the published listing.");
   }
   const email = cleanText(customerEmail,254);
-  if (email.length > 254 || !/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$/.test(email)) throw new Error("A valid buyer email address is required.");
+  if (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) throw new Error("A valid buyer email address is required.");
   const type = String(billingType || "");
   if (!["one_time","subscription"].includes(type)) throw new Error("Choose a supported billing type.");
   const rawAmount = type === "one_time" ? listing.one_time_price_minor : listing.monthly_price_minor;
