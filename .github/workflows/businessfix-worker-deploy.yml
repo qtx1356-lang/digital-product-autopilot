@@ -39,6 +39,7 @@ jobs:
           node --check worker/agent-factory-order-storage.js
           node --check worker/agent-factory-order-lifecycle.js
           test -s worker/migrations/0035_agent_factory_order_drafts.sql
+          test -s worker/migrations/0036_agent_factory_order_audit_history.sql
           echo "Password-change endpoint and dashboard controls are present."
 
       - name: Set up Node.js
@@ -86,8 +87,14 @@ jobs:
           echo "$response" | grep -q '"service":"businessfix-ai-api"'
           status="$(curl --silent --show-error --output /tmp/agent-factory-auth-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/overview)"
           test "$status" = "401"
+          orders_status="$(curl --silent --show-error --output /tmp/agent-factory-orders-auth-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/orders)"
+          test "$orders_status" = "401"
+          order_detail_status="$(curl --silent --show-error --output /tmp/agent-factory-order-detail-auth-check.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/orders/order-smoke-test)"
+          test "$order_detail_status" = "401"
+          order_cancel_status="$(curl --silent --show-error --output /tmp/agent-factory-order-cancel-auth-check.json --write-out '%{http_code}' -X POST -H 'content-type: application/json' --data '{}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-factory/orders/order-smoke-test/cancel)"
+          test "$order_cancel_status" = "401"
                     catalogue_status="$(curl --silent --show-error --output /tmp/agent-marketplace-catalogue.json --write-out '%{http_code}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/listings)"
           test "$catalogue_status" = "200"
           demo_status="$(curl --silent --show-error --output /tmp/agent-marketplace-demo-check.json --write-out '%{http_code}' -X POST -H 'content-type: application/json' --data '{"input":"smoke test"}' https://businessfix-ai-api.sanjivsinha06.workers.dev/api/agent-marketplace/smoke-test-missing/demo)"
           test "$demo_status" = "404"
-                    echo "BusinessFix health, Agent Factory authentication, public catalogue and public demo route checks passed."
+                    echo "BusinessFix health, Agent Factory order and workspace authentication, public catalogue and public demo route checks passed."
