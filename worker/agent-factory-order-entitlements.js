@@ -192,7 +192,7 @@ export async function buildAgentFactoryOrderEntitlementDownload({
     "a.id AS artifact_id,a.agent_id AS artifact_agent_id,a.version AS artifact_version," +
     "a.artifact_type,a.object_key,a.size_bytes,a.sha256,a.etag " +
     "FROM af_orders o " +
-    "JOIN af_order_entitlements e ON e.order_id=o.id AND e.status='active' " +
+    "JOIN af_order_entitlements e ON e.order_id=o.id AND e.status='active' AND e.agent_id=o.agent_id AND e.agent_version_id=o.agent_version_id AND e.billing_type=o.billing_type " +
     "JOIN af_agent_versions v ON v.id=o.agent_version_id AND v.agent_id=o.agent_id " +
     "LEFT JOIN af_agent_artifacts a ON a.agent_version_id=v.id AND a.artifact_type='package_zip' " +
     "WHERE o.id=? AND o.status='paid' AND o.billing_type='one_time' LIMIT 1"
