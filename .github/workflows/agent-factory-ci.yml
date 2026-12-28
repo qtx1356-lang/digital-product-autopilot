@@ -25,6 +25,9 @@ on:
       - "worker/agent-factory-public-demo.js"
       - "worker/agent-factory-commercial-terms.js"
       - "worker/agent-factory-orders.js"
+      - "worker/agent-factory-order-entitlements.js"
+      - "worker/agent-factory-order-entitlements.test.mjs"
+      - "worker/migrations/0038_agent_factory_order_entitlements.sql"
       - "worker/agent-factory-orders.test.mjs"
       - "worker/agent-factory-order-storage.js"
       - "worker/agent-factory-buyer-access.js"
@@ -305,6 +308,9 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-order-lifecycle.test.mjs
           node --check worker/agent-factory-buyer-access.js
           node --experimental-default-type=module --test worker/agent-factory-buyer-access.test.mjs
+          node --check worker/agent-factory-order-entitlements.js
+          node --experimental-default-type=module --test worker/agent-factory-order-entitlements.test.mjs
+          test -s worker/migrations/0038_agent_factory_order_entitlements.sql
           test -s worker/migrations/0037_agent_factory_buyer_access.sql
           test -s worker/migrations/0035_agent_factory_order_drafts.sql
           node --check worker/agent-factory-marketplace.js
