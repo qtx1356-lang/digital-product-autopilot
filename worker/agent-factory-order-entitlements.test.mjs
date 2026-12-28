@@ -223,7 +223,7 @@ test("entitlement lookup is order-scoped",async()=>{
 });
 
 
-async function buyerSessionDb({entitlementStatus="active",authorized=true}={}) {
+async function buyerSessionDb({entitlementStatus="active",authorized=true,artifact=false}={}) {
   const pepper="buyer-access-pepper-for-download-tests-at-least-32";
   const email="buyer@example.com";
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
@@ -238,7 +238,8 @@ async function buyerSessionDb({entitlementStatus="active",authorized=true}={}) {
   const release={
     agent_id:"agent-123456",agent_version_id:"version-123456",version:"1.2.0",
     snapshot_json:JSON.stringify({package:{name:"Research Helper",files:[{path:"README.md",content:"ok"}]}}),
-    artifact_id:null
+    artifact_id:artifact?"artifact-123":null,artifact_agent_id:"agent-123456",artifact_version:"1.2.0",
+    artifact_type:"package_zip",object_key:"packages/agent-123456/1.2.0.zip",size_bytes:4,sha256:"d".repeat(64),etag:"etag-123"
   };
   const db={
     prepare(sql){
@@ -261,6 +262,19 @@ async function buyerSessionDb({entitlementStatus="active",authorized=true}={}) {
   };
   return {db,pepper};
 }
+
+test("paid buyer download prefers a verified immutable R2 artifact",async()=>{
+  const {db,pepper}=await buyerSessionDb({artifact:true});
+  let readArgs;
+  const download=await buildAgentFactoryOrderEntitlementDownload({
+    db,orderId,sessionToken:"A".repeat(43),pepper,artifactBucket:{},
+    readArtifact:async(bucket,expected)=>{readArgs={bucket,expected};return {bytes:new Uint8Array([80,75,3,4]),etag:"etag-verified"};},
+    buildAgentPackageZip:async()=>{throw new Error("snapshot fallback should not be used");}
+  });
+  assert.equal(download.storage,"r2_verified");
+  assert.equal(download.etag,"etag-verified");
+  assert.equal(readArgs.expected.object_key,"packages/agent-123456/1.2.0.zip");
+});
 
 test("paid buyer download requires a valid buyer session and active entitlement",async()=>{
   const {db,pepper}=await buyerSessionDb();
