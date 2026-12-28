@@ -5,7 +5,14 @@ const CHECKS = [
   ["limitationsDisclosed", "Limitations"],
   ["approvalPointsDisclosed", "Human approval points"],
   ["dataHandlingDisclosed", "Data handling"],
-  ["toolPermissionsDisclosed", "Tool permission levels"]
+  ["toolPermissionsDisclosed", "Tool permission levels"],
+  ["pricingDisclosed", "Price and billing model"],
+  ["licenseTermsDisclosed", "License and permitted use"],
+  ["supportPolicyDisclosed", "Customer support policy"],
+  ["updatePolicyDisclosed", "Updates and maintenance policy"],
+  ["refundPolicyDisclosed", "Refund policy"],
+  ["subscriptionCancellationDisclosed", "Subscription cancellation terms"],
+  ["customerDataPolicyDisclosed", "Customer data, retention and deletion"]
 ];
 
 export function buildBuyerReadinessViewModel(readiness) {
