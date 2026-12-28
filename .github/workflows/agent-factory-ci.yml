@@ -292,6 +292,7 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-orders.test.mjs
           node --check worker/agent-factory-order-storage.js
           node --experimental-default-type=module --test worker/agent-factory-order-storage.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-order-lifecycle.test.mjs
           test -s worker/migrations/0035_agent_factory_order_drafts.sql
           node --check worker/agent-factory-marketplace.js
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
