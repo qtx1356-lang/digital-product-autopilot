@@ -27,6 +27,7 @@ function fakeDb() {
   function statement(sql,values=[]) {
     const normalized=sql.replace(/\s+/g," ").trim();
     const run=async()=>{
+      if(normalized.startsWith("SELECT attempts FROM af_order_access_rate_limits")) return {results:[state.limits.get(values[0])].filter(Boolean)};
       if(normalized.startsWith("INSERT INTO af_order_access_rate_limits")) {
         const [scopeHash,windowStartedAt,updatedAt,cutoff,resetStart]=values;
         const old=state.limits.get(scopeHash);
