@@ -35,7 +35,7 @@ export async function createAgentFactoryOrderDraft({ db, listingId, customerEmai
   const listingKey = clean(listingId,80);
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(listingKey)) throw new Error("A valid marketplace listing ID is required.");
   const email = clean(customerEmail,254).toLowerCase();
-  if (!/^[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@<>]{2,}$/.test(email)) throw new Error("A valid buyer email address is required.");
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(email)) throw new Error("A valid buyer email address is required.");
   const key = clean(idempotencyKey,128);
   if (key.length < 16 || !/^[A-Za-z0-9._:-]+$/.test(key)) throw new Error("A valid idempotency key is required.");
 
