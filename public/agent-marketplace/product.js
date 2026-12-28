@@ -81,7 +81,7 @@ import { buildBuyerReadinessViewModel } from "./buyer-readiness.js";
     $("product-published").textContent=data.published_at?"Published "+new Date(data.published_at).toLocaleDateString("en-IN"):"Published release";
     $("product-version-id").textContent="Release ID: "+String(data.version_id||"").slice(0,12);
     $("product-price").textContent=[data.one_time_price_minor?money(data.one_time_price_minor)+" one-time":"",data.monthly_price_minor?money(data.monthly_price_minor)+"/month":""].filter(Boolean).join(" · ")||"Price not set";
-    $("product-price-note").textContent=data.currency==="INR"?"Prices shown in Indian rupees.":"Currency: "+(data.currency||"INR");
+    $("product-price-note").textContent=(data.currency==="INR"?"Prices shown in Indian rupees.":"Currency: "+(data.currency||"INR"))+" Prices are informational only; checkout is not available.";
     $("product-description").textContent=data.description||"A focused AI workflow.";
     $("product-purpose").textContent=data.product_summary||"";
     $("product-customer").textContent=data.target_customer?"Designed for: "+data.target_customer:"";
