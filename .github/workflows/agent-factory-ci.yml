@@ -24,6 +24,8 @@ on:
       - "worker/agent-factory-certification.test.mjs"
       - "worker/agent-factory-public-demo.js"
       - "worker/agent-factory-commercial-terms.js"
+      - "worker/agent-factory-orders.js"
+      - "worker/agent-factory-orders.test.mjs"
       - "worker/agent-factory-marketplace.js"
       - "worker/agent-factory-marketplace.test.mjs"
       - "worker/agent-factory-interest.js"
@@ -277,6 +279,8 @@ jobs:
           node --check worker/agent-factory-public-demo.js
           node --experimental-default-type=module --test worker/agent-factory-public-demo.test.mjs
           node --check worker/agent-factory-commercial-terms.js
+          node --check worker/agent-factory-orders.js
+          node --experimental-default-type=module --test worker/agent-factory-orders.test.mjs
           node --check worker/agent-factory-marketplace.js
           node --experimental-default-type=module --test worker/agent-factory-marketplace.test.mjs
           node --check worker/agent-factory-interest.js
