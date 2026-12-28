@@ -29,6 +29,8 @@
       <input id="access-token" name="token" type="password" required autocomplete="off" spellcheck="false" placeholder="af_live_…">
       <p class="muted">Your credential is used only for this page session. It is not saved in browser storage. Do not share it with anyone.</p>
       <button id="usage-button" type="button">Check usage</button>
+      <button id="support-diagnostics-button" class="hidden" type="button">Copy support diagnostics</button>
+      <p class="muted">Support diagnostics contain only usage counts, execution statuses and timestamps. They exclude your credential, task text and agent responses. Nothing is uploaded or sent automatically.</p>
       <button id="download-button" type="button">Download my agent package (.zip)</button>
       <button id="updates-button" type="button">Check for agent updates</button>
       <section id="updates-panel" class="output hidden" aria-live="polite"></section>
@@ -49,6 +51,6 @@
   </section>
   <p class="muted">Prototype runtime: public web search is read-only and calculation is local. The agent cannot send messages, publish content, access payment systems or perform external write actions.</p>
 </main>
-<script src="customer.js"></script>
+<script type="module" src="customer.js"></script>
 </body>
 </html>
