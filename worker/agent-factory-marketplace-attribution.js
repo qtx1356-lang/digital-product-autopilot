@@ -98,6 +98,7 @@ export function buildPromotionAttributionUrl({baseUrl,slug,queueId,channel}) {
  */
 export function summarizePromotionAttribution(rows = []) {
   if (!Array.isArray(rows)) throw new Error("Campaign attribution rows must be an array.");
+  assertUniqueCampaignRows(rows);
   return rows.map(row => {
     const count = key => {
       const value = Number(row?.[key] ?? 0);
