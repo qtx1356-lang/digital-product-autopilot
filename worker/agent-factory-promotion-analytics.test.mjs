@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels, classifyPromotionSnapshotFreshness } from "./agent-factory-promotion-analytics.js";
 
 test("normalizes a valid manual metrics snapshot", () => {
-  assert.deepEqual(normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:1000,clicks:100,leads:20,conversions:5,spendMinor:25000,note:"Imported from channel report"}),{
+  assert.deepEqual(normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:1000,clicks:100,leads:20,conversions:5,spendMinor:25000,note:"Imported from channel report"},{asOfDate:"2026-12-29"}),{
     snapshotDate:"2026-12-24",impressions:1000,clicks:100,leads:20,conversions:5,spendMinor:25000,source:"manual",note:"Imported from channel report"
   });
 });
 
 test("rejects invalid dates, counters, funnel order, sources and oversized notes", () => {
-  assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-02-30"}),/valid snapshot date/);
+  assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-02-30"},{asOfDate:"2026-12-29"}),/valid snapshot date/);
+  assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-30"},{asOfDate:"2026-12-29"}),/cannot be in the future/);
   assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:-1}),/whole number/);
   assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:10,clicks:11}),/Clicks cannot exceed/);
   assert.throws(()=>normalizePromotionMetricsSnapshot({snapshotDate:"2026-12-24",impressions:10,clicks:5,leads:6}),/Leads cannot exceed/);
