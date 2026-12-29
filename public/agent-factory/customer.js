@@ -155,8 +155,13 @@ import { buildCustomerSupportDiagnostics } from "./customer-support-diagnostics.
           evidence.textContent="Release check details are unavailable or incomplete for this version.";
         }
         item.appendChild(evidence);
-        const upgrade=document.createElement("button"); upgrade.type="button"; upgrade.textContent="Upgrade to "+update.version;
+        const upgrade=document.createElement("button"); upgrade.type="button";
+        const upgradeAllowed=update.upgrade_allowed===true && certification.status==="passed";
+        upgrade.textContent=upgradeAllowed?"Upgrade to "+update.version:"Upgrade unavailable · release checks incomplete";
+        upgrade.disabled=!upgradeAllowed;
+        if(!upgradeAllowed) upgrade.title="This version cannot be installed until all required release checks pass.";
         upgrade.addEventListener("click",async()=>{
+          if(!upgradeAllowed) return;
           if(!confirm("Upgrade this customer credential to version "+update.version+"? Your usage allowance and execution history will be preserved.")) return;
           upgrade.disabled=true; upgrade.textContent="Upgrading…";
           try {
