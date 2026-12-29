@@ -3048,15 +3048,13 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let snapshot;
       try { snapshot = normalizePromotionMetricsSnapshot(await jsonBody()); }
       catch (error) { return withCors(json({ error:String(error?.message || "Invalid metrics snapshot.").slice(0,220) },400),origin,allowedOrigins); }
-      const latest = await env.DB.prepare("SELECT * FROM af_promotion_metrics WHERE queue_id=? ORDER BY snapshot_date DESC LIMIT 1").bind(queueItem.id).first();
-      if (latest && snapshot.snapshotDate < latest.snapshot_date) return withCors(json({ error:"Metrics snapshots must be recorded in date order." },409),origin,allowedOrigins);
-      if (latest && !comparePromotionMetricsSnapshots(latest,{impressions:snapshot.impressions,clicks:snapshot.clicks,leads:snapshot.leads,conversions:snapshot.conversions,spend_minor:snapshot.spendMinor})) {
-        return withCors(json({ error:"Cumulative metrics cannot decrease from the previous snapshot." },409),origin,allowedOrigins);
-      }
-      const id = latest?.snapshot_date === snapshot.snapshotDate ? latest.id : crypto.randomUUID();
-      await env.DB.prepare("INSERT INTO af_promotion_metrics (id,queue_id,snapshot_date,impressions,clicks,leads,conversions,spend_minor,source,note) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(queue_id,snapshot_date) DO UPDATE SET impressions=excluded.impressions,clicks=excluded.clicks,leads=excluded.leads,conversions=excluded.conversions,spend_minor=excluded.spend_minor,source=excluded.source,note=excluded.note,updated_at=CURRENT_TIMESTAMP")
-        .bind(id,queueItem.id,snapshot.snapshotDate,snapshot.impressions,snapshot.clicks,snapshot.leads,snapshot.conversions,snapshot.spendMinor,snapshot.source,snapshot.note).run();
-      const saved = await env.DB.prepare("SELECT * FROM af_promotion_metrics WHERE queue_id=? AND snapshot_date=? LIMIT 1").bind(queueItem.id,snapshot.snapshotDate).first();
+      const id = crypto.randomUUID();
+      // Validate monotonicity and write in one guarded statement. A separate
+      // SELECT followed by an UPSERT lets concurrent requests validate against
+      // the same stale snapshot and can admit out-of-order cumulative metrics.
+      const saved = await env.DB.prepare("INSERT INTO af_promotion_metrics (id,queue_id,snapshot_date,impressions,clicks,leads,conversions,spend_minor,source,note) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM af_promotion_queue WHERE id=? AND status='approved') AND NOT EXISTS (SELECT 1 FROM af_promotion_metrics newer WHERE newer.queue_id=? AND newer.snapshot_date>?) AND NOT EXISTS (SELECT 1 FROM af_promotion_metrics prior WHERE prior.queue_id=? AND prior.snapshot_date<=? AND (prior.impressions>? OR prior.clicks>? OR prior.leads>? OR prior.conversions>? OR prior.spend_minor>?)) ON CONFLICT(queue_id,snapshot_date) DO UPDATE SET impressions=excluded.impressions,clicks=excluded.clicks,leads=excluded.leads,conversions=excluded.conversions,spend_minor=excluded.spend_minor,source=excluded.source,note=excluded.note,updated_at=CURRENT_TIMESTAMP RETURNING *")
+        .bind(id,queueItem.id,snapshot.snapshotDate,snapshot.impressions,snapshot.clicks,snapshot.leads,snapshot.conversions,snapshot.spendMinor,snapshot.source,snapshot.note,queueItem.id,queueItem.id,snapshot.snapshotDate,queueItem.id,snapshot.snapshotDate,snapshot.impressions,snapshot.clicks,snapshot.leads,snapshot.conversions,snapshot.spendMinor).first();
+      if (!saved) return withCors(json({ error:"This snapshot is no longer the latest eligible date, the cumulative metrics would decrease, or the campaign is no longer approved. Refresh the campaign metrics before retrying." },409),origin,allowedOrigins);
       return withCors(json(saved,201),origin,allowedOrigins);
     }
     if (path === "/promotion-queue" && request.method === "GET") {
