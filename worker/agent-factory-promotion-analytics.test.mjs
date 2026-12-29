@@ -89,3 +89,10 @@ test("classifies snapshot freshness without silently treating future or invalid 
  assert.deepEqual(classifyPromotionSnapshotFreshness("bad-date","2026-12-27"),{snapshot_age_days:null,snapshot_freshness:"unknown"});
  assert.deepEqual(classifyPromotionSnapshotFreshness(null,"2026-12-27"),{snapshot_age_days:null,snapshot_freshness:"missing"});
 });
+
+
+test("fails closed when one campaign appears more than once in channel aggregation",()=>{
+ const duplicate=[{queue_id:"q-1",channel:"LinkedIn",snapshot_date:"2026-12-28",impressions:10},{queue_id:"q-1",channel:"LinkedIn",snapshot_date:"2026-12-29",impressions:20}];
+ assert.throws(()=>summarizePromotionChannels(duplicate),/duplicate campaign rows/);
+ assert.throws(()=>summarizePromotionChannels(null),/rows must be an array/);
+});
