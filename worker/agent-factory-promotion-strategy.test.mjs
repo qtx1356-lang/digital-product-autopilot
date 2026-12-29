@@ -88,3 +88,34 @@ test("classifies platform snapshot freshness with explicit UTC date boundaries",
  const [missing]=buildPromotionStrategyRecommendations([{channel:"LinkedIn"}],{asOfDate:"2026-12-27"});
  assert.equal(missing.platform_snapshot_freshness,"missing");
 });
+
+
+test("excludes stale platform snapshots from recommendations and asks for a refresh",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{
+  channel:"LinkedIn post",campaigns:3,campaigns_with_metrics:3,
+  campaigns_with_usable_metrics:0,campaigns_with_stale_metrics:2,campaigns_with_future_metrics:1,
+  latest_observed_snapshot_date:"2026-11-01",impressions:0,clicks:0,leads:0,conversions:0
+ }],{asOfDate:"2026-12-29"});
+ assert.equal(result.status,"refresh_metrics");
+ assert.equal(result.confidence,"insufficient_data");
+ assert.equal(result.platform_snapshot_freshness,"stale");
+ assert.equal(result.platform_snapshot_date,"2026-11-01");
+ assert.equal(result.measured_campaigns,0);
+ assert.match(result.reason,/excluded|none are eligible/);
+});
+
+test("uses only eligible campaign totals and discloses excluded stale snapshots",()=>{
+ const [result]=buildPromotionStrategyRecommendations([{
+  channel:"LinkedIn post",campaigns:4,campaigns_with_metrics:4,campaigns_with_usable_metrics:2,
+  campaigns_with_stale_metrics:2,campaigns_with_fresh_metrics:1,campaigns_with_aging_metrics:1,
+  oldest_eligible_snapshot_date:"2026-12-05",latest_snapshot_date:"2026-12-27",
+  latest_observed_snapshot_date:"2026-12-27",
+  impressions:1500,clicks:130,leads:25,conversions:6
+ }],{asOfDate:"2026-12-29"});
+ assert.equal(result.status,"promising_signal");
+ assert.equal(result.measured_campaigns,2);
+ assert.equal(result.campaigns_with_stale_metrics,2);
+ assert.equal(result.platform_snapshot_freshness,"aging");
+ assert.match(result.reason,/excluded from these platform totals/);
+ assert.match(result.platform_metrics_scope,/age_0_to_30_days/);
+});
