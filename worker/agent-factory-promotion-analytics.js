@@ -19,12 +19,17 @@ function integer(value, field, max = MAX_COUNT) {
   return n;
 }
 
-export function normalizePromotionMetricsSnapshot(body) {
+export function normalizePromotionMetricsSnapshot(body, options = {}) {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Send a valid metrics snapshot.");
   const snapshotDate = String(body.snapshotDate || "").trim();
   if (!DATE_RE.test(snapshotDate) || Number.isNaN(Date.parse(snapshotDate + "T00:00:00Z")) || new Date(snapshotDate + "T00:00:00Z").toISOString().slice(0,10) !== snapshotDate) {
     throw new Error("Choose a valid snapshot date in YYYY-MM-DD format.");
   }
+  const asOfDate = options.asOfDate || new Date().toISOString().slice(0,10);
+  if (!DATE_RE.test(asOfDate) || Number.isNaN(Date.parse(asOfDate + "T00:00:00Z")) || new Date(asOfDate + "T00:00:00Z").toISOString().slice(0,10) !== asOfDate) {
+    throw new Error("The current date for snapshot validation is invalid.");
+  }
+  if (snapshotDate > asOfDate) throw new Error("Snapshot date cannot be in the future.");
   const impressions = integer(body.impressions ?? 0,"Impressions");
   const clicks = integer(body.clicks ?? 0,"Clicks");
   const leads = integer(body.leads ?? 0,"Leads");
