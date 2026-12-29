@@ -1,3 +1,5 @@
+import { classifyPromotionSnapshotFreshness } from "./agent-factory-promotion-analytics.js";
+
 const SOURCES = new Set(["quora","reddit","linkedin","google","youtube","email"]);
 const MEDIUMS = new Set(["community","social","organic-search","video","email"]);
 const EVENTS = new Set(["page_view","demo_start","demo_complete","launch_interest"]);
@@ -6,7 +8,7 @@ function assertUniqueCampaignRows(rows) {
   const seen = new Set();
   for (const row of rows) {
     const id = String(row?.queue_id ?? "").trim();
-    if (!id) continue;
+    if (!id) throw new Error("Campaign attribution row is missing its campaign ID.");
     if (seen.has(id)) throw new Error("Campaign attribution contains duplicate campaign rows.");
     seen.add(id);
   }
@@ -96,7 +98,7 @@ export function buildPromotionAttributionUrl({baseUrl,slug,queueId,channel}) {
  * A missing denominator is null (not a misleading zero); platform snapshots
  * are intentionally not mixed into these rates because they are cumulative.
  */
-export function summarizePromotionAttribution(rows = []) {
+export function summarizePromotionAttribution(rows = [], options = {}) {
   if (!Array.isArray(rows)) throw new Error("Campaign attribution rows must be an array.");
   assertUniqueCampaignRows(rows);
   return rows.map(row => {
@@ -119,6 +121,9 @@ export function summarizePromotionAttribution(rows = []) {
       demo_completions: demoCompletions,
       launch_interests: launchInterests,
       measurement_window_days: 30,
+      first_party_metrics_scope: "rolling_30_day_marketplace_events",
+      platform_metrics_scope: "cumulative_through_platform_snapshot_date",
+      ...classifyPromotionSnapshotFreshness(row.snapshot_date, options.asOfDate || new Date().toISOString().slice(0,10)),
       demo_start_rate: pageViews ? demoStarts / pageViews : null,
       demo_completion_rate: demoStarts ? demoCompletions / demoStarts : null,
       launch_interest_rate: pageViews ? launchInterests / pageViews : null
