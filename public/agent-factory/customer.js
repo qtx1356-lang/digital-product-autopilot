@@ -157,9 +157,9 @@ import { buildCustomerSupportDiagnostics } from "./customer-support-diagnostics.
         item.appendChild(evidence);
         const upgrade=document.createElement("button"); upgrade.type="button";
         const upgradeAllowed=update.upgrade_allowed===true && certification.status==="passed";
-        upgrade.textContent=upgradeAllowed?"Upgrade to "+update.version:"Upgrade unavailable · release checks incomplete";
+        upgrade.textContent=upgradeAllowed?"Upgrade to "+update.version:(certification.status!=="passed"?"Upgrade unavailable · release checks incomplete":"Upgrade unavailable · package incompatible");
         upgrade.disabled=!upgradeAllowed;
-        if(!upgradeAllowed) upgrade.title="This version cannot be installed until all required release checks pass.";
+        if(!upgradeAllowed) upgrade.title=certification.status!=="passed"?"This version cannot be installed until all required release checks pass.":"This version does not contain a complete supported customer package.";
         upgrade.addEventListener("click",async()=>{
           if(!upgradeAllowed) return;
           if(!confirm("Upgrade this customer credential to version "+update.version+"? Your usage allowance and execution history will be preserved.")) return;
