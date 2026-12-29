@@ -20,8 +20,15 @@ export function normalizePromotionPublishedUrl({ channel, url } = {}) {
   // Query strings and fragments are sharing/tracking decoration, not post identity.
   // Normalize them away so the same platform post cannot be attributed twice via
   // different tracking parameters or a trailing-slash variant.
-  parsed.search = "";
+  const platform = String(channel).trim();
+  if (platform === "YouTube demo script" && parsed.pathname === "/watch") {
+    const videoId = parsed.searchParams.get("v") || "";
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId)) throw new Error("Enter a valid YouTube video URL.");
+    parsed.search = "?v=" + encodeURIComponent(videoId);
+  } else {
+    parsed.search = "";
+  }
   parsed.hash = "";
   if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, "");
-  return { publishedUrl: parsed.toString(), platform: String(channel).trim() };
+  return { publishedUrl: parsed.toString(), platform };
 }
