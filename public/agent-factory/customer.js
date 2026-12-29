@@ -7,23 +7,42 @@ import { buildCustomerSupportDiagnostics } from "./customer-support-diagnostics.
   const task = $("task-input");
   let pendingIdempotencyKey = "", pendingTask = "", pendingAgent = "", pendingCredential = "";
   task.addEventListener("input", () => $("char-count").textContent = String(task.value.length));
+  async function fetchPackageWithRetry(credential) {
+    const retryableStatus=new Set([502,503,504]);
+    let lastError;
+    for(let attempt=0;attempt<3;attempt++) {
+      try {
+        const response=await fetch(API_BASE+"/api/agent-runtime/package.zip",{headers:{authorization:"Bearer "+credential},cache:"no-store"});
+        if(!response.ok) {
+          if(retryableStatus.has(response.status)&&attempt<2) {
+            $("status").textContent="Temporary server issue. Retrying package download ("+(attempt+1)+"/2)…";
+            await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+            continue;
+          }
+          const data=await response.json().catch(()=>({}));
+          throw new Error(data.error||"Could not download your agent package.");
+        }
+        return {blob:await response.blob(),version:response.headers.get("x-agent-version")||"latest"};
+      } catch(error) {
+        lastError=error;
+        if(error?.name!=="TypeError"||attempt>=2) throw error;
+        $("status").textContent="Network interrupted. Retrying package download ("+(attempt+1)+"/2)…";
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      }
+    }
+    throw lastError||new Error("Download unavailable.");
+  }
   $("download-button").addEventListener("click", async () => {
     const credential=$("access-token").value.trim(), button=$("download-button");
     if (!credential.startsWith("af_live_")) { $("status").textContent="Enter your customer credential first."; return; }
     button.disabled=true; button.textContent="Preparing download…";
     try {
-      const response=await fetch(API_BASE+"/api/agent-runtime/package.zip",{headers:{authorization:"Bearer "+credential}});
-      if(!response.ok) {
-        const data=await response.json().catch(()=>({}));
-        throw new Error(data.error||"Could not download your agent package.");
-      }
-      const blob=await response.blob();
-      const version=response.headers.get("x-agent-version")||"latest";
-      const url=URL.createObjectURL(blob), link=document.createElement("a");
-      link.href=url; link.download="agent-package-"+version+".zip";
+      const result=await fetchPackageWithRetry(credential);
+      const url=URL.createObjectURL(result.blob), link=document.createElement("a");
+      link.href=url; link.download="agent-package-"+result.version+".zip";
       document.body.appendChild(link); link.click(); link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
-      $("status").textContent="Agent package download started · version "+version+".";
+      $("status").textContent="Agent package download started · version "+result.version+".";
     } catch(error) { $("status").textContent=error.message||"Download unavailable."; }
     finally { button.disabled=false; button.textContent="Download my agent package (.zip)"; }
   });
