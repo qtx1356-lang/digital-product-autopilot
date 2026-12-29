@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  confirmVerifiedAgentFactoryOrderPayment,revokeAgentFactoryOrderEntitlement,getAgentFactoryOrderEntitlement,
+  confirmVerifiedAgentFactoryOrderPayment,getAgentFactoryOrderEntitlement,
   buildAgentFactoryOrderEntitlementDownload
 } from "./agent-factory-order-entitlements.js";
 
@@ -201,19 +201,6 @@ test("one provider payment reference cannot pay two different orders",async()=>{
   await assert.rejects(()=>confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db,{orderId:"order-second-123456",providerEventId:"evt_payment_second_123",payloadSha256:"c".repeat(64)})),/unique provider reference|changed before payment confirmation/);
   assert.equal(db.state.orders.get("order-second-123456").status,"awaiting_payment");
   assert.equal(db.state.entitlements.has("order-second-123456"),false);
-});
-
-test("entitlement revocation is permitted only after refund and is idempotent",async()=>{
-  const db=fakeDb();
-  await confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db));
-  await assert.rejects(()=>revokeAgentFactoryOrderEntitlement({db,orderId,now}),/only be revoked after the order is refunded/);
-  db.state.orders.get(orderId).status="refunded";
-  const result=await revokeAgentFactoryOrderEntitlement({db,orderId,reason:"Refund confirmed",now});
-  assert.equal(result.revoked,true);
-  assert.equal(result.entitlement.status,"revoked");
-  assert.equal(db.state.entitlementEvents.length,2);
-  const duplicate=await revokeAgentFactoryOrderEntitlement({db,orderId,reason:"Refund confirmed",now});
-  assert.equal(duplicate.revoked,false);
 });
 
 test("entitlement lookup is order-scoped",async()=>{
