@@ -3217,6 +3217,30 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       try { decision = normalizePromotionQueueDecision(await jsonBody()); }
       catch (error) { return withCors(json({ error: String(error?.message || "Invalid queue decision.") },400),origin,allowedOrigins); }
       if (existing.status !== "pending_review") return withCors(json({ error: "Only pending items can be approved or cancelled." },409),origin,allowedOrigins);
+      if (decision.status === "approved") {
+        let current;
+        try {
+          current = await env.DB.prepare("SELECT p.content,p.channel,p.compliance_status,l.*,a.id AS current_agent_id,a.slug AS current_agent_slug,a.name AS current_agent_name FROM af_promotion_drafts p JOIN af_listings l ON l.id=p.listing_id JOIN af_agents a ON a.id=l.agent_id WHERE p.id=? AND p.listing_id=? LIMIT 1").bind(existing.promotion_id,existing.listing_id).first();
+        } catch {
+          return withCors(json({ error:"Could not recheck the promotion draft and listing before approval." },503),origin,allowedOrigins);
+        }
+        if (!current) return withCors(json({ error:"The promotion draft or listing is no longer available." },409),origin,allowedOrigins);
+        let currentContext;
+        try {
+          currentContext = buildAgentFactoryPromotionContext({
+            channel:current.channel,
+            angle:"Recheck this promotion draft before operator approval",
+            agent:{ id:current.current_agent_id,slug:current.current_agent_slug,name:current.current_agent_name },
+            listing:current
+          });
+        } catch (error) {
+          return withCors(json({ error:String(error?.message || "Promotion context is no longer valid.") },409),origin,allowedOrigins);
+        }
+        const currentCompliance = validateAgentFactoryPromotionDraft(current.content,currentContext);
+        if (!currentCompliance.accepted) {
+          return withCors(json({ error:"This draft no longer passes the current promotion compliance checks. Regenerate or revise it before queuing again.",reason:currentCompliance.reason },409),origin,allowedOrigins);
+        }
+      }
       const updated = await env.DB.prepare("UPDATE af_promotion_queue SET status=?,operator_reviewed_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending_review' RETURNING *").bind(decision.status,existing.id).first();
       if (!updated) return withCors(json({ error: "Queue item changed; refresh and retry." },409),origin,allowedOrigins);
       return withCors(json({ ...updated, note:decision.status === "approved" ? "Operator review recorded. Carry out any permitted publication manually; no external action was triggered." : "Queue item cancelled. No external action was triggered." }),origin,allowedOrigins);
