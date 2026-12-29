@@ -32,9 +32,14 @@ export function buildPromotionStrategyRecommendations(rows = [], options = {}) {
   if (!Array.isArray(rows)) throw new Error("Promotion channel data must be an array.");
   return rows.map(row => {
     const channel = String(row.channel || "Unknown channel").slice(0,80);
-    const freshness = classifyPromotionSnapshotFreshness(row.latest_snapshot_date, options.asOfDate || new Date().toISOString().slice(0,10));
+    const freshnessDate = row.oldest_eligible_snapshot_date || row.latest_observed_snapshot_date || row.latest_snapshot_date;
+    const freshness = classifyPromotionSnapshotFreshness(freshnessDate, options.asOfDate || new Date().toISOString().slice(0,10));
     const campaigns = safeNumber(row.campaigns);
-    const measured = safeNumber(row.campaigns_with_metrics);
+    const measured = safeNumber(row.campaigns_with_usable_metrics ?? row.campaigns_with_metrics);
+    const staleCampaigns = safeNumber(row.campaigns_with_stale_metrics);
+    const futureCampaigns = safeNumber(row.campaigns_with_future_metrics);
+    const unknownCampaigns = safeNumber(row.campaigns_with_unknown_metrics);
+    const unusableSnapshotCampaigns = staleCampaigns + futureCampaigns + unknownCampaigns;
     const impressions = safeNumber(row.impressions);
     const clicks = safeNumber(row.clicks);
     const leads = safeNumber(row.leads);
@@ -62,6 +67,11 @@ export function buildPromotionStrategyRecommendations(rows = [], options = {}) {
       nextStep = "Repeat with a different problem-focused angle and compare the next cumulative snapshot before increasing effort.";
       confidence = "directional";
       if (spendMinor > 0) reason += " Recorded spend is " + spendMinor + " minor currency units.";
+    } else if (unusableSnapshotCampaigns > 0 && measured === 0) {
+      status = "refresh_metrics";
+      recommendation = "Refresh the campaign metrics before making platform-promotion decisions.";
+      reason = unusableSnapshotCampaigns + " campaign snapshot(s) are stale, future-dated or invalid; none are eligible for current platform recommendations.";
+      nextStep = "Import a current cumulative snapshot for each published campaign, using its actual reporting date.";
     } else if (launchInterests >= MIN_LAUNCH_INTERESTS) {
       status = "promising_product_interest";
       recommendation = "Follow up on the launch-interest requests and validate the offer before increasing promotion.";
@@ -121,12 +131,19 @@ export function buildPromotionStrategyRecommendations(rows = [], options = {}) {
       nextStep = "Continue using the same campaign link and wait for a larger sample before changing the product page or offer.";
     }
 
+    if (unusableSnapshotCampaigns > 0 && measured > 0) {
+      reason += " " + unusableSnapshotCampaigns + " stale, future-dated or invalid campaign snapshot(s) were excluded from these platform totals.";
+    }
+
     return {
       channel, campaigns, measured_campaigns:measured,
-      platform_snapshot_date:row.latest_snapshot_date || null,
+      campaigns_with_stale_metrics:staleCampaigns,
+      campaigns_with_future_metrics:futureCampaigns,
+      campaigns_with_unknown_metrics:unknownCampaigns,
+      platform_snapshot_date:row.latest_observed_snapshot_date || row.latest_snapshot_date || null,
       platform_snapshot_age_days:freshness.snapshot_age_days,
       platform_snapshot_freshness:freshness.snapshot_freshness,
-      platform_metrics_scope:"cumulative_latest_snapshot_per_published_campaign",
+      platform_metrics_scope:"cumulative_latest_snapshot_per_campaign_with_snapshot_age_0_to_30_days",
       first_party_window_days:30,
       impressions, clicks, leads, conversions,
       product_views:productViews, demo_starts:demoStarts,
