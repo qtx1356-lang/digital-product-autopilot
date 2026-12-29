@@ -78,11 +78,11 @@ test("derives comparable 30-day first-party funnel rates and leaves empty denomi
 });
 
 test("rejects impossible or unsafe campaign funnel counts",()=>{
- const [repeat]=summarizePromotionAttribution([{page_views:2,demo_starts:4,demo_completions:3,launch_interests:3}]);
+ const [repeat]=summarizePromotionAttribution([{queue_id:"q-repeat",page_views:2,demo_starts:4,demo_completions:3,launch_interests:3}]);
  assert.equal(repeat.demo_start_rate,2);
  assert.equal(repeat.launch_interest_rate,1.5);
- assert.throws(()=>summarizePromotionAttribution([{page_views:5,demo_starts:4,demo_completions:5}]),/inconsistent/);
- assert.throws(()=>summarizePromotionAttribution([{page_views:-1}]),/invalid event count/);
+ assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-inconsistent",page_views:5,demo_starts:4,demo_completions:5}]),/inconsistent/);
+ assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-invalid",page_views:-1}]),/invalid event count/);
  assert.throws(()=>summarizePromotionAttribution({}),/array/);
 });
 
