@@ -24,23 +24,23 @@ test("cumulative snapshots cannot move backwards", () => {
 });
 
 test("calculates funnel rates and unit economics without division by zero", () => {
-  const [row]=summarizePromotionMetrics([{impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000}]);
+  const [row]=summarizePromotionMetrics([{queue_id:"q-metrics-1",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000}]);
   assert.equal(row.ctr,0.1);
   assert.equal(row.lead_rate,0.2);
   assert.equal(row.conversion_rate,0.25);
   assert.equal(row.cost_per_lead_minor,1250);
   assert.equal(row.cost_per_conversion_minor,5000);
-  const [empty]=summarizePromotionMetrics([{impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0}]);
+  const [empty]=summarizePromotionMetrics([{queue_id:"q-metrics-empty",impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0}]);
   assert.equal(empty.ctr,0);
   assert.equal(empty.cost_per_lead_minor,null);
 });
 
 test("aggregates channel totals before calculating rates and ranks by conversions",()=>{
  const rows=summarizePromotionChannels([
-  {channel:"LinkedIn",snapshot_date:"2026-12-23",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000,product_views:10,demo_starts:4,demo_completions:2,launch_interests:1},
-  {channel:"LinkedIn",snapshot_date:"2026-12-24",impressions:500,clicks:50,leads:10,conversions:1,spend_minor:5000,product_views:20,demo_starts:8,demo_completions:6,launch_interests:2},
-  {channel:"Quora",snapshot_date:null,impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0,product_views:4,demo_starts:1,demo_completions:0,launch_interests:0},
-  {channel:"Quora",snapshot_date:"2026-12-24",impressions:100,clicks:20,leads:10,conversions:4,spend_minor:10000,product_views:3,demo_starts:2,demo_completions:1,launch_interests:1}
+  {queue_id:"q-fixture-1",channel:"LinkedIn",snapshot_date:"2026-12-23",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:25000,product_views:10,demo_starts:4,demo_completions:2,launch_interests:1},
+  {queue_id:"q-fixture-2",channel:"LinkedIn",snapshot_date:"2026-12-24",impressions:500,clicks:50,leads:10,conversions:1,spend_minor:5000,product_views:20,demo_starts:8,demo_completions:6,launch_interests:2},
+  {queue_id:"q-fixture-3",channel:"Quora",snapshot_date:null,impressions:0,clicks:0,leads:0,conversions:0,spend_minor:0,product_views:4,demo_starts:1,demo_completions:0,launch_interests:0},
+  {queue_id:"q-fixture-4",channel:"Quora",snapshot_date:"2026-12-24",impressions:100,clicks:20,leads:10,conversions:4,spend_minor:10000,product_views:3,demo_starts:2,demo_completions:1,launch_interests:1}
  ]);
  assert.equal(rows[0].channel,"LinkedIn");
  assert.equal(rows[0].campaigns,2);
@@ -59,22 +59,22 @@ test("aggregates channel totals before calculating rates and ranks by conversion
  assert.equal(rows[1].product_views,7);
 });
 test("rejects invalid first-party marketplace event totals",()=>{
- assert.throws(()=>summarizePromotionChannels([{channel:"X",product_views:-1}]),/invalid event total/);
- assert.throws(()=>summarizePromotionChannels([{channel:"X",demo_starts:1.5}]),/invalid event total/);
+ assert.throws(()=>summarizePromotionChannels([{queue_id:"q-fixture-5",channel:"X",product_views:-1}]),/invalid event total/);
+ assert.throws(()=>summarizePromotionChannels([{queue_id:"q-fixture-6",channel:"X",demo_starts:1.5}]),/invalid event total/);
 });
 test("rejects unsafe channel totals",()=>{
  assert.throws(()=>summarizePromotionChannels([
-  {channel:"X",snapshot_date:"2026-12-24",impressions:Number.MAX_SAFE_INTEGER,clicks:0,leads:0,conversions:0,spend_minor:0},
-  {channel:"X",snapshot_date:"2026-12-25",impressions:1,clicks:0,leads:0,conversions:0,spend_minor:0}
+  {queue_id:"q-fixture-7",channel:"X",snapshot_date:"2026-12-24",impressions:Number.MAX_SAFE_INTEGER,clicks:0,leads:0,conversions:0,spend_minor:0},
+  {queue_id:"q-fixture-8",channel:"X",snapshot_date:"2026-12-25",impressions:1,clicks:0,leads:0,conversions:0,spend_minor:0}
  ]),/exceeds the supported limit/);
 });
 
 
 test("retains the newest platform snapshot date for evidence freshness",()=>{
  const [group]=summarizePromotionChannels([
-  {channel:"LinkedIn post",snapshot_date:"2026-12-10",impressions:100,clicks:4},
-  {channel:"LinkedIn post",snapshot_date:"2026-12-20",impressions:200,clicks:8},
-  {channel:"LinkedIn post",product_views:10}
+  {queue_id:"q-fixture-9",channel:"LinkedIn post",snapshot_date:"2026-12-10",impressions:100,clicks:4},
+  {queue_id:"q-fixture-10",channel:"LinkedIn post",snapshot_date:"2026-12-20",impressions:200,clicks:8},
+  {queue_id:"q-fixture-11",channel:"LinkedIn post",product_views:10}
  ]);
  assert.equal(group.latest_snapshot_date,"2026-12-20");
  assert.equal(group.campaigns,3);
@@ -97,6 +97,14 @@ test("fails closed when one campaign appears more than once in channel aggregati
  assert.throws(()=>summarizePromotionChannels(null),/rows must be an array/);
 });
 
+
+test("requires campaign IDs before producing per-campaign metrics summaries",()=>{
+ assert.throws(()=>summarizePromotionMetrics([{impressions:10}]),/missing its campaign ID/);
+});
+
+test("requires campaign IDs before producing channel summaries",()=>{
+ assert.throws(()=>summarizePromotionChannels([{channel:"LinkedIn",impressions:10}]),/missing its campaign ID/);
+});
 
 test("rejects duplicate campaign rows in per-campaign metrics summaries",()=>{
  assert.throws(()=>summarizePromotionMetrics([{queue_id:"q-1",impressions:10},{queue_id:"q-1",impressions:20}]),/duplicate campaign rows/);
