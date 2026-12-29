@@ -16,6 +16,8 @@ test("rejects missing timezone, past and too-distant schedules", () => {
   assert.throws(() => normalizePromotionSchedule("2026-02-30T10:00:00Z",now),/valid scheduled date/);
   assert.throws(() => normalizePromotionSchedule("2026-12-25T24:00:00Z",now),/valid scheduled date/);
   assert.throws(() => normalizePromotionSchedule("2026-12-25T12:00:00+25:00",now),/valid scheduled date/);
+  assert.throws(() => normalizePromotionSchedule("2026-12-25T12:00:00+14:30",now),/valid scheduled date/);
+  assert.equal(normalizePromotionSchedule("2026-12-25T12:00:00+14:00",now),"2026-12-24T22:00:00.000Z");
 });
 
 test("dedupe key is stable for same listing, channel and content", async () => {
