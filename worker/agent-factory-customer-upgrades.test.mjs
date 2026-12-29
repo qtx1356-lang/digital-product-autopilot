@@ -13,11 +13,11 @@ function dbFor({credential,target,updates=[],history=[],changes=1}={}) {
 }
 const credential={id:"cred-1",tenant_id:"tenant-1",agent_id:"agent-1",agent_version_id:"v1",status:"active",current_version:"1.0.0",current_snapshot_json:JSON.stringify({agent:{name:"Agent",description:"Old"},workflow_json:"{\"steps\":[\"a\"]}",tools_json:"[]",safety_json:"{}"})};
 const passingReport=JSON.stringify({acceptance:{status:"passed",passed:2,failed:0,total:2,deliverableValidation:{status:"passed",passed:2,failed:0,total:2}}});
-const target={id:"v2",agent_id:"agent-1",version:"2.0.0",quality_report_json:passingReport,created_at:"2026-01-02"};
+const target={id:"v2",agent_id:"agent-1",version:"2.0.0",quality_report_json:passingReport,snapshot_json:"{\"schema_version\":1,\"agent\":{\"id\":\"agent-1\",\"version\":\"2.0.0\"},\"package\":{\"format\":\"openai-agent-factory-package\",\"schema_version\":2,\"files\":{\"agent.json\":{\"agent\":{\"id\":\"agent-1\",\"version\":\"2.0.0\"},\"specification\":{\"workflow_steps\":[{\"step\":\"Do work\"}]}},\"runtime.js\":\"export function run() {}\",\"README.md\":\"Guide\"}}}",created_at:"2026-01-02"};
 test("lists published semantic upgrades and ignores older versions published later",async()=>{
  const db=dbFor({credential,updates:[
   {version_id:"v-old",version:"0.9.9",created_at:"2027-01-01"},
-  {version_id:"v2",version:"2.0.0",created_at:"2026-01-02",snapshot_json:JSON.stringify({agent:{name:"Agent",description:"New"},workflow_json:"{\"steps\":[\"b\"]}",tools_json:"[\"search\"]",safety_json:"{}"}),quality_report_json:"{\"acceptance\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3,\"deliverableValidation\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3},\"safetyBoundaryEvaluation\":{\"scenarios\":1,\"passed\":1,\"deterministic\":true}}}"},
+  {version_id:"v2",version:"2.0.0",created_at:"2026-01-02",snapshot_json:"{\"schema_version\":1,\"agent\":{\"id\":\"agent-1\",\"version\":\"2.0.0\"},\"package\":{\"format\":\"openai-agent-factory-package\",\"schema_version\":2,\"files\":{\"agent.json\":{\"agent\":{\"id\":\"agent-1\",\"version\":\"2.0.0\"},\"specification\":{\"workflow_steps\":[{\"step\":\"Do work\"}]}},\"runtime.js\":\"export function run() {}\",\"README.md\":\"Guide\"}}}",workflow_json:"{\"steps\":[\"b\"]}",tools_json:"[\"search\"]",safety_json:"{}"}),quality_report_json:"{\"acceptance\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3,\"deliverableValidation\":{\"status\":\"passed\",\"passed\":3,\"failed\":0,\"total\":3},\"safetyBoundaryEvaluation\":{\"scenarios\":1,\"passed\":1,\"deterministic\":true}}}"},
   {version_id:"v-pre",version:"1.1.0-beta.1",created_at:"2026-01-03"},
   {version_id:"v1",version:"1.0.0",created_at:"2026-01-04"}
  ]});
@@ -54,7 +54,7 @@ test("blocks upgrades when the published release has incomplete or missing certi
  }
 });
 
-test("rejects a semantically older target even when its record was created later",async()=>{
+test("rejects a target whose package snapshot is missing or incompatible",async()=>{\n const db=dbFor({credential,target:{...target,snapshot_json:JSON.stringify({schema_version:1,agent:{id:"agent-1",version:"2.0.0"},package:{schema_version:1}})}});\n const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v2"});\n assert.equal(result.status,"incompatible_target");\n assert.ok(!db.calls.some(call=>call.batch));\n});\n\ntest("rejects a semantically older target even when its record was created later",async()=>{
  const db=dbFor({credential,target:{id:"v-old",agent_id:"agent-1",version:"0.9.9",created_at:"2027-01-01"}});
  const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v-old"});
  assert.equal(result.status,"invalid_target");
