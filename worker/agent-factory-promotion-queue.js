@@ -26,7 +26,7 @@ export function normalizePromotionSchedule(value, nowMs = Date.now()) {
   const offsetMinute = Number(parts[10] || 0);
   const daysInMonth = month >= 1 && month <= 12 ? new Date(Date.UTC(year, month, 0)).getUTCDate() : 0;
   if (day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59 ||
-      offsetHour > 23 || offsetMinute > 59) {
+      offsetHour > 14 || offsetMinute > 59 || (offsetHour === 14 && offsetMinute !== 0)) {
     throw new Error("Choose a valid scheduled date and time.");
   }
   const timestamp = Date.parse(input);
