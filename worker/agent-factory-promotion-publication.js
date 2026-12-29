@@ -17,5 +17,11 @@ export function normalizePromotionPublishedUrl({ channel, url } = {}) {
       parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost")) {
     throw new Error("The URL must be a public HTTPS link on the selected platform.");
   }
+  // Query strings and fragments are sharing/tracking decoration, not post identity.
+  // Normalize them away so the same platform post cannot be attributed twice via
+  // different tracking parameters or a trailing-slash variant.
+  parsed.search = "";
+  parsed.hash = "";
+  if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\\/+$/, "");
   return { publishedUrl: parsed.toString(), platform: String(channel).trim() };
 }
