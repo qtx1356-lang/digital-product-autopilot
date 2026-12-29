@@ -2357,7 +2357,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({error:message},status),origin,allowedOrigins);
       }
     }
-    const orderRefundMatch=path.match(/^\\/orders\\/([A-Za-z0-9_-]+)\\/refund$/);
+    const orderRefundMatch=path.match(/^\/orders\/([A-Za-z0-9_-]+)\/refund$/);
     if(orderRefundMatch && request.method==="POST") {
       const body=await jsonBody();
       if(body!==null && (!body || typeof body!=="object" || Array.isArray(body))) return withCors(json({error:"Send a valid refund request."},400),origin,allowedOrigins);
