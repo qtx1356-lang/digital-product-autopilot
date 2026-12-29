@@ -2323,7 +2323,8 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
           customerEmail:body.customerEmail,
           billingType:body.billingType,
           idempotencyKey:body.idempotencyKey,
-          pepper:env.SESSION_SIGNING_KEY
+          pepper:env.SESSION_SIGNING_KEY,
+          promotionAttribution:body.promotionAttribution
         });
         return withCors(json(result,result.reused?200:201),origin,allowedOrigins);
       } catch(error) {
@@ -3013,7 +3014,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
     }
     if (path === "/promotion-attribution" && request.method === "GET") {
       try {
-        const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.published_url,q.published_at,l.title AS listing_title,a.slug AS agent_slug,COALESCE(SUM(pa.page_views),0) AS page_views,COALESCE(SUM(pa.demo_starts),0) AS demo_starts,COALESCE(SUM(pa.demo_completions),0) AS demo_completions,COALESCE(SUM(pa.launch_interests),0) AS launch_interests,MAX(pa.event_date) AS last_activity,m.snapshot_date,m.clicks,m.leads,m.conversions,m.spend_minor FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id JOIN af_agents a ON a.id=l.agent_id LEFT JOIN af_promotion_attribution_daily pa ON pa.queue_id=q.id AND pa.event_date>=date('now','-30 days') LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' AND q.publication_status='posted' GROUP BY q.id ORDER BY page_views DESC,q.published_at DESC LIMIT 100").all();
+        const rows = await env.DB.prepare("SELECT q.id AS queue_id,q.channel,q.published_url,q.published_at,l.title AS listing_title,a.slug AS agent_slug,COALESCE(SUM(pa.page_views),0) AS page_views,COALESCE(SUM(pa.demo_starts),0) AS demo_starts,COALESCE(SUM(pa.demo_completions),0) AS demo_completions,COALESCE(SUM(pa.launch_interests),0) AS launch_interests,MAX(pa.event_date) AS last_activity,l.currency AS listing_currency,COALESCE((SELECT COUNT(*) FROM af_orders o WHERE o.promotion_queue_id=q.id AND o.status='paid' AND o.billing_type='one_time'),0) AS verified_one_time_orders,COALESCE((SELECT SUM(o.amount_minor) FROM af_orders o WHERE o.promotion_queue_id=q.id AND o.status='paid' AND o.billing_type='one_time'),0) AS verified_one_time_value_minor,m.snapshot_date,m.clicks,m.leads,m.conversions,m.spend_minor FROM af_promotion_queue q JOIN af_listings l ON l.id=q.listing_id JOIN af_agents a ON a.id=l.agent_id LEFT JOIN af_promotion_attribution_daily pa ON pa.queue_id=q.id AND pa.event_date>=date('now','-30 days') LEFT JOIN af_promotion_metrics m ON m.id=(SELECT mx.id FROM af_promotion_metrics mx WHERE mx.queue_id=q.id ORDER BY mx.snapshot_date DESC LIMIT 1) WHERE q.status='approved' AND q.publication_status='posted' GROUP BY q.id ORDER BY page_views DESC,q.published_at DESC LIMIT 100").all();
         return withCors(json(summarizePromotionAttribution(rows.results || [])),origin,allowedOrigins);
       } catch {
         return withCors(json({available:false,items:[],note:"Campaign attribution is awaiting migration 0034 or the existing analytics tables."}),origin,allowedOrigins);
