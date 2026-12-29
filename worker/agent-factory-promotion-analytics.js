@@ -95,7 +95,7 @@ export function summarizePromotionChannels(rows = [], options = {}) {
       campaigns_with_unknown_metrics:0, campaigns_without_metrics:0,
       impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0,
       product_views:0, demo_starts:0, demo_completions:0, launch_interests:0,
-      latest_snapshot_date:null, oldest_eligible_snapshot_date:null
+      latest_snapshot_date:null, latest_observed_snapshot_date:null, oldest_eligible_snapshot_date:null
     };
     current.campaigns += 1;
     for (const key of ["product_views","demo_starts","demo_completions","launch_interests"]) {
@@ -108,6 +108,8 @@ export function summarizePromotionChannels(rows = [], options = {}) {
       current.campaigns_without_metrics += 1;
     } else {
       current.campaigns_with_metrics += 1;
+      const observedDate = String(row.snapshot_date);
+      if (!current.latest_observed_snapshot_date || observedDate > current.latest_observed_snapshot_date) current.latest_observed_snapshot_date=observedDate;
       const freshness = classifyPromotionSnapshotFreshness(row.snapshot_date,asOfDate).snapshot_freshness;
       if (freshness === "fresh") current.campaigns_with_fresh_metrics += 1;
       else if (freshness === "aging") current.campaigns_with_aging_metrics += 1;
@@ -140,15 +142,8 @@ export function summarizePromotionChannels(rows = [], options = {}) {
     cost_per_lead_minor:group.leads ? Math.round(group.spend_minor/group.leads) : null,
     cost_per_conversion_minor:group.conversions ? Math.round(group.spend_minor/group.conversions) : null
   })).map(group => {
-    const freshnessDate = group.oldest_eligible_snapshot_date
-      || (group.campaigns_with_stale_metrics ? "stale" : group.campaigns_with_future_metrics ? "future" : group.campaigns_with_unknown_metrics ? "unknown" : null);
-    const freshness = freshnessDate === "stale"
-      ? {snapshot_age_days:null,snapshot_freshness:"stale"}
-      : freshnessDate === "future"
-        ? {snapshot_age_days:null,snapshot_freshness:"future_date"}
-        : freshnessDate === "unknown"
-          ? {snapshot_age_days:null,snapshot_freshness:"unknown"}
-          : classifyPromotionSnapshotFreshness(freshnessDate,asOfDate);
+    const freshnessDate = group.oldest_eligible_snapshot_date || group.latest_observed_snapshot_date;
+    const freshness = classifyPromotionSnapshotFreshness(freshnessDate,asOfDate);
     return {...group,...freshness};
   }).sort((a,b)=>b.conversions-a.conversions || b.leads-a.leads || a.channel.localeCompare(b.channel));
 }
