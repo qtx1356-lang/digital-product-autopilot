@@ -90,7 +90,7 @@ import { buildBuyerReadinessViewModel } from "./buyer-readiness.js";
     list("allowed-tools",(data.allowed_tools||[]).map(tool=>tool.name+" — "+tool.purpose+" ("+tool.permission+")"),"No external tools are declared.");
     list("limitations",data.limitations,"No additional limitations were listed. The demo remains informational only.");
     list("safety-boundaries",[...(data.forbidden_actions||[]),...(data.human_approval_points||[]).map(x=>"Approval required: "+x),...(data.data_handling||[]).map(x=>"Data handling: "+x)],"No additional safety notes were provided.");
-    const termLabels={license:"License and permitted use",support:"Customer support",updates:"Updates and maintenance",refunds:"Refund policy",cancellation:"Subscription cancellation",data:"Customer data, retention and deletion"};
+    const termLabels={license:"License and permitted use",support:"Customer support",updates:"Updates and maintenance",cancellation:"Subscription cancellation",data:"Customer data, retention and deletion"};
     const terms=data.commercial_terms&&typeof data.commercial_terms==="object"?data.commercial_terms:{};
     const termsList=$("commercial-terms-list");
     termsList.replaceChildren();
