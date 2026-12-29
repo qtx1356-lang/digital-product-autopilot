@@ -43,3 +43,10 @@ export function normalizeLinkedInPostResponse({ status, postUrn } = {}) {
     publishedUrl: "https://www.linkedin.com/feed/update/" + urn
   };
 }
+
+export function canReconcileLinkedInPublication({ status, channel, publicationStatus, publicationLockToken } = {}) {
+  return status === "approved" &&
+    channel === "LinkedIn post" &&
+    publicationStatus === "not_posted" &&
+    Boolean(String(publicationLockToken || "").trim());
+}
