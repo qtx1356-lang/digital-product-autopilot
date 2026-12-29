@@ -3780,7 +3780,8 @@ export default {
         const result=await upgradeCustomerAgentVersion({db:env.DB,tokenHash,targetVersionId:body.targetVersionId});
         if(result.status==="unauthorized") return withCors(json({error:"Credential is invalid, revoked or expired."},401),origin,allowedOrigins);
         if(result.status==="invalid_target") return withCors(json({error:"That version is not a newer published version of this agent."},409),origin,allowedOrigins);
-        if(result.status==="uncertified_target") return withCors(json({error:"This release cannot be installed because its required release checks are incomplete."},409),origin,allowedOrigins);\n        if(result.status==="incompatible_target") return withCors(json({error:"This release package is incomplete or uses an unsupported package format."},409),origin,allowedOrigins);
+        if(result.status==="uncertified_target") return withCors(json({error:"This release cannot be installed because its required release checks are incomplete."},409),origin,allowedOrigins);
+        if(result.status==="incompatible_target") return withCors(json({error:"This release package is incomplete or uses an unsupported package format."},409),origin,allowedOrigins);
         if(result.status==="conflict") return withCors(json({error:"The agent version changed in another request. Refresh updates and try again."},409),origin,allowedOrigins);
         return withCors(json(result),origin,allowedOrigins);
       } catch(error) { return withCors(json({error:String(error?.message||"Customer version upgrade failed.").slice(0,160)},503),origin,allowedOrigins); }
