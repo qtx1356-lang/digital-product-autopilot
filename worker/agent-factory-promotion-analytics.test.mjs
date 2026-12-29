@@ -96,3 +96,9 @@ test("fails closed when one campaign appears more than once in channel aggregati
  assert.throws(()=>summarizePromotionChannels(duplicate),/duplicate campaign rows/);
  assert.throws(()=>summarizePromotionChannels(null),/rows must be an array/);
 });
+
+
+test("rejects duplicate campaign rows in per-campaign metrics summaries",()=>{
+ assert.throws(()=>summarizePromotionMetrics([{queue_id:"q-1",impressions:10},{queue_id:"q-1",impressions:20}]),/duplicate campaign rows/);
+ assert.throws(()=>summarizePromotionMetrics(null),/rows must be an array/);
+});
