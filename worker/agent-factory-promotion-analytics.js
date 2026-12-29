@@ -46,6 +46,7 @@ export function comparePromotionMetricsSnapshots(previous, next) {
 }
 
 export function summarizePromotionMetrics(rows = []) {
+  assertUniqueCampaignRows(rows);
   return rows.map(row => {
     const impressions = Number(row.impressions || 0);
     const clicks = Number(row.clicks || 0);
