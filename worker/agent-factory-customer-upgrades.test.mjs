@@ -12,7 +12,8 @@ function dbFor({credential,target,updates=[],history=[],changes=1}={}) {
  };}};},async batch(statements){calls.push({batch:statements.length});return [{meta:{changes}}, {meta:{changes:1}}];}};
 }
 const credential={id:"cred-1",tenant_id:"tenant-1",agent_id:"agent-1",agent_version_id:"v1",status:"active",current_version:"1.0.0",current_snapshot_json:JSON.stringify({agent:{name:"Agent",description:"Old"},workflow_json:"{\"steps\":[\"a\"]}",tools_json:"[]",safety_json:"{}"})};
-const target={id:"v2",agent_id:"agent-1",version:"2.0.0",created_at:"2026-01-02"};
+const passingReport=JSON.stringify({acceptance:{status:"passed",passed:2,failed:0,total:2,deliverableValidation:{status:"passed",passed:2,failed:0,total:2}}});
+const target={id:"v2",agent_id:"agent-1",version:"2.0.0",quality_report_json:passingReport,created_at:"2026-01-02"};
 test("lists published semantic upgrades and ignores older versions published later",async()=>{
  const db=dbFor({credential,updates:[
   {version_id:"v-old",version:"0.9.9",created_at:"2027-01-01"},
@@ -26,6 +27,7 @@ test("lists published semantic upgrades and ignores older versions published lat
  assert.deepEqual(result.updates[1].changes,["Agent description updated","Agent workflow updated","Tool configuration updated"]);
  assert.ok(!JSON.stringify(result).includes("steps"));
  assert.deepEqual(result.updates[1].certification,{status:"passed",acceptance:{passed:3,total:3},deliverables:{passed:3,total:3},safety_regression:{passed:1,scenarios:1,deterministic:true},note:"These are bounded regression checks, not proof of factual accuracy or general security."});
+ assert.equal(result.updates[1].upgrade_allowed,true);
  assert.ok(db.calls[1].sql.includes("l.status='published'"));
  assert.deepEqual(db.calls[1].args,["agent-1"]);
  assert.deepEqual(result.upgrade_history,[]);
@@ -43,6 +45,15 @@ test("rejects malformed hashes and target identifiers",async()=>{
  await assert.rejects(()=>listCustomerAgentUpdates({db:dbFor(),tokenHash:"bad"}),/credential hash/);
  await assert.rejects(()=>upgradeCustomerAgentVersion({db:dbFor(),tokenHash:"c".repeat(64),targetVersionId:"../other"}),/target version/);
 });
+test("blocks upgrades when the published release has incomplete or missing certification",async()=>{
+ for(const quality_report_json of [JSON.stringify({acceptance:{status:"failed",passed:1,failed:1,total:2,deliverableValidation:{status:"passed",passed:2,failed:0,total:2}}}),"not-json",null]) {
+  const db=dbFor({credential,target:{...target,quality_report_json}});
+  const result=await upgradeCustomerAgentVersion({db,tokenHash:"f".repeat(64),targetVersionId:"v2"});
+  assert.equal(result.status,"uncertified_target");
+  assert.ok(!db.calls.some(call=>call.batch));
+ }
+});
+
 test("rejects a semantically older target even when its record was created later",async()=>{
  const db=dbFor({credential,target:{id:"v-old",agent_id:"agent-1",version:"0.9.9",created_at:"2027-01-01"}});
  const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v-old"});
