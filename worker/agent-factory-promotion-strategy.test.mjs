@@ -67,7 +67,7 @@ test("uses the existing reported conversion signal ahead of first-party interest
 test("exposes campaign evidence scope and latest platform snapshot separately",()=>{
  const [result]=buildPromotionStrategyRecommendations([{channel:"LinkedIn post",campaigns:3,campaigns_with_metrics:2,latest_snapshot_date:"2026-12-20",impressions:1200,clicks:90,leads:15,conversions:3,product_views:30,demo_starts:12,demo_completions:8,launch_interests:1}]);
  assert.equal(result.platform_snapshot_date,"2026-12-20");
- assert.equal(result.platform_metrics_scope,"cumulative_latest_snapshot_per_published_campaign");
+ assert.equal(result.platform_metrics_scope,"cumulative_latest_snapshot_per_campaign_with_snapshot_age_0_to_30_days");
  assert.equal(result.first_party_window_days,30);
  assert.equal(result.campaigns,3);
  assert.equal(result.measured_campaigns,2);
