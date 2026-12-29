@@ -173,6 +173,23 @@ test("duplicate provider events are idempotent and event IDs cannot be rebound t
   await assert.rejects(()=>confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db,{payloadSha256:"b".repeat(64)})),/reused with different payment data/);
 });
 
+test("distinct duplicate notifications for one payment reference still produce one paid order and entitlement",async()=>{
+  const db=fakeDb();
+  const first=await confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db));
+  const second=await confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db,{
+    providerEventId:"evt_payment_duplicate_456",
+    payloadSha256:"d".repeat(64)
+  }));
+  assert.equal(first.paid,true);
+  assert.equal(second.paid,true);
+  assert.equal(second.duplicate,true);
+  assert.equal(db.state.orders.get(orderId).status,"paid");
+  assert.equal([...db.state.orders.values()].filter(order=>order.status==="paid").length,1);
+  assert.equal(db.state.entitlements.size,1);
+  assert.equal(db.state.entitlementEvents.length,1);
+  assert.equal([...db.state.paymentEvents.values()].filter(event=>event.status==="processed").length,2);
+});
+
 test("amount or currency mismatch rejects payment without granting entitlement",async()=>{
   const db=fakeDb();
   await assert.rejects(()=>confirmVerifiedAgentFactoryOrderPayment(paymentArgs(db,{amountMinor:125001})),/does not match the order/);
