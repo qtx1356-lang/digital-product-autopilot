@@ -13,6 +13,9 @@ test("rejects missing timezone, past and too-distant schedules", () => {
   assert.throws(() => normalizePromotionSchedule("2026-12-25T12:00",now),/explicit timezone/);
   assert.throws(() => normalizePromotionSchedule("2026-12-24T10:04:00Z",now),/five minutes/);
   assert.throws(() => normalizePromotionSchedule("2027-02-01T10:00:00Z",now),/30 days/);
+  assert.throws(() => normalizePromotionSchedule("2026-02-30T10:00:00Z",now),/valid scheduled date/);
+  assert.throws(() => normalizePromotionSchedule("2026-12-25T24:00:00Z",now),/valid scheduled date/);
+  assert.throws(() => normalizePromotionSchedule("2026-12-25T12:00:00+25:00",now),/valid scheduled date/);
 });
 
 test("dedupe key is stable for same listing, channel and content", async () => {
@@ -38,6 +41,7 @@ test("queue decisions only allow explicit approval or cancellation", () => {
   assert.deepEqual(normalizePromotionQueueDecision({status:"approved"}),{status:"approved"});
   assert.deepEqual(normalizePromotionQueueDecision({status:"cancelled"}),{status:"cancelled"});
   assert.throws(() => normalizePromotionQueueDecision({status:"published"}),/approved or cancelled/);
+  assert.throws(() => buildPromotionQueueRecord({listingId:"listing_123",channel:"Unknown channel",content:draft,scheduledAt:"2026-12-25T12:00:00Z",nowMs:now}),/supported promotion channel/);
 });
 
 
