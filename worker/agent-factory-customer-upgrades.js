@@ -130,6 +130,7 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
     .slice(0,20)
     .map(row => {
       const certification=summarizeCustomerReleaseCertification(row.quality_report_json);
+      const compatibility=summarizeCustomerReleaseCompatibility(row.snapshot_json,credential.agent_id,row.version);
       return {
         version_id:row.version_id,version:row.version,published_at:row.created_at,
         changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),
