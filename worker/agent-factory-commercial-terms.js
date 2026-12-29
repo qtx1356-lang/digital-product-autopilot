@@ -1,4 +1,4 @@
-const FIELDS = Object.freeze(["license","support","updates","refunds","cancellation","data"]);
+const FIELDS = Object.freeze(["license","support","updates","cancellation","data"]);
 
 export function normalizeAgentFactoryCommercialTerms(value = {}) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
