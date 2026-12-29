@@ -82,16 +82,20 @@ export function classifyPromotionSnapshotFreshness(snapshotDate, asOfDate = new 
   return { snapshot_age_days:age, snapshot_freshness:age <= 7 ? "fresh" : age <= 30 ? "aging" : "stale" };
 }
 
-export function summarizePromotionChannels(rows = []) {
+export function summarizePromotionChannels(rows = [], options = {}) {
   assertUniqueCampaignRows(rows);
+  const asOfDate = options.asOfDate || new Date().toISOString().slice(0,10);
   const groups = new Map();
   for (const row of rows) {
     const channel = String(row.channel || "unknown").slice(0,80);
     const current = groups.get(channel) || {
-      channel, campaigns:0, campaigns_with_metrics:0,
+      channel, campaigns:0, campaigns_with_metrics:0, campaigns_with_usable_metrics:0,
+      campaigns_with_fresh_metrics:0, campaigns_with_aging_metrics:0,
+      campaigns_with_stale_metrics:0, campaigns_with_future_metrics:0,
+      campaigns_with_unknown_metrics:0, campaigns_without_metrics:0,
       impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0,
       product_views:0, demo_starts:0, demo_completions:0, launch_interests:0,
-      latest_snapshot_date:null
+      latest_snapshot_date:null, oldest_eligible_snapshot_date:null
     };
     current.campaigns += 1;
     for (const key of ["product_views","demo_starts","demo_completions","launch_interests"]) {
@@ -100,15 +104,30 @@ export function summarizePromotionChannels(rows = []) {
       current[key] += value;
       if (!Number.isSafeInteger(current[key])) throw new Error("Promotion marketplace attribution total exceeds the supported limit.");
     }
-    const hasSnapshot = row.snapshot_date != null;
-    if (hasSnapshot) {
+    if (row.snapshot_date == null) {
+      current.campaigns_without_metrics += 1;
+    } else {
       current.campaigns_with_metrics += 1;
-      if (!current.latest_snapshot_date || String(row.snapshot_date) > current.latest_snapshot_date) current.latest_snapshot_date=String(row.snapshot_date);
-      for (const key of ["impressions","clicks","leads","conversions","spend_minor"]) {
-        const value = Number(row[key] || 0);
-        if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion analytics contains an invalid metric.");
-        current[key] += value;
-        if (!Number.isSafeInteger(current[key])) throw new Error("Promotion analytics total exceeds the supported limit.");
+      const freshness = classifyPromotionSnapshotFreshness(row.snapshot_date,asOfDate).snapshot_freshness;
+      if (freshness === "fresh") current.campaigns_with_fresh_metrics += 1;
+      else if (freshness === "aging") current.campaigns_with_aging_metrics += 1;
+      else if (freshness === "stale") current.campaigns_with_stale_metrics += 1;
+      else if (freshness === "future_date") current.campaigns_with_future_metrics += 1;
+      else current.campaigns_with_unknown_metrics += 1;
+
+      // Platform snapshots older than 30 days, future-dated or invalid are
+      // retained in coverage counts but excluded from current recommendations.
+      if (freshness === "fresh" || freshness === "aging") {
+        current.campaigns_with_usable_metrics += 1;
+        const snapshotDate = String(row.snapshot_date);
+        if (!current.latest_snapshot_date || snapshotDate > current.latest_snapshot_date) current.latest_snapshot_date=snapshotDate;
+        if (!current.oldest_eligible_snapshot_date || snapshotDate < current.oldest_eligible_snapshot_date) current.oldest_eligible_snapshot_date=snapshotDate;
+        for (const key of ["impressions","clicks","leads","conversions","spend_minor"]) {
+          const value = Number(row[key] || 0);
+          if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion analytics contains an invalid metric.");
+          current[key] += value;
+          if (!Number.isSafeInteger(current[key])) throw new Error("Promotion analytics total exceeds the supported limit.");
+        }
       }
     }
     groups.set(channel,current);
@@ -120,8 +139,16 @@ export function summarizePromotionChannels(rows = []) {
     conversion_rate:group.leads ? group.conversions/group.leads : 0,
     cost_per_lead_minor:group.leads ? Math.round(group.spend_minor/group.leads) : null,
     cost_per_conversion_minor:group.conversions ? Math.round(group.spend_minor/group.conversions) : null
-  })).map(group => ({
-    ...group,
-    ...classifyPromotionSnapshotFreshness(group.latest_snapshot_date)
-  })).sort((a,b)=>b.conversions-a.conversions || b.leads-a.leads || a.channel.localeCompare(b.channel));
+  })).map(group => {
+    const freshnessDate = group.oldest_eligible_snapshot_date
+      || (group.campaigns_with_stale_metrics ? "stale" : group.campaigns_with_future_metrics ? "future" : group.campaigns_with_unknown_metrics ? "unknown" : null);
+    const freshness = freshnessDate === "stale"
+      ? {snapshot_age_days:null,snapshot_freshness:"stale"}
+      : freshnessDate === "future"
+        ? {snapshot_age_days:null,snapshot_freshness:"future_date"}
+        : freshnessDate === "unknown"
+          ? {snapshot_age_days:null,snapshot_freshness:"unknown"}
+          : classifyPromotionSnapshotFreshness(freshnessDate,asOfDate);
+    return {...group,...freshness};
+  }).sort((a,b)=>b.conversions-a.conversions || b.leads-a.leads || a.channel.localeCompare(b.channel));
 }
