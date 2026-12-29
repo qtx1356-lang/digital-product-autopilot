@@ -65,6 +65,23 @@ export function summarizeCustomerReleaseChanges(previousSnapshotJson, nextSnapsh
 }
 
 
+/** Verify the target is a complete supported package before offering an in-place upgrade. */
+export function summarizeCustomerReleaseCompatibility(snapshotJson, agentId, version) {
+  if (typeof snapshotJson !== "string" || snapshotJson.length > 1024 * 1024) return { status:"unavailable" };
+  let snapshot;
+  try { snapshot = JSON.parse(snapshotJson); } catch { return { status:"unavailable" }; }
+  const pkg = snapshot?.package;
+  const manifest = pkg?.files?.["agent.json"];
+  const compatible = snapshot?.schema_version === 1 &&
+    snapshot?.agent?.id === agentId && snapshot?.agent?.version === version &&
+    pkg?.format === "openai-agent-factory-package" && pkg?.schema_version === 2 &&
+    manifest?.agent?.id === agentId && manifest?.agent?.version === version &&
+    Array.isArray(manifest?.specification?.workflow_steps) &&
+    typeof pkg?.files?.["runtime.js"] === "string" && pkg.files["runtime.js"].length > 0 &&
+    typeof pkg?.files?.["README.md"] === "string" && pkg.files["README.md"].length > 0;
+  return { status: compatible ? "compatible" : "incompatible" };
+}
+
 /** Expose only aggregate, deterministic release-check evidence to customers. */
 export function summarizeCustomerReleaseCertification(qualityReportJson) {
   if (typeof qualityReportJson !== "string" || qualityReportJson.length > 256 * 1024) {
@@ -116,7 +133,7 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
       return {
         version_id:row.version_id,version:row.version,published_at:row.created_at,
         changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),
-        certification,upgrade_allowed:certification.status==="passed"
+        certification,compatibility,upgrade_allowed:certification.status==="passed" && compatibility.status==="compatible"
       };
     });
   const historyResult = await db.prepare(
@@ -141,12 +158,12 @@ export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersion
   const current = await getActiveCustomerCredential(db, tokenHash);
   if (!current) return { status:"unauthorized" };
   const target = await db.prepare(
-    "SELECT v.id,v.agent_id,v.version,v.quality_report_json FROM af_agent_versions v " +
+    "SELECT v.id,v.agent_id,v.version,v.quality_report_json,v.snapshot_json FROM af_agent_versions v " +
     "JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
     "WHERE v.id=? AND v.agent_id=? LIMIT 1"
   ).bind(targetVersionId,current.agent_id).first();
   if (!target || compareSemver(target.version,current.current_version) !== 1) return { status:"invalid_target" };
-  if (summarizeCustomerReleaseCertification(target.quality_report_json).status !== "passed") return { status:"uncertified_target" };
+  if (summarizeCustomerReleaseCertification(target.quality_report_json).status !== "passed") return { status:"uncertified_target" };\n  if (summarizeCustomerReleaseCompatibility(target.snapshot_json,current.agent_id,target.version).status !== "compatible") return { status:"incompatible_target" };
   if (typeof db.batch !== "function") throw new Error("Atomic database batch support is required.");
   const update = db.prepare(
     "UPDATE af_customer_access_credentials SET agent_version_id=? " +
