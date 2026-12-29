@@ -3201,6 +3201,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (!existing) return withCors(json({ error: "Promotion queue item not found." },404),origin,allowedOrigins);
       if (existing.status !== "approved") return withCors(json({ error: "Approve this queue item before recording a publication." },409),origin,allowedOrigins);
       if (existing.publication_status === "posted") return withCors(json({ error: "A publication URL is already recorded for this item." },409),origin,allowedOrigins);
+      if (existing.publication_lock_token) return withCors(json({ error:"A platform publication attempt is in progress or needs reconciliation. Check the platform before recording a manual publication." },409),origin,allowedOrigins);
       let publication;
       try { publication = normalizePromotionPublishedUrl({ channel:existing.channel, url:(await jsonBody())?.url }); }
       catch (error) { return withCors(json({ error:String(error?.message || "Invalid publication URL.").slice(0,220) },400),origin,allowedOrigins); }
