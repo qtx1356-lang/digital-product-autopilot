@@ -20,6 +20,18 @@ test("canonicalizes tracking parameters, fragments and trailing slashes before d
   );
 });
 
+test("preserves YouTube watch video identity while removing tracking parameters", () => {
+  assert.equal(
+    normalizePromotionPublishedUrl({channel:"YouTube demo script",url:"https://www.youtube.com/watch?v=abc123XYZ_0&feature=shared#t=10"}).publishedUrl,
+    "https://www.youtube.com/watch?v=abc123XYZ_0"
+  );
+  assert.notEqual(
+    normalizePromotionPublishedUrl({channel:"YouTube demo script",url:"https://www.youtube.com/watch?v=abc123XYZ_0"}).publishedUrl,
+    normalizePromotionPublishedUrl({channel:"YouTube demo script",url:"https://www.youtube.com/watch?v=def456XYZ_1"}).publishedUrl
+  );
+  assert.throws(()=>normalizePromotionPublishedUrl({channel:"YouTube demo script",url:"https://www.youtube.com/watch?feature=shared"}),/valid YouTube video URL/);
+});
+
 test("rejects non-HTTPS, credentials, host lookalikes and unrelated domains", () => {
   for (const url of [
     "http://www.quora.com/topic",
