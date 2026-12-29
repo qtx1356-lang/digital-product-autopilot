@@ -6,7 +6,7 @@ import { buildCustomerSupportDiagnostics } from "../public/agent-factory/custome
 function dbFor({credential,target,updates=[],history=[],changes=1}={}) {
  const calls=[];
  return {calls,prepare(sql){return{bind(...args){calls.push({sql,args});return{
-  async first(){return sql.includes("SELECT v.id,v.agent_id")?target:credential;},
+  async first(){if(sql.includes("SELECT v.id,v.agent_id"))return target;if(!credential||credential.status!=="active"||credential.revoked_at)return null;if(credential.expires_at&&Date.parse(credential.expires_at.replace(" ","T")+"Z")<=Date.now())return null;return credential;},
   async all(){return{results:sql.includes("FROM af_customer_version_upgrades")?history:updates};},
   async run(){return{meta:{changes}};}
  };}};},async batch(statements){calls.push({batch:statements.length});return [{meta:{changes}}, {meta:{changes:1}}];}};
@@ -72,9 +72,9 @@ test("does not attempt an upgrade when the credential is inactive or expired",as
 
 test("does not offer malformed semantic versions as customer upgrades",async()=>{
  const db=dbFor({credential,updates:[
-  {version_id:"v-invalid",version:"2.0",created_at:"2026-12-29",...target},
-  {version_id:"v-invalid2",version:"v3.0.0",created_at:"2026-12-30",...target},
-  {version_id:"v2",version:"2.0.0",created_at:"2026-12-31",...target}
+  {...target,version_id:"v-invalid",version:"2.0",created_at:"2026-12-29"},
+  {...target,version_id:"v-invalid2",version:"v3.0.0",created_at:"2026-12-30"},
+  {...target,version_id:"v2",version:"2.0.0",created_at:"2026-12-31"}
  ]});
  const result=await listCustomerAgentUpdates({db,tokenHash:"e".repeat(64)});
  assert.deepEqual(result.updates.map(item=>item.version),["2.0.0"]);
