@@ -3190,8 +3190,8 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       catch (error) {
         return withCors(json({error:String(error?.message || "LinkedIn post identifier could not be verified. Check your profile before retrying.")},502),origin,allowedOrigins);
       }
-      const saved=await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND publication_lock_token=? AND publication_status='not_posted' RETURNING *")
-        .bind(publication.publishedUrl,queueItem.id,attemptId).first();
+      const saved=await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND publication_lock_token=? AND publication_status='not_posted' AND NOT EXISTS (SELECT 1 FROM af_promotion_queue other WHERE other.published_url=? AND other.publication_status='posted' AND other.id<>?) RETURNING *")
+        .bind(publication.publishedUrl,queueItem.id,attemptId,publication.publishedUrl,queueItem.id).first();
       if (!saved) return withCors(json({error:"LinkedIn confirmed publication, but the database could not finalize its record. Do not repost; use the post URL to reconcile this queue item.",publishedUrl:publication.publishedUrl},502),origin,allowedOrigins);
       return withCors(json({...saved,note:"Published to your connected LinkedIn member profile and recorded successfully.",publishedUrl:publication.publishedUrl}),origin,allowedOrigins);
     }
@@ -3205,9 +3205,11 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       let publication;
       try { publication = normalizePromotionPublishedUrl({ channel:existing.channel, url:(await jsonBody())?.url }); }
       catch (error) { return withCors(json({ error:String(error?.message || "Invalid publication URL.").slice(0,220) },400),origin,allowedOrigins); }
-      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' RETURNING *")
-        .bind(publication.publishedUrl,existing.id).first();
-      if (!updated) return withCors(json({ error:"Queue item changed; refresh and retry." },409),origin,allowedOrigins);
+      const duplicate = await env.DB.prepare("SELECT id FROM af_promotion_queue WHERE published_url=? AND publication_status='posted' AND id<>? LIMIT 1").bind(publication.publishedUrl,existing.id).first();
+      if (duplicate) return withCors(json({ error:"This publication URL is already recorded for another campaign. Each published post can be attributed to only one queue item." },409),origin,allowedOrigins);
+      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND publication_status='not_posted' AND NOT EXISTS (SELECT 1 FROM af_promotion_queue other WHERE other.published_url=? AND other.publication_status='posted' AND other.id<>?) RETURNING *")
+        .bind(publication.publishedUrl,existing.id,publication.publishedUrl,existing.id).first();
+      if (!updated) return withCors(json({ error:"Queue item changed or this publication URL was recorded elsewhere; refresh and reconcile before retrying." },409),origin,allowedOrigins);
       return withCors(json({ ...updated, note:"Publication URL recorded. The external post was not created by Agent Factory." }),origin,allowedOrigins);
     }
     const promotionQueueDecisionMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)$"));
