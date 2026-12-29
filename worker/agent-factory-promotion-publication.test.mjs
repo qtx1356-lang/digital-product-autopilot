@@ -9,6 +9,17 @@ test("accepts canonical HTTPS post URLs for supported platforms", () => {
   assert.equal(normalizePromotionPublishedUrl({channel:"YouTube demo script",url:"https://youtu.be/abc123"}).publishedUrl,"https://youtu.be/abc123");
 });
 
+test("canonicalizes tracking parameters, fragments and trailing slashes before deduplication", () => {
+  assert.equal(
+    normalizePromotionPublishedUrl({channel:"LinkedIn post",url:"https://www.linkedin.com/posts/example/?trk=share&ref=abc#comments"}).publishedUrl,
+    "https://www.linkedin.com/posts/example"
+  );
+  assert.equal(
+    normalizePromotionPublishedUrl({channel:"Reddit discussion contribution",url:"https://www.reddit.com/r/example/comments/abc/title/?utm_source=share"}).publishedUrl,
+    "https://www.reddit.com/r/example/comments/abc/title"
+  );
+});
+
 test("rejects non-HTTPS, credentials, host lookalikes and unrelated domains", () => {
   for (const url of [
     "http://www.quora.com/topic",
