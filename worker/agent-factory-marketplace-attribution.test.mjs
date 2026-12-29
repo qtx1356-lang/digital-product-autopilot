@@ -91,3 +91,8 @@ test("flags obvious automation and preview agents without storing or requiring v
  }
  assert.equal(isLikelyAutomatedMarketplaceRequest("x".repeat(513)),false);
 });
+
+
+test("fails closed when one campaign appears more than once in attribution aggregation",()=>{
+ assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-1",page_views:2},{queue_id:"q-1",page_views:3}]),/duplicate campaign rows/);
+});
