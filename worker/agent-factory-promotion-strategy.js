@@ -32,7 +32,7 @@ export function buildPromotionStrategyRecommendations(rows = [], options = {}) {
   if (!Array.isArray(rows)) throw new Error("Promotion channel data must be an array.");
   return rows.map(row => {
     const channel = String(row.channel || "Unknown channel").slice(0,80);
-    const freshnessDate = row.oldest_eligible_snapshot_date || row.latest_observed_snapshot_date || row.latest_snapshot_date;
+    const freshnessDate = row.oldest_eligible_snapshot_date || row.oldest_observed_snapshot_date || row.latest_observed_snapshot_date || row.latest_snapshot_date;
     const freshness = classifyPromotionSnapshotFreshness(freshnessDate, options.asOfDate || new Date().toISOString().slice(0,10));
     const campaigns = safeNumber(row.campaigns);
     const measured = safeNumber(row.campaigns_with_usable_metrics ?? row.campaigns_with_metrics);
