@@ -48,7 +48,7 @@
     else note.textContent="No paid entitlement exists for this order. Agent downloads become available only after verified payment.";
     status($("download-status"),entitlementStatus==="active"?"Your paid agent access is active.": "A download becomes available only after verified payment grants an active entitlement.");
     const terms=$("order-terms");terms.replaceChildren();
-    const labels={license:"License",support:"Support",updates:"Updates",refunds:"Refunds",cancellation:"Cancellation",data:"Data handling"};
+    const labels={license:"License",support:"Support",updates:"Updates",cancellation:"Cancellation",data:"Data handling"};
     const saved=order.commercial_terms&&typeof order.commercial_terms==="object"?order.commercial_terms:{};
     for(const [key,label] of Object.entries(labels)){
       const li=document.createElement("li");
