@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { listCustomerAgentUpdates, upgradeCustomerAgentVersion, summarizeCustomerReleaseChanges, summarizeCustomerReleaseCertification } from "./agent-factory-customer-upgrades.js";
+import { listCustomerAgentUpdates, upgradeCustomerAgentVersion, summarizeCustomerReleaseChanges, summarizeCustomerReleaseCertification, summarizeCustomerReleaseCompatibility } from "./agent-factory-customer-upgrades.js";
 import { buildCustomerSupportDiagnostics } from "../public/agent-factory/customer-support-diagnostics.js";
 
 function dbFor({credential,target,updates=[],history=[],changes=1}={}) {
@@ -162,4 +162,39 @@ test("clamps malformed counts, status and timestamps",()=>{
 test("limits recent runs to ten",()=>{
   const result=buildCustomerSupportDiagnostics({recent_runs:Array.from({length:15},()=>({status:"completed"}))});
   assert.equal(result.recent_runs.length,10);
+});
+
+test("compatibility validator rejects every incomplete or mismatched package requirement",()=>{
+ const valid=JSON.parse(target.snapshot_json);
+ const cases=[
+  ["invalid snapshot schema",s=>{s.schema_version=2;}],
+  ["wrong snapshot agent id",s=>{s.agent.id="other-agent";}],
+  ["wrong snapshot version",s=>{s.agent.version="3.0.0";}],
+  ["wrong package format",s=>{s.package.format="unknown";}],
+  ["wrong package schema",s=>{s.package.schema_version=1;}],
+  ["missing manifest",s=>{delete s.package.files["agent.json"];}],
+  ["wrong manifest agent id",s=>{s.package.files["agent.json"].agent.id="other-agent";}],
+  ["wrong manifest version",s=>{s.package.files["agent.json"].agent.version="3.0.0";}],
+  ["missing workflow steps",s=>{delete s.package.files["agent.json"].specification.workflow_steps;}],
+  ["wrong workflow steps type",s=>{s.package.files["agent.json"].specification.workflow_steps={};}],
+  ["missing runtime",s=>{delete s.package.files["runtime.js"];}],
+  ["empty runtime",s=>{s.package.files["runtime.js"]="";}],
+  ["missing documentation",s=>{delete s.package.files["README.md"];}],
+  ["empty documentation",s=>{s.package.files["README.md"]="";}]
+ ];
+ assert.equal(summarizeCustomerReleaseCompatibility(JSON.stringify(valid),"agent-1","2.0.0").status,"compatible");
+ for(const [label,mutate] of cases){
+  const snapshot=structuredClone(valid); mutate(snapshot);
+  assert.equal(summarizeCustomerReleaseCompatibility(JSON.stringify(snapshot),"agent-1","2.0.0").status,"incompatible",label);
+ }
+ assert.equal(summarizeCustomerReleaseCompatibility("not-json","agent-1","2.0.0").status,"unavailable");
+ assert.equal(summarizeCustomerReleaseCompatibility("x".repeat(1024*1024+1),"agent-1","2.0.0").status,"unavailable");
+});
+
+test("does not offer listed upgrades whose package is incompatible",async()=>{
+ const db=dbFor({credential,updates:[{version_id:"v2",...target,snapshot_json:JSON.stringify({schema_version:1,agent:{id:"agent-1",version:"2.0.0"},package:{format:"openai-agent-factory-package",schema_version:2,files:{}}})}]});
+ const result=await listCustomerAgentUpdates({db,tokenHash:"9".repeat(64)});
+ assert.equal(result.updates.length,1);
+ assert.equal(result.updates[0].compatibility.status,"incompatible");
+ assert.equal(result.updates[0].upgrade_allowed,false);
 });
