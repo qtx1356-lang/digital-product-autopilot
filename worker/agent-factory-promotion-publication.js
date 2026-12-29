@@ -22,6 +22,6 @@ export function normalizePromotionPublishedUrl({ channel, url } = {}) {
   // different tracking parameters or a trailing-slash variant.
   parsed.search = "";
   parsed.hash = "";
-  if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\\/+$/, "");
+  if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, "");
   return { publishedUrl: parsed.toString(), platform: String(channel).trim() };
 }
