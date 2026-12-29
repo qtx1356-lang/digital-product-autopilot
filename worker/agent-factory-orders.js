@@ -1,14 +1,13 @@
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 
-const ORDER_STATUSES = Object.freeze(["draft","awaiting_payment","payment_failed","paid","cancelled","expired","refunded"]);
+const ORDER_STATUSES = Object.freeze(["draft","awaiting_payment","payment_failed","paid","cancelled","expired"]);
 const TRANSITIONS = Object.freeze({
   draft: ["awaiting_payment","cancelled","expired"],
   awaiting_payment: ["payment_failed","paid","cancelled","expired"],
   payment_failed: ["awaiting_payment","paid","cancelled","expired"],
-  paid: ["refunded"],
+  paid: [],
   cancelled: [],
-  expired: [],
-  refunded: []
+  expired: []
 });
 
 function cleanText(value, max) {
@@ -67,7 +66,6 @@ export function transitionAgentFactoryOrder({ currentStatus, nextStatus, actor }
   if (!ORDER_STATUSES.includes(currentStatus) || !ORDER_STATUSES.includes(nextStatus)) throw new Error("Unsupported order status.");
   if (!TRANSITIONS[currentStatus].includes(nextStatus)) throw new Error("This order status transition is not allowed.");
   if (nextStatus === "paid" && actor !== "verified_payment_provider") throw new Error("Only verified server-side payment confirmation can mark an order paid.");
-  if (nextStatus === "refunded" && actor !== "authorized_owner") throw new Error("Only an authorized owner refund action can mark an order refunded.");
   if (["awaiting_payment","payment_failed","cancelled","expired"].includes(nextStatus) && !["system","buyer","authorized_owner"].includes(actor)) {
     throw new Error("This actor cannot perform the requested order transition.");
   }
