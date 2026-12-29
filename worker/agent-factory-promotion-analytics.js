@@ -82,6 +82,7 @@ export function classifyPromotionSnapshotFreshness(snapshotDate, asOfDate = new 
 }
 
 export function summarizePromotionChannels(rows = []) {
+  assertUniqueCampaignRows(rows);
   const groups = new Map();
   for (const row of rows) {
     const channel = String(row.channel || "unknown").slice(0,80);
