@@ -46,7 +46,7 @@ import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-histor
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
 import { expireAgentFactoryOrderDrafts, cancelAgentFactoryOrder, getAgentFactoryOrderDetail } from "./agent-factory-order-lifecycle.js";
-import { buildAgentFactoryOrderEntitlementDownload } from "./agent-factory-order-entitlements.js";
+import { buildAgentFactoryOrderEntitlementDownload, revokeAgentFactoryOrderEntitlement } from "./agent-factory-order-entitlements.js";
 import {
   normalizeBuyerOrderEmail,createOpaqueBuyerOrderToken,recordBuyerOrderAccessAttempt,recordBuyerOrderVerificationAttempt,
   createBuyerOrderAccessChallenge,invalidateBuyerOrderAccessChallenge,exchangeBuyerOrderAccessChallenge,
@@ -2355,6 +2355,32 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         const message=String(error?.message||error).slice(0,220);
         const status=/not found/i.test(message)?404:/not allowed|concurrently/i.test(message)?409:400;
         return withCors(json({error:message},status),origin,allowedOrigins);
+      }
+    }
+    const orderRefundMatch=path.match(/^\\/orders\\/([A-Za-z0-9_-]+)\\/refund$/);
+    if(orderRefundMatch && request.method==="POST") {
+      const body=await jsonBody();
+      if(body!==null && (!body || typeof body!=="object" || Array.isArray(body))) return withCors(json({error:"Send a valid refund request."},400),origin,allowedOrigins);
+      const orderId=orderRefundMatch[1];
+      try {
+        const order=await env.DB.prepare("SELECT id,status FROM af_orders WHERE id=? AND agent_id IS NOT NULL LIMIT 1").bind(orderId).first();
+        if(!order) return withCors(json({error:"Marketplace order not found."},404),origin,allowedOrigins);
+        if(order.status==="paid") {
+          const now=new Date().toISOString();
+          const results=await env.DB.batch([
+            env.DB.prepare("UPDATE af_orders SET status='refunded',refunded_at=?,updated_at=? WHERE id=? AND status='paid'").bind(now,now,orderId),
+            env.DB.prepare("INSERT INTO af_order_events(id,order_id,event_type,from_status,to_status,actor,reason,created_at) SELECT ?,?,'refunded','paid','refunded','authorized_owner',?,? WHERE changes()=1").bind(crypto.randomUUID(),orderId,String(body?.reason||"Refund recorded by workspace owner.").slice(0,300),now),
+            env.DB.prepare("INSERT INTO activity_log(event_type,entity_type,entity_id,summary,details) SELECT 'agent_factory_order_status','agent_factory_order',?,'Marketplace order refunded.',? WHERE changes()=1").bind(orderId,JSON.stringify({orderId,fromStatus:"paid",toStatus:"refunded",actor:"authorized_owner",at:now}))
+          ]);
+          if(Number(results?.[0]?.meta?.changes??results?.[0]?.changes??0)!==1) return withCors(json({error:"The order changed concurrently. Refresh and retry."},409),origin,allowedOrigins);
+        } else if(order.status!=="refunded") {
+          return withCors(json({error:"Only a paid order can be refunded."},409),origin,allowedOrigins);
+        }
+        const entitlement=await revokeAgentFactoryOrderEntitlement({db:env.DB,orderId,actor:"authorized_owner",reason:String(body?.reason||"Order refunded."),now:new Date().toISOString()});
+        return withCors(json({id:orderId,status:"refunded",entitlement}),origin,allowedOrigins);
+      } catch(error) {
+        const message=String(error?.message||error).slice(0,220);
+        return withCors(json({error:message},/not found/i.test(message)?404:/concurrently|only be revoked/i.test(message)?409:400),origin,allowedOrigins);
       }
     }
     if (path === "/orders" && request.method === "GET") {
