@@ -37,7 +37,6 @@ export function resolvePublishedAgentProduct({ listing, version }) {
   readinessChecks.licenseTermsDisclosed = Boolean(commercialTerms.license);
   readinessChecks.supportPolicyDisclosed = Boolean(commercialTerms.support);
   readinessChecks.updatePolicyDisclosed = Boolean(commercialTerms.updates);
-  readinessChecks.refundPolicyDisclosed = Boolean(commercialTerms.refunds);
   readinessChecks.subscriptionCancellationDisclosed = !(Number.isSafeInteger(monthlyPrice) && monthlyPrice > 0) || Boolean(commercialTerms.cancellation);
   readinessChecks.customerDataPolicyDisclosed = Boolean(commercialTerms.data);
   const readinessItems = Object.values(readinessChecks);
