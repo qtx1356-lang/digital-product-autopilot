@@ -110,3 +110,40 @@ test("rejects duplicate campaign rows in per-campaign metrics summaries",()=>{
  assert.throws(()=>summarizePromotionMetrics([{queue_id:"q-1",impressions:10},{queue_id:"q-1",impressions:20}]),/duplicate campaign rows/);
  assert.throws(()=>summarizePromotionMetrics(null),/rows must be an array/);
 });
+
+
+test("excludes stale and future platform snapshots from current channel recommendations",()=>{
+ const [group]=summarizePromotionChannels([
+  {queue_id:"q-fresh",channel:"LinkedIn",snapshot_date:"2026-12-27",impressions:1000,clicks:100,leads:20,conversions:5,spend_minor:1000},
+  {queue_id:"q-aging",channel:"LinkedIn",snapshot_date:"2026-12-05",impressions:500,clicks:30,leads:5,conversions:1,spend_minor:500},
+  {queue_id:"q-stale",channel:"LinkedIn",snapshot_date:"2026-11-20",impressions:9000,clicks:900,leads:300,conversions:100,spend_minor:9000},
+  {queue_id:"q-future",channel:"LinkedIn",snapshot_date:"2027-01-02",impressions:8000,clicks:800,leads:200,conversions:80,spend_minor:8000},
+  {queue_id:"q-missing",channel:"LinkedIn",product_views:12}
+ ],{asOfDate:"2026-12-29"});
+ assert.equal(group.campaigns,5);
+ assert.equal(group.campaigns_with_metrics,4);
+ assert.equal(group.campaigns_with_usable_metrics,2);
+ assert.equal(group.campaigns_with_fresh_metrics,1);
+ assert.equal(group.campaigns_with_aging_metrics,1);
+ assert.equal(group.campaigns_with_stale_metrics,1);
+ assert.equal(group.campaigns_with_future_metrics,1);
+ assert.equal(group.campaigns_without_metrics,1);
+ assert.equal(group.impressions,1500);
+ assert.equal(group.clicks,130);
+ assert.equal(group.conversions,6);
+ assert.equal(group.latest_snapshot_date,"2026-12-27");
+ assert.equal(group.oldest_eligible_snapshot_date,"2026-12-05");
+ assert.equal(group.snapshot_freshness,"aging");
+});
+
+test("does not use stale-only or future-only platform data in channel totals",()=>{
+ const [group]=summarizePromotionChannels([
+  {queue_id:"q-stale-only",channel:"Quora",snapshot_date:"2026-11-01",impressions:9000,clicks:900,leads:300,conversions:100},
+  {queue_id:"q-future-only",channel:"Quora",snapshot_date:"2027-01-01",impressions:8000,clicks:800,leads:200,conversions:80}
+ ],{asOfDate:"2026-12-29"});
+ assert.equal(group.campaigns_with_metrics,2);
+ assert.equal(group.campaigns_with_usable_metrics,0);
+ assert.equal(group.impressions,0);
+ assert.equal(group.conversions,0);
+ assert.equal(group.snapshot_freshness,"stale");
+});
