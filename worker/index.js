@@ -3109,6 +3109,25 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       const queued = await env.DB.prepare("SELECT * FROM af_promotion_queue WHERE id=?").bind(id).first();
       return withCors(json({ ...queued, note:"Queued for operator review only. The scheduled time is a planning target; no external post or email will be sent automatically." },201),origin,allowedOrigins);
     }
+    const linkedinReconcileMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-reconcile$"));
+    if (linkedinReconcileMatch && request.method === "POST") {
+      const body = await jsonBody();
+      if (body?.confirm !== "POST_FOUND") return withCors(json({error:"Confirm that you checked LinkedIn and found the matching published post."},400),origin,allowedOrigins);
+      const existing = await env.DB.prepare("SELECT id,status,channel,publication_status,publication_lock_token FROM af_promotion_queue WHERE id=? LIMIT 1").bind(linkedinReconcileMatch[1]).first();
+      if (!existing) return withCors(json({error:"Promotion queue item not found."},404),origin,allowedOrigins);
+      if (existing.status !== "approved" || existing.channel !== "LinkedIn post" || existing.publication_status === "posted" || !existing.publication_lock_token) {
+        return withCors(json({error:"Only a locked, approved, unpublished LinkedIn item can be reconciled as published."},409),origin,allowedOrigins);
+      }
+      let publication;
+      try { publication = normalizePromotionPublishedUrl({channel:existing.channel,url:body?.url}); }
+      catch (error) { return withCors(json({error:String(error?.message || "Invalid LinkedIn publication URL.").slice(0,220)},400),origin,allowedOrigins); }
+      const duplicate = await env.DB.prepare("SELECT id FROM af_promotion_queue WHERE published_url=? AND publication_status='posted' AND id<>? LIMIT 1").bind(publication.publishedUrl,existing.id).first();
+      if (duplicate) return withCors(json({error:"This LinkedIn post URL is already recorded for another campaign. The safety lock remains in place."},409),origin,allowedOrigins);
+      const updated = await env.DB.prepare("UPDATE af_promotion_queue SET publication_status='posted',published_url=?,published_at=CURRENT_TIMESTAMP,publication_lock_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='approved' AND channel='LinkedIn post' AND publication_status='not_posted' AND publication_lock_token=? AND NOT EXISTS (SELECT 1 FROM af_promotion_queue other WHERE other.published_url=? AND other.publication_status='posted' AND other.id<>?) RETURNING *")
+        .bind(publication.publishedUrl,existing.id,existing.publication_lock_token,publication.publishedUrl,existing.id).first();
+      if (!updated) return withCors(json({error:"The LinkedIn publication record changed or the URL was recorded elsewhere. The safety lock was not cleared; refresh and reconcile again."},409),origin,allowedOrigins);
+      return withCors(json({...updated,note:"Existing LinkedIn post verified by you and recorded. No new post was created."}),origin,allowedOrigins);
+    }
     const linkedinUnlockMatch = path.match(new RegExp("^/promotion-queue/([A-Za-z0-9_-]+)/linkedin-unlock$"));
     if (linkedinUnlockMatch && request.method === "POST") {
       const body = await jsonBody();
