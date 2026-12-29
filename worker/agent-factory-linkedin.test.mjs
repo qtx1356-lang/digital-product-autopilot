@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse } from "./agent-factory-linkedin.js";
+import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse, canReconcileLinkedInPublication } from "./agent-factory-linkedin.js";
 
 test("LinkedIn member identity is normalized to a person URN", () => {
   assert.deepEqual(normalizeLinkedInMemberIdentity({sub:"member_123",name:"Example Member"}),{
@@ -26,4 +26,22 @@ test("only a confirmed LinkedIn post URN becomes a canonical post URL", () => {
   });
   assert.throws(()=>normalizeLinkedInPostResponse({status:500,postUrn:"urn:li:share:123"}),/did not confirm/);
   assert.throws(()=>normalizeLinkedInPostResponse({status:201,postUrn:"https://evil.example"}),/unexpected post identifier/);
+});
+
+test("LinkedIn reconciliation is limited to approved, locked, unpublished LinkedIn items", () => {
+  const eligible = {
+    status: "approved",
+    channel: "LinkedIn post",
+    publicationStatus: "not_posted",
+    publicationLockToken: "attempt-123"
+  };
+  assert.equal(canReconcileLinkedInPublication(eligible), true);
+  for (const change of [
+    { status: "pending_review" },
+    { status: "cancelled" },
+    { channel: "Quora answer outline" },
+    { publicationStatus: "posted" },
+    { publicationLockToken: null },
+    { publicationLockToken: "  " }
+  ]) assert.equal(canReconcileLinkedInPublication({ ...eligible, ...change }), false);
 });
