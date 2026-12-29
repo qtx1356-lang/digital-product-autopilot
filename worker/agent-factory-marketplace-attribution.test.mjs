@@ -123,3 +123,17 @@ test("labels stale, future and missing platform snapshots without mixing them in
  assert.equal(rows[0].first_party_metrics_scope,"rolling_30_day_marketplace_events");
  assert.equal(rows[0].platform_metrics_scope,"cumulative_through_platform_snapshot_date");
 });
+
+
+test("reports verified one-time purchases separately from marketplace interest",()=>{
+ const [row]=summarizePromotionAttribution([{
+  queue_id:"q-paid",page_views:100,demo_starts:20,demo_completions:15,launch_interests:5,
+  verified_one_time_orders:3,verified_one_time_value_minor:360000,listing_currency:"INR"
+ }],{asOfDate:"2026-12-29"});
+ assert.equal(row.verified_one_time_orders,3);
+ assert.equal(row.verified_one_time_value_minor,360000);
+ assert.equal(row.verified_purchase_rate,0.03);
+ assert.equal(row.launch_interest_rate,0.05);
+ assert.equal(row.listing_currency,"INR");
+ assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-bad-value",verified_one_time_value_minor:-1}]),/invalid verified order value/);
+});
