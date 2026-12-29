@@ -116,6 +116,9 @@ test("uses only eligible campaign totals and discloses excluded stale snapshots"
  assert.equal(result.measured_campaigns,2);
  assert.equal(result.campaigns_with_stale_metrics,2);
  assert.equal(result.platform_snapshot_freshness,"aging");
+ assert.equal(result.platform_snapshot_date,"2026-12-05");
+ assert.equal(result.platform_latest_eligible_snapshot_date,"2026-12-27");
+ assert.equal(result.platform_latest_observed_snapshot_date,"2026-12-27");
  assert.match(result.reason,/excluded from these platform totals/);
  assert.match(result.platform_metrics_scope,/age_0_to_30_days/);
 });
