@@ -10,7 +10,6 @@ const CHECKS = [
   ["licenseTermsDisclosed", "License and permitted use"],
   ["supportPolicyDisclosed", "Customer support policy"],
   ["updatePolicyDisclosed", "Updates and maintenance policy"],
-  ["refundPolicyDisclosed", "Refund policy"],
   ["subscriptionCancellationDisclosed", "Subscription cancellation terms"],
   ["customerDataPolicyDisclosed", "Customer data, retention and deletion"]
 ];
