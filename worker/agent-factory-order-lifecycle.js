@@ -91,7 +91,7 @@ export async function getAgentFactoryOrderDetail({db,orderId}) {
   const row=await db.prepare(`
     SELECT o.id,o.listing_id,o.agent_id,o.agent_version_id,o.product_title,o.customer_email,
       o.billing_type,o.amount_minor,o.currency,o.status,o.created_at,o.updated_at,o.expires_at,
-      o.paid_at,o.cancelled_at,o.refunded_at,o.product_snapshot_json,o.commercial_terms_json,
+      o.paid_at,o.cancelled_at,o.product_snapshot_json,o.commercial_terms_json,
       o.order_snapshot_json,l.title AS listing_title
     FROM af_orders o LEFT JOIN af_listings l ON l.id=o.listing_id
     WHERE o.id=? AND o.agent_id IS NOT NULL LIMIT 1
@@ -107,7 +107,7 @@ export async function getAgentFactoryOrderDetail({db,orderId}) {
       product_title:row.product_title,listing_title:row.listing_title,customer_email:row.customer_email,
       billing_type:row.billing_type,amount_minor:row.amount_minor,currency:row.currency,status:row.status,
       created_at:row.created_at,updated_at:row.updated_at,expires_at:row.expires_at,
-      paid_at:row.paid_at,cancelled_at:row.cancelled_at,refunded_at:row.refunded_at,
+      paid_at:row.paid_at,cancelled_at:row.cancelled_at,
       product_snapshot:parseSnapshot(row.product_snapshot_json),
       commercial_terms_snapshot:parseSnapshot(row.commercial_terms_json),
       order_snapshot:parseSnapshot(row.order_snapshot_json)
