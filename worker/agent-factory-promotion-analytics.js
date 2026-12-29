@@ -2,6 +2,17 @@ const MAX_COUNT = 1_000_000_000;
 const MAX_SPEND_MINOR = 1_000_000_000_000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function assertUniqueCampaignRows(rows) {
+  if (!Array.isArray(rows)) throw new Error("Promotion analytics rows must be an array.");
+  const seen = new Set();
+  for (const row of rows) {
+    const id = String(row?.queue_id ?? "").trim();
+    if (!id) continue;
+    if (seen.has(id)) throw new Error("Promotion analytics contains duplicate campaign rows.");
+    seen.add(id);
+  }
+}
+
 function integer(value, field, max = MAX_COUNT) {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0 || n > max) throw new Error(field + " must be a non-negative whole number within the supported limit.");
