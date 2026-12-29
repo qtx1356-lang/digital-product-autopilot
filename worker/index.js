@@ -26,7 +26,7 @@ import { buildPromotionQueueRecord, normalizePromotionQueueDecision, classifyPro
 import { normalizePromotionMetricsSnapshot, comparePromotionMetricsSnapshots, summarizePromotionMetrics, summarizePromotionChannels } from "./agent-factory-promotion-analytics.js";
 import { buildPromotionStrategyRecommendations } from "./agent-factory-promotion-strategy.js";
 import { normalizePromotionPublishedUrl } from "./agent-factory-promotion-publication.js";
-import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse } from "./agent-factory-linkedin.js";
+import { normalizeLinkedInMemberIdentity, buildLinkedInTextPost, normalizeLinkedInPostResponse, canReconcileLinkedInPublication } from "./agent-factory-linkedin.js";
 import { listAgentFactoryConnectionProviders, validateConnectionRevocation } from "./agent-factory-connections.js";
 import { buildAgentFactoryOAuthUrl, normalizeOAuthTokenResponse, normalizeOAuthRefreshResponse, encryptOAuthTokenBundle, decryptOAuthTokenBundle, hashOAuthState, createOAuthState, oauthRedirectUri } from "./agent-factory-oauth.js";
 import { refreshYouTubeConnection } from "./agent-factory-youtube-refresh.js";
@@ -3115,7 +3115,12 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
       if (body?.confirm !== "POST_FOUND") return withCors(json({error:"Confirm that you checked LinkedIn and found the matching published post."},400),origin,allowedOrigins);
       const existing = await env.DB.prepare("SELECT id,status,channel,publication_status,publication_lock_token FROM af_promotion_queue WHERE id=? LIMIT 1").bind(linkedinReconcileMatch[1]).first();
       if (!existing) return withCors(json({error:"Promotion queue item not found."},404),origin,allowedOrigins);
-      if (existing.status !== "approved" || existing.channel !== "LinkedIn post" || existing.publication_status === "posted" || !existing.publication_lock_token) {
+      if (!canReconcileLinkedInPublication({
+        status:existing.status,
+        channel:existing.channel,
+        publicationStatus:existing.publication_status,
+        publicationLockToken:existing.publication_lock_token
+      })) {
         return withCors(json({error:"Only a locked, approved, unpublished LinkedIn item can be reconciled as published."},409),origin,allowedOrigins);
       }
       let publication;
