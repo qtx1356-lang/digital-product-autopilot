@@ -164,7 +164,8 @@ export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersion
     "WHERE v.id=? AND v.agent_id=? LIMIT 1"
   ).bind(targetVersionId,current.agent_id).first();
   if (!target || compareSemver(target.version,current.current_version) !== 1) return { status:"invalid_target" };
-  if (summarizeCustomerReleaseCertification(target.quality_report_json).status !== "passed") return { status:"uncertified_target" };\n  if (summarizeCustomerReleaseCompatibility(target.snapshot_json,current.agent_id,target.version).status !== "compatible") return { status:"incompatible_target" };
+  if (summarizeCustomerReleaseCertification(target.quality_report_json).status !== "passed") return { status:"uncertified_target" };
+  if (summarizeCustomerReleaseCompatibility(target.snapshot_json,current.agent_id,target.version).status !== "compatible") return { status:"incompatible_target" };
   if (typeof db.batch !== "function") throw new Error("Atomic database batch support is required.");
   const update = db.prepare(
     "UPDATE af_customer_access_credentials SET agent_version_id=? " +
