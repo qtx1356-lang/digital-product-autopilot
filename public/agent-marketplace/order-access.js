@@ -127,25 +127,44 @@
       }
     }
   }
+  async function fetchDownloadWithRetry(orderId,token){
+    const endpoint=API+"/api/agent-marketplace/orders/"+encodeURIComponent(orderId)+"/download";
+    const retryableStatus=new Set([502,503,504]);
+    let lastError;
+    for(let attempt=0;attempt<3;attempt++){
+      try{
+        const response=await fetch(endpoint,{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        if(!response.ok){
+          if(retryableStatus.has(response.status)&&attempt<2){
+            status($("download-status"),"Temporary server issue. Retrying download ("+(attempt+1)+"/2)…");
+            await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+            continue;
+          }
+          const data=await response.json().catch(()=>({}));
+          throw new Error(data.error||"The agent download is not available.");
+        }
+        return {blob:await response.blob(),disposition:response.headers.get("content-disposition")||""};
+      }catch(error){
+        lastError=error;
+        if(error?.name!=="TypeError"||attempt>=2)throw error;
+        status($("download-status"),"Network interrupted. Retrying download ("+(attempt+1)+"/2)…");
+        await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+      }
+    }
+    throw lastError||new Error("The download could not be completed.");
+  }
   async function downloadAgent(){
     if(!validOrderId(currentOrderId)||!currentSessionToken)return;
     const button=$("download-button");button.disabled=true;button.textContent="Preparing download…";
     status($("download-status"),"Checking your paid entitlement and preparing the pinned release…");
     try{
-      const response=await fetch(API+"/api/agent-marketplace/orders/"+encodeURIComponent(currentOrderId)+"/download",{
-        headers:{Authorization:"Bearer "+currentSessionToken},cache:"no-store"
-      });
-      if(!response.ok){
-        const data=await response.json().catch(()=>({}));
-        throw new Error(data.error||"The agent download is not available.");
-      }
-      const blob=await response.blob();
-      const disposition=response.headers.get("content-disposition")||"";
-      const match=disposition.match(/filename="([^"]+)"/i);
+      const result=await fetchDownloadWithRetry(currentOrderId,currentSessionToken);
+      const match=result.disposition.match(/filename="([^"]+)"/i);
       const filename=match?.[1]||"agent-package.zip";
-      const url=URL.createObjectURL(blob);
+      const url=URL.createObjectURL(result.blob);
       const link=document.createElement("a");link.href=url;link.download=filename;
-      document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
+      document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
       status($("download-status"),"Your agent package download has started.");
     }catch(error){status($("download-status"),error.message||"The download could not be completed.",true);}
     finally{button.disabled=false;button.textContent="Download agent package";}
