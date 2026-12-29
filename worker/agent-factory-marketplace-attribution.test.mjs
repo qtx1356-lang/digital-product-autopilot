@@ -61,13 +61,17 @@ test("tracks SEO article and opt-in email campaigns through the marketplace funn
 
 
 test("derives comparable 30-day first-party funnel rates and leaves empty denominators unavailable",()=>{
- const [row]=summarizePromotionAttribution([{queue_id:"q1",page_views:100,demo_starts:20,demo_completions:15,launch_interests:5,clicks:900}]);
+ const [row]=summarizePromotionAttribution([{queue_id:"q1",page_views:100,demo_starts:20,demo_completions:15,launch_interests:5,clicks:900,snapshot_date:"2026-12-20"}],{asOfDate:"2026-12-29"});
  assert.equal(row.measurement_window_days,30);
+ assert.equal(row.first_party_metrics_scope,"rolling_30_day_marketplace_events");
+ assert.equal(row.platform_metrics_scope,"cumulative_through_platform_snapshot_date");
+ assert.equal(row.snapshot_age_days,9);
+ assert.equal(row.snapshot_freshness,"aging");
  assert.equal(row.demo_start_rate,0.2);
  assert.equal(row.demo_completion_rate,0.75);
  assert.equal(row.launch_interest_rate,0.05);
  assert.equal(row.clicks,900);
- const [empty]=summarizePromotionAttribution([{page_views:0,demo_starts:0,demo_completions:0,launch_interests:0}]);
+ const [empty]=summarizePromotionAttribution([{queue_id:"q-empty",page_views:0,demo_starts:0,demo_completions:0,launch_interests:0}],{asOfDate:"2026-12-29"});
  assert.equal(empty.demo_start_rate,null);
  assert.equal(empty.demo_completion_rate,null);
  assert.equal(empty.launch_interest_rate,null);
@@ -95,4 +99,27 @@ test("flags obvious automation and preview agents without storing or requiring v
 
 test("fails closed when one campaign appears more than once in attribution aggregation",()=>{
  assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-1",page_views:2},{queue_id:"q-1",page_views:3}]),/duplicate campaign rows/);
+});
+
+
+test("requires a campaign ID for every attribution result row",()=>{
+ assert.throws(()=>summarizePromotionAttribution([{page_views:1}]),/missing its campaign ID/);
+});
+
+test("labels stale, future and missing platform snapshots without mixing them into first-party funnel rates",()=>{
+ const rows=summarizePromotionAttribution([
+  {queue_id:"q-stale",page_views:100,demo_starts:10,demo_completions:5,launch_interests:2,snapshot_date:"2026-11-01",clicks:80,conversions:8},
+  {queue_id:"q-future",page_views:50,demo_starts:5,demo_completions:3,launch_interests:1,snapshot_date:"2027-01-01",clicks:40,conversions:4},
+  {queue_id:"q-missing",page_views:10,demo_starts:1,demo_completions:1,launch_interests:0,snapshot_date:null}
+ ],{asOfDate:"2026-12-29"});
+ assert.equal(rows[0].snapshot_freshness,"stale");
+ assert.equal(rows[0].snapshot_age_days,58);
+ assert.equal(rows[0].demo_start_rate,0.1);
+ assert.equal(rows[0].conversion_rate,undefined);
+ assert.equal(rows[1].snapshot_freshness,"future_date");
+ assert.equal(rows[1].snapshot_age_days,3);
+ assert.equal(rows[2].snapshot_freshness,"missing");
+ assert.equal(rows[2].snapshot_age_days,null);
+ assert.equal(rows[0].first_party_metrics_scope,"rolling_30_day_marketplace_events");
+ assert.equal(rows[0].platform_metrics_scope,"cumulative_through_platform_snapshot_date");
 });
