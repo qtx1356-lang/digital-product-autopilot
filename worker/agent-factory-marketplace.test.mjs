@@ -65,12 +65,11 @@ test("reports buyer-facing operational disclosures without blocking published pr
       licenseTermsDisclosed:true,
       supportPolicyDisclosed:true,
       updatePolicyDisclosed:true,
-      refundPolicyDisclosed:true,
       subscriptionCancellationDisclosed:true,
       customerDataPolicyDisclosed:true
     },
-    completedChecks:14,
-    totalChecks:14,
+    completedChecks:13,
+    totalChecks:13,
     status:"details_disclosed"
   });
   const sparseVersion={...version,snapshot_json:JSON.stringify({
@@ -101,5 +100,5 @@ test("normalizes owner-provided commercial terms to a bounded allow-list", () =>
   assert.equal("unknown" in result,false);
   assert.equal(normalizeAgentFactoryCommercialTerms({license:"x".repeat(1400)}).license.length,1200);
   assert.equal(normalizeAgentFactoryCommercialTerms({license:"a"+String.fromCharCode(0)+"b"}).license,"ab");
-  assert.deepEqual(normalizeAgentFactoryCommercialTerms(null),{license:"",support:"",updates:"",refunds:"",cancellation:"",data:""});
+  assert.deepEqual(normalizeAgentFactoryCommercialTerms(null),{license:"",support:"",updates:"",cancellation:"",data:""});
 });
