@@ -26,6 +26,7 @@ test("creates an immutable order snapshot using only server-published price and 
   assert.equal(order.agent_version_id,"version-123");
   assert.equal(order.status,"draft");
   assert.equal(order.commercial_terms_snapshot.license,"Business use");
+  assert.equal(Object.hasOwn(order.commercial_terms_snapshot,"refunds"),false);
   assert.equal(order.product_snapshot.version,"1.2.0");
   assert.equal(Object.isFrozen(order),true);
   assert.equal(Object.isFrozen(order.product_snapshot),true);
@@ -55,7 +56,7 @@ test("only verified payment confirmation can transition an order to paid",()=>{
   assert.deepEqual(transitionAgentFactoryOrder({currentStatus:"awaiting_payment",nextStatus:"paid",actor:"verified_payment_provider"}),{status:"paid",previous_status:"awaiting_payment"});
   assert.deepEqual(transitionAgentFactoryOrder({currentStatus:"payment_failed",nextStatus:"paid",actor:"verified_payment_provider"}),{status:"paid",previous_status:"payment_failed"});
   assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"paid",nextStatus:"awaiting_payment",actor:"system"}),/not allowed/);
-  assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"paid",nextStatus:"refunded",actor:"buyer"}),/authorized owner/);
+  assert.throws(()=>transitionAgentFactoryOrder({currentStatus:"paid",nextStatus:"refunded",actor:"authorized_owner"}),/Unsupported order status/);
 });
 
 test("idempotency identity is scoped to the authenticated buyer",()=>{
