@@ -117,7 +117,7 @@ test("labels stale, future and missing platform snapshots without mixing them in
  assert.equal(rows[0].demo_start_rate,0.1);
  assert.equal(rows[0].conversion_rate,undefined);
  assert.equal(rows[1].snapshot_freshness,"future_date");
- assert.equal(rows[1].snapshot_age_days,3);
+ assert.equal(rows[1].snapshot_age_days,-3);
  assert.equal(rows[2].snapshot_freshness,"missing");
  assert.equal(rows[2].snapshot_age_days,null);
  assert.equal(rows[0].first_party_metrics_scope,"rolling_30_day_marketplace_events");
