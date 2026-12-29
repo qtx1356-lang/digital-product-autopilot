@@ -132,7 +132,7 @@
       const linkedinScopes=linkedinConnection?.granted_scopes||[];
       const linkedinReady=linkedinConnection?.status==="connected"&&["openid","profile","w_member_social"].every(scope=>linkedinScopes.includes(scope));
       const linkedinAction=q.channel==="LinkedIn post"&&q.status==="approved"&&q.publication_status!=="posted"
-        ?(q.publication_lock_token?'<button class="small-btn" data-unlock-linkedin="'+esc(q.id)+'">Unlock after profile check</button>':linkedinReady?'<button class="small-btn" data-publish-linkedin="'+esc(q.id)+'">Publish on LinkedIn</button>':'<button class="small-btn" data-go="settings">Connect LinkedIn in settings</button>'):"";
+        ?(q.publication_lock_token?'<input type="url" data-linkedin-reconcile-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste existing LinkedIn post URL" aria-label="Existing LinkedIn post URL"><button class="small-btn" data-reconcile-linkedin="'+esc(q.id)+'">Record existing post</button><button class="small-btn" data-unlock-linkedin="'+esc(q.id)+'">Unlock only if no post exists</button>':linkedinReady?'<button class="small-btn" data-publish-linkedin="'+esc(q.id)+'">Publish on LinkedIn</button>':'<button class="small-btn" data-go="settings">Connect LinkedIn in settings</button>'):"";
       const publication=q.publication_status==="posted"&&q.published_url
         ?'<a class="small-btn" href="'+esc(q.published_url)+'" target="_blank" rel="noopener noreferrer">View published post</a>'
         :q.status==="approved"&&trackable?'<input type="url" data-published-url-input="'+esc(q.id)+'" maxlength="2048" placeholder="Paste published post URL" aria-label="Published post URL"><button class="small-btn" data-mark-published="'+esc(q.id)+'">Record published post</button>':"";
@@ -173,6 +173,7 @@
     document.querySelectorAll("[data-copy-attribution-link]").forEach(b=>b.addEventListener("click",()=>copyPromotionAttributionLink(b.dataset.copyAttributionLink)));
     document.querySelectorAll("[data-publish-linkedin]").forEach(b=>b.addEventListener("click",()=>publishLinkedInPromotion(b.dataset.publishLinkedin,b)));
     document.querySelectorAll("[data-unlock-linkedin]").forEach(b=>b.addEventListener("click",()=>unlockLinkedInPromotion(b.dataset.unlockLinkedin,b)));
+    document.querySelectorAll("[data-reconcile-linkedin]").forEach(b=>b.addEventListener("click",()=>reconcileLinkedInPromotion(b.dataset.reconcileLinkedin,b)));
     document.querySelectorAll("[data-disconnect-provider]").forEach(b=>b.addEventListener("click",()=>disconnectProvider(b.dataset.disconnectProvider,b)));
     document.querySelectorAll("[data-connect-provider]").forEach(b=>b.addEventListener("click",()=>connectProvider(b.dataset.connectProvider,b)));
     document.querySelectorAll("[data-refresh-provider]").forEach(b=>b.addEventListener("click",()=>refreshProvider(b.dataset.refreshProvider,b)));
@@ -354,6 +355,19 @@
     if(button)button.disabled=true;
     try{const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({status})});await refresh();toast(result.note||"Queue decision saved.");}
     catch(error){toast(error.message);}
+    finally{if(button)button.disabled=false;}
+  }
+  async function reconcileLinkedInPromotion(id,button){
+    const input=button?.parentElement?.querySelector("[data-linkedin-reconcile-url-input]");
+    const url=String(input?.value||"").trim();
+    if(!url){toast("Paste the public URL of the existing LinkedIn post first.");return;}
+    if(!window.confirm("Have you checked LinkedIn and confirmed that this exact post was already published? This records the existing post and does not publish anything new."))return;
+    if(button)button.disabled=true;
+    try{
+      const result=await api("/api/agent-factory/promotion-queue/"+encodeURIComponent(id)+"/linkedin-reconcile",{method:"POST",body:JSON.stringify({confirm:"POST_FOUND",url})});
+      await refresh();
+      toast(result.note||"Existing LinkedIn post recorded.");
+    }catch(error){toast(error.message||"Could not reconcile the existing LinkedIn post.");}
     finally{if(button)button.disabled=false;}
   }
   async function unlockLinkedInPromotion(id,button){
