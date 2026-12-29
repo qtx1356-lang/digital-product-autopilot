@@ -7,7 +7,7 @@ function assertUniqueCampaignRows(rows) {
   const seen = new Set();
   for (const row of rows) {
     const id = String(row?.queue_id ?? "").trim();
-    if (!id) continue;
+    if (!id) throw new Error("Promotion analytics row is missing its campaign ID.");
     if (seen.has(id)) throw new Error("Promotion analytics contains duplicate campaign rows.");
     seen.add(id);
   }
