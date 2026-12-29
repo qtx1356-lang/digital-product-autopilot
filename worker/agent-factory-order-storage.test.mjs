@@ -11,8 +11,9 @@ const listing = {
   })})
 };
 
-function fakeDb() {
+function fakeDb({campaigns=[]}={}) {
   const records=new Map();
+  const campaignRows=new Map(campaigns.map(row=>[row.id,row]));
   return {
     records,
     prepare(sql) {
@@ -21,6 +22,10 @@ function fakeDb() {
         bind(...values){this.values=values;return this;},
         async first(){
           if(sql.includes("FROM af_listings l")) return this.values[0]===listing.id ? listing : null;
+          if(sql.includes("FROM af_promotion_queue")) {
+            const row=campaignRows.get(this.values[0]);
+            return row && row.listing_id===this.values[1] && row.status==="approved" && row.publication_status==="posted" ? row : null;
+          }
           if(sql.includes("FROM af_orders WHERE buyer_scope_hash")) return records.get(this.values[0]+":"+this.values[1]) || null;
           throw new Error("Unexpected SELECT in fake database");
         },
@@ -33,7 +38,8 @@ function fakeDb() {
               id:v[0],listing_id:v[1],customer_email:v[2],billing_type:v[3],amount_minor:v[4],currency:v[5],status:v[6],
               agent_id:v[7],agent_version_id:v[8],buyer_scope_hash:v[9],idempotency_key:v[10],
               request_fingerprint:v[11],product_title:v[12],product_snapshot_json:v[13],
-              commercial_terms_json:v[14],order_snapshot_json:v[15],created_at:v[16],updated_at:v[16],expires_at:v[17]
+              commercial_terms_json:v[14],order_snapshot_json:v[15],created_at:v[16],updated_at:v[16],expires_at:v[17],
+              promotion_queue_id:v[18],attribution_source:v[19],attribution_medium:v[20],attribution_captured_at:v[21]
             });
           }
           return {meta:{changes:records.size}};
@@ -53,6 +59,7 @@ test("persists pre-payment order draft using server price, exact release and sna
   assert.equal(result.order.agent_version_id,"version-123456");
   assert.equal(result.order.product_snapshot.version,"1.2.0");
   assert.equal(result.order.commercial_terms_snapshot.license,"Business use");
+  assert.equal(result.order.promotion_attribution,null);
   assert.equal(result.reused,false);
   assert.match(result.note,/No checkout, charge/);
 });
@@ -77,4 +84,37 @@ test("rejects malformed identity and unlisted products",async()=>{
   await assert.rejects(()=>createAgentFactoryOrderDraft({db,...common,customerEmail:"bad"}),/valid buyer email/);
   await assert.rejects(()=>createAgentFactoryOrderDraft({db,...common,listingId:"missing-123"}),/published listing/);
   await assert.rejects(()=>createAgentFactoryOrderDraft({db,...common,pepper:"short"}),/not configured/);
+});
+
+
+test("captures only a matching approved published campaign for the exact listing",async()=>{
+ const campaign={id:"queue_123",listing_id:listing.id,channel:"LinkedIn post",status:"approved",publication_status:"posted"};
+ const db=fakeDb({campaigns:[campaign]});
+ const result=await createAgentFactoryOrderDraft({db,...common,promotionAttribution:{queueId:"queue_123",source:"linkedin",medium:"social"}});
+ assert.deepEqual(result.order.promotion_attribution,{
+  queue_id:"queue_123",source:"linkedin",medium:"social",captured_at:common.now
+ });
+});
+
+test("ignores campaign IDs with mismatched source, medium, listing or publication state",async()=>{
+ const campaign={id:"queue_456",listing_id:listing.id,channel:"LinkedIn post",status:"approved",publication_status:"posted"};
+ const db=fakeDb({campaigns:[campaign]});
+ const mismatched=await createAgentFactoryOrderDraft({db,...common,promotionAttribution:{queueId:"queue_456",source:"reddit",medium:"community"}});
+ assert.equal(mismatched.order.promotion_attribution,null);
+ const unpublishedDb=fakeDb({campaigns:[{...campaign,publication_status:"not_posted"}]});
+ const unpublished=await createAgentFactoryOrderDraft({db:unpublishedDb,...common,promotionAttribution:{queueId:"queue_456",source:"linkedin",medium:"social"}});
+ assert.equal(unpublished.order.promotion_attribution,null);
+});
+
+test("idempotent retry keeps the first verified campaign attribution",async()=>{
+ const campaigns=[
+  {id:"queue_first",listing_id:listing.id,channel:"LinkedIn post",status:"approved",publication_status:"posted"},
+  {id:"queue_second",listing_id:listing.id,channel:"Reddit discussion contribution",status:"approved",publication_status:"posted"}
+ ];
+ const db=fakeDb({campaigns});
+ const first=await createAgentFactoryOrderDraft({db,...common,promotionAttribution:{queueId:"queue_first",source:"linkedin",medium:"social"}});
+ const retry=await createAgentFactoryOrderDraft({db,...common,promotionAttribution:{queueId:"queue_second",source:"reddit",medium:"community"}});
+ assert.equal(retry.order.id,first.order.id);
+ assert.equal(retry.reused,true);
+ assert.equal(retry.order.promotion_attribution.queue_id,"queue_first");
 });
