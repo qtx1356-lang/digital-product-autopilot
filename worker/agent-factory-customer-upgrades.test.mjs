@@ -54,7 +54,14 @@ test("blocks upgrades when the published release has incomplete or missing certi
  }
 });
 
-test("rejects a target whose package snapshot is missing or incompatible",async()=>{\n const db=dbFor({credential,target:{...target,snapshot_json:JSON.stringify({schema_version:1,agent:{id:"agent-1",version:"2.0.0"},package:{schema_version:1}})}});\n const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v2"});\n assert.equal(result.status,"incompatible_target");\n assert.ok(!db.calls.some(call=>call.batch));\n});\n\ntest("rejects a semantically older target even when its record was created later",async()=>{
+test("rejects a target whose package snapshot is missing or incompatible",async()=>{
+ const db=dbFor({credential,target:{...target,snapshot_json:JSON.stringify({schema_version:1,agent:{id:"agent-1",version:"2.0.0"},package:{schema_version:1}})}});
+ const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v2"});
+ assert.equal(result.status,"incompatible_target");
+ assert.ok(!db.calls.some(call=>call.batch));
+});
+
+test("rejects a semantically older target even when its record was created later",async()=>{
  const db=dbFor({credential,target:{id:"v-old",agent_id:"agent-1",version:"0.9.9",created_at:"2027-01-01"}});
  const result=await upgradeCustomerAgentVersion({db,tokenHash:"d".repeat(64),targetVersionId:"v-old"});
  assert.equal(result.status,"invalid_target");
