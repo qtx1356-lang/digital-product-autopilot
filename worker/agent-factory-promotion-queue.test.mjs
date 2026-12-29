@@ -37,11 +37,11 @@ test("different listing, channel or content gets a different dedupe key", async 
   assert.notEqual(first.dedupeKey,otherContent.dedupeKey);
 });
 
-test("queue decisions only allow explicit approval or cancellation", () => {
+test("queue decisions only allow explicit approval or cancellation", async () => {
   assert.deepEqual(normalizePromotionQueueDecision({status:"approved"}),{status:"approved"});
   assert.deepEqual(normalizePromotionQueueDecision({status:"cancelled"}),{status:"cancelled"});
   assert.throws(() => normalizePromotionQueueDecision({status:"published"}),/approved or cancelled/);
-  assert.throws(() => buildPromotionQueueRecord({listingId:"listing_123",channel:"Unknown channel",content:draft,scheduledAt:"2026-12-25T12:00:00Z",nowMs:now}),/supported promotion channel/);
+  await assert.rejects(buildPromotionQueueRecord({listingId:"listing_123",channel:"Unknown channel",content:draft,scheduledAt:"2026-12-25T12:00:00Z",nowMs:now}),/supported promotion channel/);
 });
 
 
