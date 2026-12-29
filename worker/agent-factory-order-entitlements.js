@@ -153,31 +153,6 @@ export async function confirmVerifiedAgentFactoryOrderPayment({
   throw new Error("The order changed before payment confirmation could be committed.");
 }
 
-export async function revokeAgentFactoryOrderEntitlement({db,orderId,actor="authorized_owner",reason="",now=new Date().toISOString()}) {
-  if(!db?.prepare || typeof db.batch!=="function") throw new Error("Order entitlement storage is unavailable.");
-  const id=clean(orderId,80);
-  if(!validOrderId(id)) throw new Error("A valid order ID is required.");
-  if(actor!=="authorized_owner") throw new Error("Only an authorized owner can revoke a refunded order entitlement.");
-  const order=await db.prepare("SELECT id,status FROM af_orders WHERE id=? AND agent_id IS NOT NULL LIMIT 1").bind(id).first();
-  if(!order || order.status!=="refunded") throw new Error("An entitlement can only be revoked after the order is refunded.");
-  const entitlement=await readEntitlement(db,id);
-  if(!entitlement || entitlement.status!=="active") return {revoked:false,entitlement:entitlement||null};
-  const results=await db.batch([
-    db.prepare("UPDATE af_order_entitlements SET status='revoked',revoked_at=? WHERE order_id=? AND status='active' AND EXISTS (SELECT 1 FROM af_orders WHERE id=? AND status='refunded')").bind(now,id,id),
-    db.prepare(
-      "INSERT INTO af_order_entitlement_events(id,order_id,entitlement_id,event_type,actor,reason,created_at) " +
-      "SELECT ?,order_id,id,'revoked','authorized_owner',?,? FROM af_order_entitlements " +
-      "WHERE order_id=? AND status='revoked' AND revoked_at=? AND changes()=1"
-    ).bind(crypto.randomUUID(),clean(reason,300)||"Order refunded.",now,id,now),
-    db.prepare(
-      "INSERT INTO activity_log(event_type,entity_type,entity_id,summary,details) " +
-      "SELECT 'agent_factory_order_entitlement_revoked','agent_factory_order',?," +
-      "'Refunded order entitlement revoked.',? WHERE changes()=1"
-    ).bind(id,JSON.stringify({orderId:id,reason:clean(reason,300),at:now}))
-  ]);
-  return {revoked:changed(results?.[0]),entitlement:await readEntitlement(db,id)};
-}
-
 export async function buildAgentFactoryOrderEntitlementDownload({
   db,orderId,sessionToken,pepper,artifactBucket=null,readArtifact,buildAgentPackageZip
 }) {
