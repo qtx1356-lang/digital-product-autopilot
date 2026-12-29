@@ -24,7 +24,7 @@ test("lists published semantic upgrades and ignores older versions published lat
  const result=await listCustomerAgentUpdates({db,tokenHash:"a".repeat(64)});
  assert.equal(result.current_version,"1.0.0");
  assert.deepEqual(result.updates.map(x=>x.version),["1.1.0-beta.1","2.0.0"]);
- assert.deepEqual(result.updates[1].changes,["Agent description updated","Agent workflow updated","Tool configuration updated"]);
+ assert.deepEqual(result.updates[1].changes,["Agent name updated","Agent description updated","Agent workflow updated","Tool configuration updated","Safety configuration updated","Customer documentation updated"]);
  assert.ok(!JSON.stringify(result).includes("steps"));
  assert.deepEqual(result.updates[1].certification,{status:"passed",acceptance:{passed:3,total:3},deliverables:{passed:3,total:3},safety_regression:{passed:1,scenarios:1,deterministic:true},note:"These are bounded regression checks, not proof of factual accuracy or general security."});
  assert.equal(result.updates[1].upgrade_allowed,true);
