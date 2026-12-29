@@ -1,10 +1,33 @@
 const MIN_LEAD_MS = 5 * 60 * 1000;
 const MAX_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
+const SUPPORTED_CHANNELS = new Set([
+  "Quora answer outline",
+  "Reddit discussion contribution",
+  "LinkedIn post",
+  "SEO article brief",
+  "YouTube demo script",
+  "Email launch sequence"
+]);
 
 export function normalizePromotionSchedule(value, nowMs = Date.now()) {
   const input = String(value || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input)) {
     throw new Error("Choose a scheduled date and time with an explicit timezone.");
+  }
+  const parts = input.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(Z|([+-])(\d{2}):(\d{2}))$/);
+  if (!parts) throw new Error("Choose a valid scheduled date and time.");
+  const year = Number(parts[1]);
+  const month = Number(parts[2]);
+  const day = Number(parts[3]);
+  const hour = Number(parts[4]);
+  const minute = Number(parts[5]);
+  const second = Number(parts[6] || 0);
+  const offsetHour = Number(parts[9] || 0);
+  const offsetMinute = Number(parts[10] || 0);
+  const daysInMonth = month >= 1 && month <= 12 ? new Date(Date.UTC(year, month, 0)).getUTCDate() : 0;
+  if (day < 1 || day > daysInMonth || hour > 23 || minute > 59 || second > 59 ||
+      offsetHour > 23 || offsetMinute > 59) {
+    throw new Error("Choose a valid scheduled date and time.");
   }
   const timestamp = Date.parse(input);
   if (!Number.isFinite(timestamp)) throw new Error("Choose a valid scheduled date and time.");
@@ -24,7 +47,7 @@ export async function buildPromotionQueueRecord({ listingId, channel, content, s
   const selectedChannel = String(channel || "").trim();
   const draft = String(content || "").replace(/\s+/g," ").trim();
   if (!/^[A-Za-z0-9_-]{1,100}$/.test(listing)) throw new Error("Invalid listing.");
-  if (!selectedChannel || selectedChannel.length > 80) throw new Error("Invalid promotion channel.");
+  if (!SUPPORTED_CHANNELS.has(selectedChannel)) throw new Error("Choose a supported promotion channel.");
   if (draft.length < 80 || draft.length > 6000) throw new Error("Promotion draft must contain 80 to 6,000 characters.");
   const normalizedSchedule = normalizePromotionSchedule(scheduledAt,nowMs);
   const dedupeKey = await sha256([listing,selectedChannel,draft].join("\n"));
