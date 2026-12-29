@@ -111,7 +111,14 @@ export async function listCustomerAgentUpdates({ db, tokenHash } = {}) {
     .filter(row => compareSemver(row.version, credential.current_version) > 0)
     .sort((a,b) => compareSemver(a.version,b.version) || String(a.created_at).localeCompare(String(b.created_at)))
     .slice(0,20)
-    .map(row => ({version_id:row.version_id,version:row.version,published_at:row.created_at,changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),certification:summarizeCustomerReleaseCertification(row.quality_report_json)}));
+    .map(row => {
+      const certification=summarizeCustomerReleaseCertification(row.quality_report_json);
+      return {
+        version_id:row.version_id,version:row.version,published_at:row.created_at,
+        changes:summarizeCustomerReleaseChanges(credential.current_snapshot_json,row.snapshot_json),
+        certification,upgrade_allowed:certification.status==="passed"
+      };
+    });
   const historyResult = await db.prepare(
     "SELECT fv.version AS from_version,tv.version AS to_version,u.created_at " +
     "FROM af_customer_version_upgrades u " +
@@ -134,11 +141,12 @@ export async function upgradeCustomerAgentVersion({ db, tokenHash, targetVersion
   const current = await getActiveCustomerCredential(db, tokenHash);
   if (!current) return { status:"unauthorized" };
   const target = await db.prepare(
-    "SELECT v.id,v.agent_id,v.version FROM af_agent_versions v " +
+    "SELECT v.id,v.agent_id,v.version,v.quality_report_json FROM af_agent_versions v " +
     "JOIN af_listings l ON l.agent_id=v.agent_id AND l.agent_version_id=v.id AND l.status='published' " +
     "WHERE v.id=? AND v.agent_id=? LIMIT 1"
   ).bind(targetVersionId,current.agent_id).first();
   if (!target || compareSemver(target.version,current.current_version) !== 1) return { status:"invalid_target" };
+  if (summarizeCustomerReleaseCertification(target.quality_report_json).status !== "passed") return { status:"uncertified_target" };
   if (typeof db.batch !== "function") throw new Error("Atomic database batch support is required.");
   const update = db.prepare(
     "UPDATE af_customer_access_credentials SET agent_version_id=? " +
