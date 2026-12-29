@@ -41,6 +41,25 @@ test("upgrades credential atomically without touching usage counters or executio
  assert.ok(db.calls.some(call=>call.sql?.includes("agent_version_id=?") && call.sql?.startsWith("UPDATE af_customer_access_credentials")));
  assert.ok(!db.calls[0].sql.includes("runs_used"));
 });
+test("returns a conflict when the credential changes before the atomic upgrade write",async()=>{
+ const db=dbFor({credential,target,changes:0});
+ const result=await upgradeCustomerAgentVersion({db,tokenHash:"b".repeat(64),targetVersionId:"v2"});
+ assert.deepEqual(result,{status:"conflict"});
+ assert.ok(db.calls.some(call=>call.batch===2));
+});
+
+test("writes upgrade history only when the conditional credential update succeeds",async()=>{
+ const db=dbFor({credential,target});
+ const result=await upgradeCustomerAgentVersion({db,tokenHash:"c".repeat(64),targetVersionId:"v2"});
+ assert.equal(result.status,"upgraded");
+ const audit=db.calls.find(call=>call.sql?.startsWith("INSERT INTO af_customer_version_upgrades"));
+ assert.ok(audit);
+ assert.ok(audit.sql.includes("WHERE changes()=1"));
+ assert.ok(audit.sql.includes("EXISTS (SELECT 1 FROM af_customer_access_credentials"));
+ assert.deepEqual(audit.args.slice(1,6),["cred-1","tenant-1","agent-1","v1","v2"]);
+ assert.deepEqual(audit.args.slice(6),["cred-1","c".repeat(64),"v2"]);
+});
+
 test("rejects malformed hashes and target identifiers",async()=>{
  await assert.rejects(()=>listCustomerAgentUpdates({db:dbFor(),tokenHash:"bad"}),/credential hash/);
  await assert.rejects(()=>upgradeCustomerAgentVersion({db:dbFor(),tokenHash:"c".repeat(64),targetVersionId:"../other"}),/target version/);
