@@ -111,6 +111,11 @@ export function summarizePromotionAttribution(rows = [], options = {}) {
     const demoStarts = count("demo_starts");
     const demoCompletions = count("demo_completions");
     const launchInterests = count("launch_interests");
+    const verifiedOneTimeOrders = count("verified_one_time_orders");
+    const verifiedOneTimeValueMinor = Number(row?.verified_one_time_value_minor ?? 0);
+    if (!Number.isSafeInteger(verifiedOneTimeValueMinor) || verifiedOneTimeValueMinor < 0) {
+      throw new Error("Campaign attribution contains an invalid verified order value.");
+    }
     if (demoCompletions > demoStarts) {
       throw new Error("Campaign attribution funnel counts are inconsistent.");
     }
@@ -120,6 +125,9 @@ export function summarizePromotionAttribution(rows = [], options = {}) {
       demo_starts: demoStarts,
       demo_completions: demoCompletions,
       launch_interests: launchInterests,
+      verified_one_time_orders: verifiedOneTimeOrders,
+      verified_one_time_value_minor: verifiedOneTimeValueMinor,
+      verified_purchase_rate: pageViews ? verifiedOneTimeOrders / pageViews : null,
       measurement_window_days: 30,
       first_party_metrics_scope: "rolling_30_day_marketplace_events",
       platform_metrics_scope: "cumulative_through_platform_snapshot_date",
