@@ -60,6 +60,26 @@ test("writes upgrade history only when the conditional credential update succeed
  assert.deepEqual(audit.args.slice(6),["cred-1","c".repeat(64),"v2"]);
 });
 
+test("does not attempt an upgrade when the credential is inactive or expired",async()=>{
+ for(const inactiveCredential of [null,{...credential,status:"revoked"},{...credential,status:"active",expires_at:"2000-01-01 00:00:00"}]) {
+  const db=dbFor({credential:inactiveCredential,target});
+  const result=await upgradeCustomerAgentVersion({db,tokenHash:"a".repeat(64),targetVersionId:"v2"});
+  assert.deepEqual(result,{status:"unauthorized"});
+  assert.ok(!db.calls.some(call=>call.batch));
+  assert.ok(!db.calls.some(call=>call.sql?.startsWith("SELECT v.id,v.agent_id")));
+ }
+});
+
+test("does not offer malformed semantic versions as customer upgrades",async()=>{
+ const db=dbFor({credential,updates:[
+  {version_id:"v-invalid",version:"2.0",created_at:"2026-12-29",...target},
+  {version_id:"v-invalid2",version:"v3.0.0",created_at:"2026-12-30",...target},
+  {version_id:"v2",version:"2.0.0",created_at:"2026-12-31",...target}
+ ]});
+ const result=await listCustomerAgentUpdates({db,tokenHash:"e".repeat(64)});
+ assert.deepEqual(result.updates.map(item=>item.version),["2.0.0"]);
+});
+
 test("rejects malformed hashes and target identifiers",async()=>{
  await assert.rejects(()=>listCustomerAgentUpdates({db:dbFor(),tokenHash:"bad"}),/credential hash/);
  await assert.rejects(()=>upgradeCustomerAgentVersion({db:dbFor(),tokenHash:"c".repeat(64),targetVersionId:"../other"}),/target version/);
