@@ -2,6 +2,16 @@ const SOURCES = new Set(["quora","reddit","linkedin","google","youtube","email"]
 const MEDIUMS = new Set(["community","social","organic-search","video","email"]);
 const EVENTS = new Set(["page_view","demo_start","demo_complete","launch_interest"]);
 
+function assertUniqueCampaignRows(rows) {
+  const seen = new Set();
+  for (const row of rows) {
+    const id = String(row?.queue_id ?? "").trim();
+    if (!id) continue;
+    if (seen.has(id)) throw new Error("Campaign attribution contains duplicate campaign rows.");
+    seen.add(id);
+  }
+}
+
 const AUTOMATION_USER_AGENT = /bot|crawler|spider|slurp|headless|phantomjs|selenium|playwright|puppeteer|curl|wget|python-requests|httpclient|facebookexternalhit|twitterbot|slackbot|discordbot|telegrambot|whatsapp|linkedinbot|lighthouse/i;
 
 /**
