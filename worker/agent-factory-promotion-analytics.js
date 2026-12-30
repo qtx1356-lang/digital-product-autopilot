@@ -100,9 +100,24 @@ export function summarizePromotionChannels(rows = [], options = {}) {
       campaigns_with_unknown_metrics:0, campaigns_without_metrics:0,
       impressions:0, clicks:0, leads:0, conversions:0, spend_minor:0,
       product_views:0, demo_starts:0, demo_completions:0, launch_interests:0,
+      verified_one_time_orders:0, verified_one_time_value_minor_by_currency:{},
       latest_snapshot_date:null, latest_observed_snapshot_date:null, oldest_observed_snapshot_date:null, oldest_eligible_snapshot_date:null
     };
     current.campaigns += 1;
+    const paidOrders=Number(row.verified_one_time_orders ?? 0);
+    const paidValueMinor=Number(row.verified_one_time_value_minor ?? 0);
+    if (!Number.isSafeInteger(paidOrders) || paidOrders < 0 || !Number.isSafeInteger(paidValueMinor) || paidValueMinor < 0 || (paidOrders===0 && paidValueMinor!==0)) {
+      throw new Error("Promotion analytics contains an invalid verified purchase total.");
+    }
+    current.verified_one_time_orders += paidOrders;
+    if (!Number.isSafeInteger(current.verified_one_time_orders)) throw new Error("Promotion analytics verified purchase total exceeds the supported limit.");
+    if (paidOrders>0 || paidValueMinor>0) {
+      const currency=String(row.listing_currency || "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(currency)) throw new Error("Promotion analytics purchase value is missing a valid listing currency.");
+      const next=(current.verified_one_time_value_minor_by_currency[currency] || 0)+paidValueMinor;
+      if (!Number.isSafeInteger(next)) throw new Error("Promotion analytics verified purchase value exceeds the supported limit.");
+      current.verified_one_time_value_minor_by_currency[currency]=next;
+    }
     for (const key of ["product_views","demo_starts","demo_completions","launch_interests"]) {
       const value=Number(row[key] || 0);
       if (!Number.isSafeInteger(value) || value < 0) throw new Error("Promotion marketplace attribution contains an invalid event total.");
