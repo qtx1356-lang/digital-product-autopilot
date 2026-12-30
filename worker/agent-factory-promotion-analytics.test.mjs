@@ -59,6 +59,21 @@ test("aggregates channel totals before calculating rates and ranks by conversion
  assert.equal(rows[1].conversions,4);
  assert.equal(rows[1].product_views,7);
 });
+test("aggregates verified one-time purchases by channel without mixing currencies",()=>{
+ const [group]=summarizePromotionChannels([
+  {queue_id:"q-paid-inr",channel:"LinkedIn",listing_currency:"INR",verified_one_time_orders:2,verified_one_time_value_minor:240000},
+  {queue_id:"q-paid-usd",channel:"LinkedIn",listing_currency:"USD",verified_one_time_orders:1,verified_one_time_value_minor:5000},
+  {queue_id:"q-no-sales",channel:"LinkedIn",listing_currency:"INR",verified_one_time_orders:0,verified_one_time_value_minor:0}
+ ]);
+ assert.equal(group.verified_one_time_orders,3);
+ assert.deepEqual(group.verified_one_time_value_minor_by_currency,{INR:240000,USD:5000});
+});
+
+test("rejects invalid verified purchase totals or missing currency",()=>{
+ assert.throws(()=>summarizePromotionChannels([{queue_id:"q-negative",channel:"LinkedIn",verified_one_time_orders:-1}]),/invalid verified purchase total/);
+ assert.throws(()=>summarizePromotionChannels([{queue_id:"q-no-currency",channel:"LinkedIn",verified_one_time_orders:1,verified_one_time_value_minor:100}]),/valid listing currency/);
+});
+
 test("rejects invalid first-party marketplace event totals",()=>{
  assert.throws(()=>summarizePromotionChannels([{queue_id:"q-fixture-5",channel:"X",product_views:-1}]),/invalid event total/);
  assert.throws(()=>summarizePromotionChannels([{queue_id:"q-fixture-6",channel:"X",demo_starts:1.5}]),/invalid event total/);
