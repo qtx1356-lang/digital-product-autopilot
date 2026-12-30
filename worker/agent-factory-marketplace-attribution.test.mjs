@@ -133,7 +133,6 @@ test("reports verified one-time purchases separately from marketplace interest",
  assert.equal(row.verified_one_time_orders,3);
  assert.equal(row.verified_one_time_value_minor,360000);
  assert.equal(Object.hasOwn(row,"verified_purchase_rate"),false);
- assert.equal(row.verified_purchase_rate,0.03);
  assert.equal(row.launch_interest_rate,0.05);
  assert.equal(row.listing_currency,"INR");
  assert.throws(()=>summarizePromotionAttribution([{queue_id:"q-bad-value",verified_one_time_value_minor:-1}]),/invalid verified order value/);
