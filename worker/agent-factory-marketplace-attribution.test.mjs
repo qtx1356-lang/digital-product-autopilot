@@ -132,6 +132,7 @@ test("reports verified one-time purchases separately from marketplace interest",
  }],{asOfDate:"2026-12-29"});
  assert.equal(row.verified_one_time_orders,3);
  assert.equal(row.verified_one_time_value_minor,360000);
+ assert.equal(Object.hasOwn(row,"verified_purchase_rate"),false);
  assert.equal(row.verified_purchase_rate,0.03);
  assert.equal(row.launch_interest_rate,0.05);
  assert.equal(row.listing_currency,"INR");
