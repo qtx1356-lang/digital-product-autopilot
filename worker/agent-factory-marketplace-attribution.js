@@ -127,7 +127,6 @@ export function summarizePromotionAttribution(rows = [], options = {}) {
       launch_interests: launchInterests,
       verified_one_time_orders: verifiedOneTimeOrders,
       verified_one_time_value_minor: verifiedOneTimeValueMinor,
-      verified_purchase_rate: pageViews ? verifiedOneTimeOrders / pageViews : null,
       measurement_window_days: 30,
       first_party_metrics_scope: "rolling_30_day_marketplace_events",
       platform_metrics_scope: "cumulative_through_platform_snapshot_date",
