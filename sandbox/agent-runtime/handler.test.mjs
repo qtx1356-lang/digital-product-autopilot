@@ -27,6 +27,8 @@ test("rejects unauthenticated requests before reading or dispatching work", asyn
     cryptoApi: webcrypto
   });
   assert.equal(response.status, 401);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(response.headers.get("pragma"), "no-cache");
   assert.equal(dispatched, false);
 });
 
@@ -74,6 +76,8 @@ test("dispatches only validated code and returns a bounded result contract", asy
     request: request(payload), runnerToken: TOKEN, sandboxBinding: binding, cryptoApi: webcrypto
   });
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   const body = await response.json();
   assert.equal(body.ok, true);
   assert.equal(body.tenantId, payload.tenantId);
@@ -91,5 +95,6 @@ test("fails closed when the binding returns a malformed result", async () => {
     cryptoApi: webcrypto
   });
   assert.equal(response.status, 400);
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
   assert.match((await response.json()).error, /invalid result/);
 });

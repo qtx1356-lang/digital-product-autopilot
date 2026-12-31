@@ -6,6 +6,18 @@ import {
   deriveSandboxName
 } from "./policy.js";
 
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "private, no-store, max-age=0",
+      "Pragma": "no-cache",
+      "X-Content-Type-Options": "nosniff"
+    }
+  });
+}
+
 async function readJsonBounded(request) {
   const contentType = String(request.headers.get("content-type") || "").split(";", 1)[0].toLowerCase();
   if (contentType !== "application/json") {
@@ -46,7 +58,7 @@ export async function handleSandboxRunRequest({
     const authorization = request?.headers?.get("authorization") || "";
     const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
     if (!await verifyRunnerToken(runnerToken, supplied, cryptoApi)) {
-      return Response.json({ error: "Unauthorized." }, { status: 401 });
+      return jsonResponse({ error: "Unauthorized." }, 401);
     }
     const payload = validateSandboxRunRequest(await readJsonBounded(request));
     if (!await verifyAgentCodeDigest(payload.code, payload.codeSha256, cryptoApi)) {
@@ -67,7 +79,7 @@ export async function handleSandboxRunRequest({
     if (!result || typeof result !== "object" || typeof result.output !== "string" || !result.output.trim()) {
       throw new Error("Agent sandbox returned an invalid result.");
     }
-    return Response.json({
+    return jsonResponse({
       ok: true,
       tenantId: payload.tenantId,
       runId: payload.runId,
@@ -77,6 +89,6 @@ export async function handleSandboxRunRequest({
     });
   } catch (error) {
     const status = Number.isInteger(error?.status) ? error.status : 400;
-    return Response.json({ error: String(error?.message || "Sandbox execution failed.").slice(0, 1000) }, { status });
+    return jsonResponse({ error: String(error?.message || "Sandbox execution failed.").slice(0, 1000) }, status);
   }
 }
