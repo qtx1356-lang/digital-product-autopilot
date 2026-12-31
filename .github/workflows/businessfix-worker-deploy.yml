@@ -46,6 +46,7 @@ jobs:
           test -s worker/migrations/0038_agent_factory_order_entitlements.sql
           test -s worker/migrations/0039_agent_factory_order_campaign_attribution.sql
           test -s worker/migrations/0040_preserve_promotion_order_attribution.sql
+          test -s worker/migrations/0041_preserve_paid_order_attribution.sql
           echo "Password-change endpoint and dashboard controls are present."
 
       - name: Set up Node.js
