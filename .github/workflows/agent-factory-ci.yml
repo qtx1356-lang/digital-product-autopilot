@@ -5,6 +5,10 @@ on:
     branches: ["**"]
     paths:
       - "worker/index.js"
+      - "worker/agent-factory-inference-budget.js"
+      - "worker/agent-factory-inference-budget.test.mjs"
+      - "worker/migrations/0042_agent_factory_inference_budget.sql"
+      - "worker/migrations/0042_agent_factory_inference_budget.test.py"
       - "worker/public-search-results.js"
       - "worker/public-search-results.test.mjs"
       - "worker/agent-factory-research.js"
@@ -171,6 +175,10 @@ on:
       - "worker/migrations/0020_agent_customer_access.sql"
       - "worker/migrations/0021_agent_customer_execution_runs.sql"
       - "worker/index.js"
+      - "worker/agent-factory-inference-budget.js"
+      - "worker/agent-factory-inference-budget.test.mjs"
+      - "worker/migrations/0042_agent_factory_inference_budget.sql"
+      - "worker/migrations/0042_agent_factory_inference_budget.test.py"
       - "worker/agent-factory-order-storage.js"
       - "worker/agent-factory-buyer-access.js"
       - "worker/agent-factory-buyer-access.test.mjs"
@@ -276,6 +284,10 @@ jobs:
       - name: Validate Worker syntax
         run: |
           node --check worker/index.js
+          node --check worker/agent-factory-inference-budget.js
+          node --experimental-default-type=module --test worker/agent-factory-inference-budget.test.mjs
+          test -s worker/migrations/0042_agent_factory_inference_budget.sql
+          python3 worker/migrations/0042_agent_factory_inference_budget.test.py
           node --check public/agent-factory/app.js
           node --check public/agent-factory/customer.js
           node --check worker/public-search-results.js
