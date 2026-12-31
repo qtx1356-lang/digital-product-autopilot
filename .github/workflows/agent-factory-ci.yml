@@ -388,7 +388,8 @@ jobs:
           node --check worker/agent-factory-portable-runtime.js
           node --experimental-default-type=module --test worker/agent-factory-portable-runtime.test.mjs
           node --check sandbox/agent-runtime/worker.js
-          node --experimental-default-type=module --test sandbox/agent-runtime/policy.test.mjs sandbox/agent-runtime/harness.test.mjs
+          node --check sandbox/agent-runtime/execution.js
+          node --experimental-default-type=module --test sandbox/agent-runtime/policy.test.mjs sandbox/agent-runtime/handler.test.mjs sandbox/agent-runtime/harness.test.mjs sandbox/agent-runtime/execution.test.mjs
           node --check worker/agent-factory-deliverable.js
           node --experimental-default-type=module --test worker/agent-factory-deliverable.test.mjs
           node --check worker/agent-factory-release.js
