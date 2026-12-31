@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
+import { resolvePublishedAgentDemo, applyAgentFactoryDemoNoStore } from "./agent-factory-public-demo.js";
 
 const listing = { id:"listing-1", agent_id:"agent-1", agent_version_id:"version-1", status:"published" };
 const version = { id:"version-1", agent_id:"agent-1", version:"0.2.0", snapshot_json:JSON.stringify({
