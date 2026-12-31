@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           changed_files="$(git diff --name-only "${GITHUB_EVENT_BEFORE}" "${GITHUB_SHA}")"
-          if printf '%s\\n' "$changed_files" | grep -Fxq "worker/migrations/0042_agent_factory_inference_budget.sql"; then
+          if printf '%s\n' "$changed_files" | grep -Fxq "worker/migrations/0042_agent_factory_inference_budget.sql"; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
               echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN."
               exit 1
