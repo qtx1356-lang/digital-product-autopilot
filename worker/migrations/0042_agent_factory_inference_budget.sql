@@ -14,3 +14,16 @@ CREATE TABLE IF NOT EXISTS af_inference_budget_reservations (
 
 CREATE INDEX IF NOT EXISTS idx_af_inference_budget_day
   ON af_inference_budget_reservations (budget_day);
+
+ 
+CREATE TRIGGER IF NOT EXISTS af_inference_budget_reservations_no_update
+BEFORE UPDATE ON af_inference_budget_reservations
+BEGIN
+  SELECT RAISE(ABORT, 'Agent Factory inference budget reservations are immutable');
+END;
+
+CREATE TRIGGER IF NOT EXISTS af_inference_budget_reservations_no_delete
+BEFORE DELETE ON af_inference_budget_reservations
+BEGIN
+  SELECT RAISE(ABORT, 'Agent Factory inference budget reservations cannot be deleted');
+END;
