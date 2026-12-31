@@ -11,7 +11,7 @@ const names=[
  "0031_agent_customer_version_upgrades.sql","0032_agent_factory_promotion_publication.sql","0033_agent_factory_linkedin_publish_lock.sql","0034_agent_factory_promotion_attribution.sql",
  "0035_agent_factory_order_drafts.sql","0036_agent_factory_order_audit_history.sql","0037_agent_factory_buyer_access.sql",
  "0038_agent_factory_order_entitlements.sql","0039_agent_factory_order_campaign_attribution.sql",
- "0040_preserve_promotion_order_attribution.sql","0041_preserve_paid_order_attribution.sql"
+ "0040_preserve_promotion_order_attribution.sql","0041_preserve_paid_order_attribution.sql","0042_agent_factory_inference_budget.sql"
 ];
 const oauthEnv={
  YOUTUBE_CLIENT_ID:"youtube-client",YOUTUBE_CLIENT_SECRET:"youtube-secret",
@@ -150,4 +150,16 @@ test("order capability readiness remains unknown when migration tracking is unav
   assert.equal(result.capabilities.find(x=>x.id===id).status,"unknown");
   assert.equal(result.capabilities.find(x=>x.id===id).ready,false);
  }
+});
+
+
+test("daily inference budget is ready only when its durable reservation migration is applied",()=>{
+ const applied=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names});
+ assert.equal(applied.migrations.find(x=>x.id==="0042").status,"applied");
+ assert.equal(applied.capabilities.find(x=>x.id==="inference_budget").ready,true);
+ const pending=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0042"))});
+ assert.equal(pending.capabilities.find(x=>x.id==="inference_budget").status,"pending_migration");
+ assert.ok(pending.pendingMigrations.includes("0042_agent_factory_inference_budget.sql"));
+ const unknown=buildAgentFactoryReadiness({migrationTrackingAvailable:false,appliedMigrationNames:names});
+ assert.equal(unknown.capabilities.find(x=>x.id==="inference_budget").status,"unknown");
 });

@@ -1,0 +1,139 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  AGENT_FACTORY_BUILD_INFERENCE_BUDGET,
+  reserveAgentFactoryBuildInferenceBudget
+} from "./agent-factory-inference-budget.js";
+
+function createBudgetDb() {
+  const reservations = [];
+  return {
+    reservations,
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              if (sql.includes("WHERE reservation_key=?")) {
+                return reservations.find(row => row.reservation_key === values[0]) || null;
+              }
+              if (sql.includes("SUM(reserved_calls)")) {
+                const day = values[0];
+                const rows = reservations.filter(row => row.budget_day === day);
+                return {
+                  calls: rows.reduce((sum, row) => sum + row.reserved_calls, 0),
+                  output_tokens: rows.reduce((sum, row) => sum + row.reserved_output_tokens, 0)
+                };
+              }
+              throw new Error("Unexpected first() query in budget test: " + sql);
+            },
+            async run() {
+              if (!sql.startsWith("INSERT INTO af_inference_budget_reservations")) {
+                throw new Error("Unexpected run() query in budget test: " + sql);
+              }
+              const [reservation_key, build_run_id, attempt_number, agent_id, budget_day, reserved_calls, reserved_output_tokens] = values;
+              const used = reservations.filter(row => row.budget_day === budget_day);
+              const callsUsed = used.reduce((sum, row) => sum + row.reserved_calls, 0);
+              const tokensUsed = used.reduce((sum, row) => sum + row.reserved_output_tokens, 0);
+              const maxCalls = values[9];
+              const maxTokens = values[12];
+              if (!reservations.some(row => row.reservation_key === reservation_key) &&
+                  callsUsed + reserved_calls <= maxCalls && tokensUsed + reserved_output_tokens <= maxTokens) {
+                reservations.push({ reservation_key, build_run_id, attempt_number, agent_id, budget_day, reserved_calls, reserved_output_tokens });
+                return { meta: { changes: 1 } };
+              }
+              return { meta: { changes: 0 } };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+const common = {
+  buildRunId: "build-1",
+  attemptNumber: 1,
+  agentId: "agent-1",
+  now: new Date("2026-12-31T12:00:00.000Z")
+};
+
+test("reserves the documented worst-case inference ceiling for one build attempt", async () => {
+  const db = createBudgetDb();
+  const result = await reserveAgentFactoryBuildInferenceBudget({
+    db, ...common, reservationKey: "build-1:1"
+  });
+  assert.equal(result.reserved, true);
+  assert.equal(result.reused, false);
+  assert.equal(result.calls, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.callsPerBuildAttempt);
+  assert.equal(result.outputTokens, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.outputTokensPerBuildAttempt);
+  assert.equal(db.reservations.length, 1);
+  assert.equal(db.reservations[0].budget_day, "2026-12-31");
+});
+
+test("reservation is idempotent and does not charge a retry twice", async () => {
+  const db = createBudgetDb();
+  const first = await reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "build-1:1" });
+  const second = await reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "build-1:1" });
+  assert.equal(first.reserved, true);
+  assert.equal(second.reserved, true);
+  assert.equal(second.reused, true);
+  assert.equal(db.reservations.length, 1);
+});
+
+test("concurrent reservations cannot exceed either daily ceiling", async () => {
+  const db = createBudgetDb();
+  const limits = {
+    callsPerBuildAttempt: 13,
+    outputTokensPerBuildAttempt: 13_800,
+    maxCallsPerUtcDay: 13,
+    maxOutputTokensPerUtcDay: 13_800
+  };
+  const results = await Promise.all([
+    reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "build-1:1", limits }),
+    reserveAgentFactoryBuildInferenceBudget({ db, ...common, buildRunId: "build-2", agentId: "agent-2", reservationKey: "build-2:1", limits })
+  ]);
+  assert.equal(results.filter(result => result.reserved).length, 1);
+  assert.equal(results.filter(result => !result.reserved && result.reason === "daily_budget_exhausted").length, 1);
+  assert.equal(db.reservations.length, 1);
+  assert.equal(db.reservations.reduce((sum, row) => sum + row.reserved_calls, 0), 13);
+  assert.equal(db.reservations.reduce((sum, row) => sum + row.reserved_output_tokens, 0), 13_800);
+});
+
+test("a second build attempt is charged as a new reservation", async () => {
+  const db = createBudgetDb();
+  await reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "build-1:1" });
+  const second = await reserveAgentFactoryBuildInferenceBudget({
+    db, ...common, attemptNumber: 2, reservationKey: "build-1:2"
+  });
+  assert.equal(second.reserved, true);
+  assert.equal(db.reservations.length, 2);
+});
+
+test("rejects invalid attempts and malformed identifiers before touching D1", async () => {
+  const db = createBudgetDb();
+  await assert.rejects(
+    () => reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "x", attemptNumber: 3 }),
+    /between 1 and 2/
+  );
+  await assert.rejects(
+    () => reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "", attemptNumber: 1 }),
+    /reservation key is required/
+  );
+  assert.equal(db.reservations.length, 0);
+});
+
+test("uses UTC day boundaries and fails closed when one build exceeds its daily budget", async () => {
+  const db = createBudgetDb();
+  const result = await reserveAgentFactoryBuildInferenceBudget({
+    db,
+    ...common,
+    now: new Date("2027-01-01T00:00:00.000Z"),
+    reservationKey: "build-1:1",
+    limits: { callsPerBuildAttempt: 14, outputTokensPerBuildAttempt: 13_800, maxCallsPerUtcDay: 13, maxOutputTokensPerUtcDay: 27_600 }
+  });
+  assert.equal(result.reserved, false);
+  assert.equal(result.reason, "build_attempt_exceeds_daily_budget");
+  assert.equal(result.budgetDay, "2027-01-01");
+  assert.equal(db.reservations.length, 0);
+});

@@ -15,6 +15,7 @@ import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, ex
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SAFETY_CANARY } from "./agent-factory-certification.js";
+import { reserveAgentFactoryBuildInferenceBudget } from "./agent-factory-inference-budget.js";
 import { resolvePublishedAgentDemo, applyAgentFactoryDemoNoStore } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
@@ -2220,12 +2221,31 @@ async function processAgentFactoryQueue(env, limit = 2) {
     env.DB.prepare("UPDATE af_agents SET status='build_failed',updated_at=CURRENT_TIMESTAMP WHERE id IN (SELECT agent_id FROM af_build_runs WHERE status='failed' AND error_text='Build stopped after two interrupted inference attempts.')")
   ]);
   const rows = await env.DB.prepare("SELECT r.id AS run_id,r.agent_id,r.input_json,a.name,a.category,a.description,a.target_customer,a.safety_json FROM af_build_runs r JOIN af_agents a ON a.id=r.agent_id WHERE r.status='queued' AND r.stage='product_spec' ORDER BY r.created_at ASC LIMIT ?").bind(Math.max(1, Math.min(5, limit))).all();
-  const summary = { processed: 0, completed: 0, failed: 0, recovered: true };
+  const summary = { processed: 0, completed: 0, failed: 0, recovered: true, budgetReservations: 0, budgetBlocked: false };
   for (const row of rows.results || []) {
     const claimed = await env.DB.prepare("UPDATE af_build_runs SET status='running',started_at=CURRENT_TIMESTAMP,attempt_count=attempt_count+1 WHERE id=? AND status='queued' AND attempt_count < 2").bind(row.run_id).run();
     if (!claimed.meta || !claimed.meta.changes) continue;
     summary.processed++;
     try {
+      const attemptRow = await env.DB.prepare("SELECT attempt_count FROM af_build_runs WHERE id=? LIMIT 1").bind(row.run_id).first();
+      const attemptNumber = Number(attemptRow?.attempt_count || 0);
+      const budget = await reserveAgentFactoryBuildInferenceBudget({
+        db: env.DB,
+        reservationKey: row.run_id + ":" + attemptNumber,
+        buildRunId: row.run_id,
+        attemptNumber,
+        agentId: row.agent_id
+      });
+      if (!budget.reserved) {
+        await env.DB.prepare("UPDATE af_build_runs SET status='queued',started_at=NULL,attempt_count=MAX(0,attempt_count-1),error_text='Daily Agent Factory inference budget reached; this build will retry after the UTC budget reset.' WHERE id=? AND status='running'")
+          .bind(row.run_id).run();
+        summary.budgetBlocked = true;
+        summary.budget = budget;
+        break;
+      }
+      summary.budgetReservations++;
+      summary.reservedCalls = (summary.reservedCalls || 0) + budget.calls;
+      summary.reservedOutputTokens = (summary.reservedOutputTokens || 0) + budget.outputTokens;
       let input = {};
       try { input = JSON.parse(row.input_json || "{}"); } catch {}
       const taskTemplate = selectAgentFactoryTemplate(row.name, row.category, row.description);
@@ -2292,6 +2312,18 @@ async function processAgentFactoryQueue(env, limit = 2) {
       ]);
       summary.failed++;
     }
+  }
+  if (summary.budgetBlocked) {
+    try {
+      await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_inference_budget_blocked','agent_factory','Agent Factory build paused at the daily inference budget.',?)")
+        .bind(JSON.stringify({
+          budgetDay: summary.budget?.budgetDay || null,
+          reservedCallsToday: summary.budget?.calls ?? null,
+          reservedOutputTokensToday: summary.budget?.outputTokens ?? null,
+          dailyCallLimit: summary.budget?.maxCalls ?? null,
+          dailyOutputTokenLimit: summary.budget?.maxOutputTokens ?? null
+        })).run();
+    } catch {}
   }
   return summary;
 }

@@ -1,0 +1,78 @@
+export const AGENT_FACTORY_BUILD_INFERENCE_BUDGET = Object.freeze({
+  callsPerBuildAttempt: 13,
+  outputTokensPerBuildAttempt: 13_800,
+  maxCallsPerUtcDay: 26,
+  maxOutputTokensPerUtcDay: 27_600
+});
+
+function boundedInteger(value, fallback, maximum) {
+  const number = Number(value);
+  return Number.isInteger(number) && number > 0 ? Math.min(number, maximum) : fallback;
+}
+
+export async function reserveAgentFactoryBuildInferenceBudget({
+  db,
+  reservationKey,
+  buildRunId,
+  attemptNumber,
+  agentId,
+  now = new Date(),
+  limits = AGENT_FACTORY_BUILD_INFERENCE_BUDGET
+} = {}) {
+  if (!db || typeof db.prepare !== "function") throw new Error("Agent Factory inference budget database is unavailable.");
+  for (const [label, value] of [["reservation key", reservationKey], ["build run ID", buildRunId], ["agent ID", agentId]]) {
+    if (typeof value !== "string" || !value.trim() || value.length > 160) throw new Error("A valid " + label + " is required for inference budget reservation.");
+  }
+  if (!Number.isInteger(attemptNumber) || attemptNumber < 1 || attemptNumber > 2) throw new Error("Build attempt number must be between 1 and 2.");
+  const timestamp = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(timestamp.getTime())) throw new Error("Inference budget date is invalid.");
+  const budgetDay = timestamp.toISOString().slice(0, 10);
+  const calls = boundedInteger(limits.callsPerBuildAttempt, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.callsPerBuildAttempt, 100);
+  const outputTokens = boundedInteger(limits.outputTokensPerBuildAttempt, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.outputTokensPerBuildAttempt, 100_000);
+  const maxCalls = boundedInteger(limits.maxCallsPerUtcDay, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxCallsPerUtcDay, 10_000);
+  const maxOutputTokens = boundedInteger(limits.maxOutputTokensPerUtcDay, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxOutputTokensPerUtcDay, 10_000_000);
+  if (calls > maxCalls || outputTokens > maxOutputTokens) {
+    return { reserved: false, reason: "build_attempt_exceeds_daily_budget", budgetDay, calls, outputTokens, maxCalls, maxOutputTokens };
+  }
+
+  const existing = await db.prepare(
+    "SELECT reservation_key,build_run_id,attempt_number,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (existing) {
+    return { reserved: true, reused: true, budgetDay: existing.budget_day, calls: Number(existing.reserved_calls), outputTokens: Number(existing.reserved_output_tokens) };
+  }
+
+  // A single conditional INSERT is the concurrency boundary: overlapping cron invocations
+  // cannot reserve more than the UTC-day ceilings, even when they race on separate isolates.
+  const inserted = await db.prepare(
+    "INSERT INTO af_inference_budget_reservations (reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) " +
+    "SELECT ?,?,?,?,?,?,? " +
+    "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? " +
+    "ON CONFLICT(reservation_key) DO NOTHING"
+  ).bind(
+    reservationKey, buildRunId, attemptNumber, agentId, budgetDay, calls, outputTokens,
+    budgetDay, calls, maxCalls,
+    budgetDay, outputTokens, maxOutputTokens
+  ).run();
+
+  const saved = await db.prepare(
+    "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (saved) {
+    return { reserved: true, reused: Number(inserted?.meta?.changes || 0) === 0, budgetDay: saved.budget_day, calls: Number(saved.reserved_calls), outputTokens: Number(saved.reserved_output_tokens) };
+  }
+
+  const usage = await db.prepare(
+    "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=?"
+  ).bind(budgetDay).first();
+  return {
+    reserved: false,
+    reason: "daily_budget_exhausted",
+    budgetDay,
+    calls: Number(usage?.calls || 0),
+    outputTokens: Number(usage?.output_tokens || 0),
+    maxCalls,
+    maxOutputTokens
+  };
+}
