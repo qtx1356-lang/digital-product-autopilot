@@ -22,3 +22,16 @@ test("rejects unpublished, unpinned, mismatched and malformed versions",()=>{
   assert.throws(()=>resolvePublishedAgentDemo({listing,version:{...version,snapshot_json:"{"}}),/snapshot is invalid/);
   assert.throws(()=>resolvePublishedAgentDemo({listing,version:{...version,snapshot_json:JSON.stringify({schema_version:1,agent:{id:"other",name:"Bad"},workflow_json:"{}"})}}),/does not match/);
 });
+
+
+test("marks public demo responses private and non-cacheable without changing the response",async()=>{
+  const original=new Response(JSON.stringify({output:"demo result"}),{status:200,headers:{"content-type":"application/json","access-control-allow-origin":"https://example.com"}});
+  const response=applyAgentFactoryDemoNoStore(original);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"application/json");
+  assert.equal(response.headers.get("access-control-allow-origin"),"https://example.com");
+  assert.equal(response.headers.get("cache-control"),"private, no-store, max-age=0");
+  assert.equal(response.headers.get("pragma"),"no-cache");
+  assert.equal(response.headers.get("x-content-type-options"),"nosniff");
+  assert.deepEqual(await response.json(),{output:"demo result"});
+});
