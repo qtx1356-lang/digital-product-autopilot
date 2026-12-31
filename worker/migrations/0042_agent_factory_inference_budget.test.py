@@ -69,5 +69,37 @@ class AgentFactoryInferenceBudgetMigrationTests(unittest.TestCase):
             )
 
 
+    def test_conditional_reservation_sql_enforces_daily_call_and_output_ceilings(self):
+        statement = (
+            "INSERT INTO af_inference_budget_reservations "
+            "(reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) "
+            "SELECT ?,?,?,?,?,?,? "
+            "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? "
+            "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? "
+            "ON CONFLICT(reservation_key) DO NOTHING"
+        )
+
+        def reserve(key, run_id, day):
+            cursor = self.db.execute(
+                statement,
+                (key, run_id, 1, "agent-" + run_id, day, 13, 13800,
+                 day, 13, 26, day, 13800, 27600),
+            )
+            self.db.commit()
+            return cursor.rowcount
+
+        self.assertEqual(reserve("run-1:1", "run-1", "2026-12-31"), 1)
+        self.assertEqual(reserve("run-2:1", "run-2", "2026-12-31"), 1)
+        self.assertEqual(reserve("run-3:1", "run-3", "2026-12-31"), 0)
+        self.assertEqual(reserve("run-4:1", "run-4", "2027-01-01"), 1)
+        self.assertEqual(reserve("run-1:1", "run-1", "2026-12-31"), 0)
+        self.assertEqual(
+            self.db.execute(
+                "SELECT COUNT(*) FROM af_inference_budget_reservations WHERE budget_day='2026-12-31'"
+            ).fetchone()[0],
+            2,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
