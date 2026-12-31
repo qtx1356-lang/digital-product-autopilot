@@ -40,6 +40,8 @@ jobs:
           grep -q 'change-password-form' public/freelancing.js
           ! grep -qi 'TAVILY_API_KEY\|api.tavily.com' worker/index.js worker/business-discovery.js
           node --check worker/index.js
+          node --check worker/agent-factory-inference-budget.js
+          test -s worker/migrations/0042_agent_factory_inference_budget.sql
           node --check worker/business-discovery.js
           node --check worker/agent-factory-customer-usage.js
           node --check worker/agent-factory-order-storage.js
@@ -64,6 +66,7 @@ jobs:
         run: |
           node --experimental-default-type=module --test worker/business-discovery.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-inference-budget.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-customer-usage.test.mjs
@@ -83,6 +86,24 @@ jobs:
             exit 1
           fi
           npx --yes wrangler@4.171.1 d1 migrations apply businessfix-ai-db --remote --config wrangler.businessfix.toml
+
+      - name: Apply newly added Agent Factory inference budget migration
+        if: ${{ github.event_name == 'push' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ce0325551940c98f730af82d417f4a80
+        run: |
+          set -euo pipefail
+          changed_files="$(git diff --name-only "${GITHUB_EVENT_BEFORE}" "${GITHUB_SHA}")"
+          if printf '%s\\n' "$changed_files" | grep -Fxq "worker/migrations/0042_agent_factory_inference_budget.sql"; then
+            if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+              echo "::error::Missing repository Actions secret CLOUDFLARE_API_TOKEN."
+              exit 1
+            fi
+            npx --yes wrangler@4.171.1 d1 migrations apply businessfix-ai-db --remote --config wrangler.businessfix.toml
+          else
+            echo "No new Agent Factory inference budget migration in this push; skipping D1 migration."
+          fi
 
       - name: Deploy BusinessFix API Worker
         env:
