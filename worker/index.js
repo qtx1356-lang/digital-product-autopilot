@@ -2244,6 +2244,7 @@ async function processAgentFactoryQueue(env, limit = 2) {
         break;
       }
       summary.budgetReservations++;
+      summary.reservedCalls = (summary.reservedCalls || 0) + budget.calls;
       summary.reservedOutputTokens = (summary.reservedOutputTokens || 0) + budget.outputTokens;
       let input = {};
       try { input = JSON.parse(row.input_json || "{}"); } catch {}
@@ -2311,6 +2312,18 @@ async function processAgentFactoryQueue(env, limit = 2) {
       ]);
       summary.failed++;
     }
+  }
+  if (summary.budgetBlocked) {
+    try {
+      await env.DB.prepare("INSERT INTO activity_log (event_type,entity_type,summary,details) VALUES ('agent_factory_inference_budget_blocked','agent_factory','Agent Factory build paused at the daily inference budget.',?)")
+        .bind(JSON.stringify({
+          budgetDay: summary.budget?.budgetDay || null,
+          reservedCallsToday: summary.budget?.calls ?? null,
+          reservedOutputTokensToday: summary.budget?.outputTokens ?? null,
+          dailyCallLimit: summary.budget?.maxCalls ?? null,
+          dailyOutputTokenLimit: summary.budget?.maxOutputTokens ?? null
+        })).run();
+    } catch {}
   }
   return summary;
 }
