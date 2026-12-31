@@ -8,7 +8,10 @@ const names=[
  "0025_agent_factory_promotion_queue.sql","0026_agent_factory_promotion_metrics.sql",
  "0027_agent_factory_platform_connections.sql","0028_agent_factory_oauth_vault.sql",
  "0029_agent_factory_marketplace_attribution.sql","0030_agent_factory_youtube_refresh_lock.sql",
- "0031_agent_customer_version_upgrades.sql","0032_agent_factory_promotion_publication.sql","0033_agent_factory_linkedin_publish_lock.sql","0034_agent_factory_promotion_attribution.sql"
+ "0031_agent_customer_version_upgrades.sql","0032_agent_factory_promotion_publication.sql","0033_agent_factory_linkedin_publish_lock.sql","0034_agent_factory_promotion_attribution.sql",
+ "0035_agent_factory_order_drafts.sql","0036_agent_factory_order_audit_history.sql","0037_agent_factory_buyer_access.sql",
+ "0038_agent_factory_order_entitlements.sql","0039_agent_factory_order_campaign_attribution.sql",
+ "0040_preserve_promotion_order_attribution.sql","0041_preserve_paid_order_attribution.sql"
 ];
 const oauthEnv={
  YOUTUBE_CLIENT_ID:"youtube-client",YOUTUBE_CLIENT_SECRET:"youtube-secret",
@@ -126,4 +129,25 @@ test("LinkedIn publishing requires its lock migration and a live member connecti
 test("LinkedIn connection without OIDC profile scopes is not publish-ready",()=>{
  const result=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names,env:oauthEnv,platformConnections:[{provider:"linkedin",status:"connected",expires_at:"2099-01-01T00:00:00.000Z",granted_scopes_json:JSON.stringify(["w_member_social"])}]});
  assert.equal(result.capabilities.find(x=>x.id==="linkedin_member_publishing").status,"missing_linkedin_scopes");
+});
+
+
+test("reports marketplace order, buyer access and entitlement capabilities from their exact migrations",()=>{
+ const applied=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names});
+ for(const id of ["marketplace_order_drafts","order_lifecycle_audit","buyer_order_access","verified_payment_entitlements","order_campaign_attribution_integrity"]){
+  assert.equal(applied.capabilities.find(x=>x.id===id).ready,true,id+" should be ready when all dependencies are applied");
+ }
+ const withoutBuyerAccess=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0037"))});
+ assert.equal(withoutBuyerAccess.capabilities.find(x=>x.id==="buyer_order_access").status,"pending_migration");
+ assert.equal(withoutBuyerAccess.capabilities.find(x=>x.id==="verified_payment_entitlements").ready,true);
+ const withoutAttributionProtection=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0041"))});
+ assert.equal(withoutAttributionProtection.capabilities.find(x=>x.id==="order_campaign_attribution_integrity").status,"pending_migration");
+});
+
+test("order capability readiness remains unknown when migration tracking is unavailable",()=>{
+ const result=buildAgentFactoryReadiness({migrationTrackingAvailable:false,appliedMigrationNames:names});
+ for(const id of ["marketplace_order_drafts","order_lifecycle_audit","buyer_order_access","verified_payment_entitlements","order_campaign_attribution_integrity"]){
+  assert.equal(result.capabilities.find(x=>x.id===id).status,"unknown");
+  assert.equal(result.capabilities.find(x=>x.id===id).ready,false);
+ }
 });
