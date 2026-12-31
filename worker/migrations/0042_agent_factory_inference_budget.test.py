@@ -101,5 +101,25 @@ class AgentFactoryInferenceBudgetMigrationTests(unittest.TestCase):
         )
 
 
+    def test_budget_reservations_are_immutable(self):
+        self.db.execute(
+            "INSERT INTO af_inference_budget_reservations "
+            "(reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) "
+            "VALUES ('run-1:1','run-1',1,'agent-1','2026-12-31',13,13800)"
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "reservations are immutable"):
+            self.db.execute(
+                "UPDATE af_inference_budget_reservations SET reserved_calls=1 WHERE reservation_key='run-1:1'"
+            )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "cannot be deleted"):
+            self.db.execute("DELETE FROM af_inference_budget_reservations WHERE reservation_key='run-1:1'")
+        self.assertEqual(
+            self.db.execute(
+                "SELECT reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key='run-1:1'"
+            ).fetchone(),
+            (13, 13800),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
