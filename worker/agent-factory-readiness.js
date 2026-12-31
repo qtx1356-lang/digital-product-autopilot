@@ -13,7 +13,14 @@ const MIGRATIONS = Object.freeze([
   { id:"0031",name:"0031_agent_customer_version_upgrades.sql",label:"Customer-controlled agent version upgrades" },
   { id:"0032",name:"0032_agent_factory_promotion_publication.sql",label:"Promotion publication tracking" },
   { id:"0033",name:"0033_agent_factory_linkedin_publish_lock.sql",label:"LinkedIn duplicate-publication protection" },
-  { id:"0034",name:"0034_agent_factory_promotion_attribution.sql",label:"Promotion-to-marketplace attribution" }
+  { id:"0034",name:"0034_agent_factory_promotion_attribution.sql",label:"Promotion-to-marketplace attribution" },
+  { id:"0035",name:"0035_agent_factory_order_drafts.sql",label:"Immutable marketplace order drafts" },
+  { id:"0036",name:"0036_agent_factory_order_audit_history.sql",label:"Append-only order lifecycle audit history" },
+  { id:"0037",name:"0037_agent_factory_buyer_access.sql",label:"Buyer order-access challenges and sessions" },
+  { id:"0038",name:"0038_agent_factory_order_entitlements.sql",label:"Verified-payment buyer entitlements" },
+  { id:"0039",name:"0039_agent_factory_order_campaign_attribution.sql",label:"Order campaign attribution" },
+  { id:"0040",name:"0040_preserve_promotion_order_attribution.sql",label:"Promotion attribution immutability" },
+  { id:"0041",name:"0041_preserve_paid_order_attribution.sql",label:"Paid-order and campaign provenance protection" }
 ]);
 
 function configured(value,min=1) {
@@ -83,7 +90,12 @@ export function buildAgentFactoryReadiness({
     { id:"linkedin_oauth_config",label:"LinkedIn OAuth configuration",ready:has("0027") && has("0028") && linkedinCredentials,status:trackingUnknown?"unknown":!has("0027") || !has("0028")?"pending_migration":linkedinCredentials?"configured":"missing_oauth_secrets",requires:["0027","0028","LinkedIn client ID/secret","OAuth encryption key"] },
     { id:"linkedin_connection",label:"LinkedIn member account connection",ready:has("0027") && has("0028") && linkedinCredentials && linkedinConnection==="connected",status:trackingUnknown?"unknown":!has("0027") || !has("0028")?"pending_migration":!linkedinCredentials?"missing_oauth_secrets":linkedinConnection,requires:["LinkedIn OAuth configuration","Owner-authorized LinkedIn member connection","openid + profile + w_member_social"] },
     { id:"linkedin_member_publishing",label:"LinkedIn member publishing",ready:has("0033") && has("0027") && has("0028") && linkedinCredentials && linkedinConnection==="connected" && linkedinPublishingScopesReady,status:trackingUnknown?"unknown":!has("0033")?"pending_migration":!linkedinCredentials?"missing_oauth_secrets":linkedinConnection!=="connected"?linkedinConnection:!linkedinPublishingScopesReady?"missing_linkedin_scopes":"ready",requires:["0033","Connected LinkedIn member profile","openid + profile + w_member_social","Explicit approval per post"] },
-    { id:"youtube_auto_refresh",label:"YouTube automatic token refresh",ready:has("0027") && has("0028") && has("0030") && youtubeCredentials && youtubeConnection==="connected",status:trackingUnknown?"unknown":!has("0027") || !has("0028") || !has("0030")?"pending_migration":!youtubeCredentials?"missing_oauth_secrets":youtubeConnection,requires:["0027","0028","0030","YouTube client ID/secret","OAuth encryption key","Owner-authorized YouTube connection"] }
+    { id:"youtube_auto_refresh",label:"YouTube automatic token refresh",ready:has("0027") && has("0028") && has("0030") && youtubeCredentials && youtubeConnection==="connected",status:trackingUnknown?"unknown":!has("0027") || !has("0028") || !has("0030")?"pending_migration":!youtubeCredentials?"missing_oauth_secrets":youtubeConnection,requires:["0027","0028","0030","YouTube client ID/secret","OAuth encryption key","Owner-authorized YouTube connection"] },
+    { id:"marketplace_order_drafts",label:"Marketplace order drafts",ready:has("0035"),status:trackingUnknown?"unknown":has("0035")?"ready":"pending_migration",requires:["0035"] },
+    { id:"order_lifecycle_audit",label:"Order lifecycle audit history",ready:has("0035") && has("0036"),status:trackingUnknown?"unknown":!has("0035") || !has("0036")?"pending_migration":"ready",requires:["0035","0036"] },
+    { id:"buyer_order_access",label:"Buyer order access",ready:has("0035") && has("0037"),status:trackingUnknown?"unknown":!has("0035") || !has("0037")?"pending_migration":"ready",requires:["0035","0037"] },
+    { id:"verified_payment_entitlements",label:"Verified-payment entitlements",ready:has("0035") && has("0038"),status:trackingUnknown?"unknown":!has("0035") || !has("0038")?"pending_migration":"ready",requires:["0035","0038"] },
+    { id:"order_campaign_attribution_integrity",label:"Order campaign attribution integrity",ready:has("0025") && has("0035") && has("0039") && has("0040") && has("0041"),status:trackingUnknown?"unknown":!has("0025") || !has("0035") || !has("0039") || !has("0040") || !has("0041")?"pending_migration":"ready",requires:["0025","0035","0039","0040","0041"] }
   ];
   const pendingMigrations = migrations.filter(item => item.applied === false).map(item => item.name);
   const readyCount = capabilities.filter(item => item.ready).length;
