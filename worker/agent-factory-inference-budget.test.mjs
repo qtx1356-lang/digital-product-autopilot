@@ -64,7 +64,7 @@ test("reserves the documented worst-case inference ceiling for one build attempt
     db, ...common, reservationKey: "build-1:1"
   });
   assert.equal(result.reserved, true);
-  assert.equal(result.reused, true);
+  assert.equal(result.reused, false);
   assert.equal(result.calls, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.callsPerBuildAttempt);
   assert.equal(result.outputTokens, AGENT_FACTORY_BUILD_INFERENCE_BUDGET.outputTokensPerBuildAttempt);
   assert.equal(db.reservations.length, 1);
