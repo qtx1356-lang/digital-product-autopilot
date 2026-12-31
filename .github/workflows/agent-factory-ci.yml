@@ -30,6 +30,7 @@ on:
       - "worker/migrations/0038_agent_factory_order_entitlements.sql"
       - "worker/migrations/0039_agent_factory_order_campaign_attribution.sql"
       - "worker/migrations/0040_preserve_promotion_order_attribution.sql"
+      - "worker/migrations/0040_preserve_promotion_order_attribution.test.py"
       - "worker/agent-factory-orders.test.mjs"
       - "worker/agent-factory-order-storage.js"
       - "worker/agent-factory-buyer-access.js"
@@ -315,6 +316,7 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-buyer-access.test.mjs
           node --check worker/agent-factory-order-entitlements.js
           node --experimental-default-type=module --test worker/agent-factory-order-entitlements.test.mjs
+          python3 worker/migrations/0040_preserve_promotion_order_attribution.test.py
           test -s worker/migrations/0038_agent_factory_order_entitlements.sql
           test -s worker/migrations/0037_agent_factory_buyer_access.sql
           test -s worker/migrations/0035_agent_factory_order_drafts.sql
