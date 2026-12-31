@@ -44,7 +44,7 @@ export async function reserveAgentFactoryBuildInferenceBudget({
 
   // A single conditional INSERT is the concurrency boundary: overlapping cron invocations
   // cannot reserve more than the UTC-day ceilings, even when they race on separate isolates.
-  await db.prepare(
+  const inserted = await db.prepare(
     "INSERT INTO af_inference_budget_reservations (reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) " +
     "SELECT ?,?,?,?,?,?,? " +
     "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? " +
@@ -60,7 +60,7 @@ export async function reserveAgentFactoryBuildInferenceBudget({
     "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
   ).bind(reservationKey).first();
   if (saved) {
-    return { reserved: true, reused: true, budgetDay: saved.budget_day, calls: Number(saved.reserved_calls), outputTokens: Number(saved.reserved_output_tokens) };
+    return { reserved: true, reused: Number(inserted?.meta?.changes || 0) === 0, budgetDay: saved.budget_day, calls: Number(saved.reserved_calls), outputTokens: Number(saved.reserved_output_tokens) };
   }
 
   const usage = await db.prepare(
