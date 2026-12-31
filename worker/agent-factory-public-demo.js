@@ -32,3 +32,13 @@ export function resolvePublishedAgentDemo({ listing, version }) {
     workflow
   };
 }
+
+/** Prevent shared or browser caches from retaining user-submitted demo prompts and model output. */
+export function applyAgentFactoryDemoNoStore(response) {
+  if (!(response instanceof Response)) throw new Error("A demo Response is required.");
+  const headers=new Headers(response.headers);
+  headers.set("Cache-Control","private, no-store, max-age=0");
+  headers.set("Pragma","no-cache");
+  headers.set("X-Content-Type-Options","nosniff");
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}

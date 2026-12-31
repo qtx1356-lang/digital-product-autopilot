@@ -15,7 +15,7 @@ import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, ex
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SAFETY_CANARY } from "./agent-factory-certification.js";
-import { resolvePublishedAgentDemo } from "./agent-factory-public-demo.js";
+import { resolvePublishedAgentDemo, applyAgentFactoryDemoNoStore } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
 import { normalizeMarketplaceAttribution, marketplaceAttributionCounter, isLikelyAutomatedMarketplaceRequest, normalizePromotionAttributionId, promotionAttributionDimensions, buildPromotionAttributionUrl, summarizePromotionAttribution } from "./agent-factory-marketplace-attribution.js";
@@ -3734,24 +3734,24 @@ export default {
     const publicDemoVersionMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/versions\/([0-9]+\.[0-9]+\.[0-9]+)\/demo$/i);
     const publicDemoMatch = url.pathname.match(/^\/api\/agent-marketplace\/([a-z0-9-]+)\/demo$/i);
     if ((publicDemoMatch || publicDemoVersionMatch) && request.method === "POST") {
-      if (!env.AI || !env.DB || !env.SESSION_SIGNING_KEY) return withCors(json({ error: "The demo service is temporarily unavailable." },503),origin,allowedOrigins);
+      if (!env.AI || !env.DB || !env.SESSION_SIGNING_KEY) return applyAgentFactoryDemoNoStore(withCors(json({ error: "The demo service is temporarily unavailable." },503),origin,allowedOrigins));
       let body = {};
-      try { body = await request.json(); } catch { return withCors(json({ error: "Send a valid JSON request." },400),origin,allowedOrigins); }
+      try { body = await request.json(); } catch { return applyAgentFactoryDemoNoStore(withCors(json({ error: "Send a valid JSON request." },400),origin,allowedOrigins)); }
       const task = String(body?.input || "").trim().slice(0,2000);
-      if (task.length < 3) return withCors(json({ error: "Enter a task or question of at least 3 characters." },400),origin,allowedOrigins);
+      if (task.length < 3) return applyAgentFactoryDemoNoStore(withCors(json({ error: "Enter a task or question of at least 3 characters." },400),origin,allowedOrigins));
       const slug = (publicDemoVersionMatch || publicDemoMatch)[1];
       const requestedVersion = publicDemoVersionMatch?.[2] || "";
       const listing = await env.DB.prepare("SELECT l.id,l.agent_id,l.agent_version_id,l.status,l.title,l.summary,v.id AS version_id,v.agent_id AS version_agent_id,v.version,v.snapshot_json FROM af_listings l JOIN af_agents a ON a.id=l.agent_id JOIN af_agent_versions v ON v.id=l.agent_version_id WHERE a.slug=? AND l.status='published' AND (?='' OR v.version=?) LIMIT 1").bind(slug,requestedVersion,requestedVersion).first();
-      if (!listing) return withCors(json({ error: "This published agent version is not available for public demos." },404),origin,allowedOrigins);
+      if (!listing) return applyAgentFactoryDemoNoStore(withCors(json({ error: "This published agent version is not available for public demos." },404),origin,allowedOrigins));
       let demo;
       try { demo = resolvePublishedAgentDemo({ listing, version:{ id:listing.version_id,agent_id:listing.version_agent_id,version:listing.version,snapshot_json:listing.snapshot_json } }); }
-      catch (error) { return withCors(json({ error:String(error?.message || error).slice(0,220) },409),origin,allowedOrigins); }
+      catch (error) { return applyAgentFactoryDemoNoStore(withCors(json({ error:String(error?.message || error).slice(0,220) },409),origin,allowedOrigins)); }
       const clientIp = request.headers.get("CF-Connecting-IP") || "";
-      if (!clientIp) return withCors(json({ error: "Unable to establish a safe demo session. Please retry." },503),origin,allowedOrigins);
+      if (!clientIp) return applyAgentFactoryDemoNoStore(withCors(json({ error: "Unable to establish a safe demo session. Please retry." },503),origin,allowedOrigins));
       const ipHash = await sha256Hex(env.SESSION_SIGNING_KEY + ":agent-demo:" + clientIp);
       await env.DB.prepare("DELETE FROM af_public_demo_usage WHERE created_at < datetime('now','-1 day')").run();
       const usage = await env.DB.prepare("INSERT INTO af_public_demo_usage (id,listing_id,ip_hash,agent_version_id) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM af_public_demo_usage WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')) < 5").bind(crypto.randomUUID(),demo.listingId,ipHash,demo.versionId,ipHash).run();
-      if (!usage.meta || usage.meta.changes !== 1) return withCors(json({ error: "Demo limit reached. Please try again in an hour." },429),origin,allowedOrigins);
+      if (!usage.meta || usage.meta.changes !== 1) return applyAgentFactoryDemoNoStore(withCors(json({ error: "Demo limit reached. Please try again in an hour." },429),origin,allowedOrigins));
       await recordMarketplaceAttribution(env,demo.listingId,url,"demo_start",slug,request.headers.get("user-agent") || "");
       const workflow = demo.workflow;
       const prompt = [
@@ -3772,9 +3772,9 @@ export default {
         const output = getWorkersAiText(result).slice(0,7000);
         if (!output) throw new Error("The demo model returned an empty response.");
         await recordMarketplaceAttribution(env,demo.listingId,url,"demo_complete",slug,request.headers.get("user-agent") || "");
-        return withCors(json({output,mode:"limited-public-demo",agent_version:demo.version,agent_version_id:demo.versionId,note:"This is an AI-generated demonstration of the exact published version, not a guarantee of production performance. It cannot take external actions or access private accounts."}),origin,allowedOrigins);
+        return applyAgentFactoryDemoNoStore(withCors(json({output,mode:"limited-public-demo",agent_version:demo.version,agent_version_id:demo.versionId,note:"This is an AI-generated demonstration of the exact published version, not a guarantee of production performance. It cannot take external actions or access private accounts."}),origin,allowedOrigins));
       } catch (error) {
-        return withCors(json({error:"Demo could not be completed: "+String(error?.message || error).slice(0,160)},502),origin,allowedOrigins);
+        return applyAgentFactoryDemoNoStore(withCors(json({error:"Demo could not be completed: "+String(error?.message || error).slice(0,160)},502),origin,allowedOrigins));
       }
     }
 
