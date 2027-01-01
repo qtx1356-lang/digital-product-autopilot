@@ -2468,6 +2468,7 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json({error:"Customer credential usage is temporarily unavailable."},503),origin,allowedOrigins);
       }
     }
+    // Owner-only aggregate view: never return customer IDs, prompts or execution output.
     if(path==="/inference-usage" && request.method==="GET") {
       try {
         const now=new Date(),endDay=now.toISOString().slice(0,10);
