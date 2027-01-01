@@ -120,3 +120,70 @@ export async function reserveAgentFactoryAuxiliaryInferenceBudget({
     }
   });
 }
+
+
+export const AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET = Object.freeze({
+  callsPerUtcDay: 12,
+  outputTokensPerUtcDay: 9_600
+});
+
+/**
+ * Keep anonymous marketplace demos in their own daily bucket. Public traffic
+ * must not consume the internal build/research/promotion allowance. The D1
+ * conditional INSERT is the cross-isolate concurrency boundary; reservations
+ * remain charged after failed or interrupted model calls.
+ */
+export async function reserveAgentFactoryPublicDemoBudget({
+  db,
+  operationId,
+  now = new Date(),
+  limits = AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET
+} = {}) {
+  if (!db || typeof db.prepare !== "function") throw new Error("Agent Factory public demo budget database is unavailable.");
+  if (typeof operationId !== "string" || !operationId.trim() || operationId.length > 100) {
+    throw new Error("A valid public demo operation ID is required.");
+  }
+  const timestamp = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(timestamp.getTime())) throw new Error("Public demo budget date is invalid.");
+  const budgetDay = timestamp.toISOString().slice(0, 10);
+  const maxCalls = boundedInteger(limits.callsPerUtcDay, AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET.callsPerUtcDay, 10_000);
+  const maxOutputTokens = boundedInteger(limits.outputTokensPerUtcDay, AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET.outputTokensPerUtcDay, 10_000_000);
+  const bucket = "system:public_demo";
+  const reservationKey = "public-demo:" + budgetDay + ":" + operationId;
+  const existing = await db.prepare(
+    "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (existing) {
+    return { reserved:true, reused:true, budgetDay:existing.budget_day, calls:Number(existing.reserved_calls), outputTokens:Number(existing.reserved_output_tokens) };
+  }
+
+  const inserted = await db.prepare(
+    "INSERT INTO af_inference_budget_reservations (reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) " +
+    "SELECT ?,?,?,?,?,?,? " +
+    "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?) + 1 <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?) + 800 <= ? " +
+    "ON CONFLICT(reservation_key) DO NOTHING"
+  ).bind(
+    reservationKey,reservationKey,1,bucket,budgetDay,1,800,
+    budgetDay,bucket,maxCalls,
+    budgetDay,bucket,maxOutputTokens
+  ).run();
+  const saved = await db.prepare(
+    "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (saved) {
+    return { reserved:true, reused:Number(inserted?.meta?.changes || 0)===0, budgetDay:saved.budget_day, calls:Number(saved.reserved_calls), outputTokens:Number(saved.reserved_output_tokens) };
+  }
+  const usage = await db.prepare(
+    "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?"
+  ).bind(budgetDay,bucket).first();
+  return {
+    reserved:false,
+    reason:"public_demo_daily_budget_exhausted",
+    budgetDay,
+    calls:Number(usage?.calls || 0),
+    outputTokens:Number(usage?.output_tokens || 0),
+    maxCalls,
+    maxOutputTokens
+  };
+}
