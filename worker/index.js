@@ -3947,7 +3947,13 @@ export default {
         const recent=await env.DB.prepare("SELECT id,status,input_chars,error_text,created_at FROM af_customer_execution_runs WHERE credential_id=? ORDER BY created_at DESC,id DESC LIMIT 10").bind(credential.id).all();
         const healthRows=await env.DB.prepare("SELECT status,COUNT(*) AS count,SUM(CASE WHEN status='running' AND julianday(created_at)<julianday('now','-15 minutes') THEN 1 ELSE 0 END) AS stale_count,MIN(CASE WHEN status='running' AND julianday(created_at)<julianday('now','-15 minutes') THEN created_at END) AS oldest_stale_at,MAX(created_at) AS latest_at FROM af_customer_execution_runs WHERE credential_id=? GROUP BY status").bind(credential.id).all();
         const health=summarizeCustomerExecutionHealth(healthRows.results||[]);
-        return withCors(json(buildCustomerSelfServiceUsage({credential,summary,recentRuns:recent.results||[],health})),origin,allowedOrigins);
+        const now=new Date();
+        const budgetDay=now.toISOString().slice(0,10);
+        const resetAtUtc=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()+1)).toISOString();
+        const dailyInferenceUsage=await env.DB.prepare(
+          "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?"
+        ).bind(budgetDay,"customer:"+credential.id).first();
+        return withCors(json(buildCustomerSelfServiceUsage({credential,summary,recentRuns:recent.results||[],health,dailyInferenceUsage:{...dailyInferenceUsage,reset_at_utc:resetAtUtc}})),origin,allowedOrigins);
       } catch { return withCors(json({error:"Customer usage is temporarily unavailable."},503),origin,allowedOrigins); }
     }
 
