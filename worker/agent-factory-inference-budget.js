@@ -76,3 +76,47 @@ export async function reserveAgentFactoryBuildInferenceBudget({
     maxOutputTokens
   };
 }
+
+
+const AUXILIARY_INFERENCE_BUDGETS = Object.freeze({
+  research_score: 350,
+  promotion_draft: 900
+});
+
+/**
+ * Reserve a single bounded, non-build inference call against the same daily
+ * D1 ledger as agent builds. The legacy build_run_id/agent_id columns are
+ * populated with namespaced system identifiers; no user-controlled values
+ * are used as SQL identifiers.
+ */
+export async function reserveAgentFactoryAuxiliaryInferenceBudget({
+  db,
+  operationType,
+  operationId,
+  now = new Date()
+} = {}) {
+  if (!Object.prototype.hasOwnProperty.call(AUXILIARY_INFERENCE_BUDGETS, operationType)) {
+    throw new Error("Unsupported Agent Factory auxiliary inference operation.");
+  }
+  if (typeof operationId !== "string" || !operationId.trim() || operationId.length > 100) {
+    throw new Error("A valid auxiliary inference operation ID is required.");
+  }
+  const timestamp = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(timestamp.getTime())) throw new Error("Inference budget date is invalid.");
+  const budgetDay = timestamp.toISOString().slice(0, 10);
+  const operationKey = "aux:" + budgetDay + ":" + operationType + ":" + operationId;
+  return reserveAgentFactoryBuildInferenceBudget({
+    db,
+    reservationKey: operationKey,
+    buildRunId: operationKey,
+    attemptNumber: 1,
+    agentId: "system:" + operationType,
+    now: timestamp,
+    limits: {
+      callsPerBuildAttempt: 1,
+      outputTokensPerBuildAttempt: AUXILIARY_INFERENCE_BUDGETS[operationType],
+      maxCallsPerUtcDay: AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxCallsPerUtcDay,
+      maxOutputTokensPerUtcDay: AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxOutputTokensPerUtcDay
+    }
+  });
+}
