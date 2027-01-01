@@ -43,6 +43,7 @@ import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-custome
 import { decodeCustomerExecutionCursor, encodeCustomerExecutionCursor } from "./agent-factory-customer-pagination.js";
 import { summarizeCustomerExecutionHealth } from "./agent-factory-customer-health.js";
 import { buildCustomerCredentialUsage, buildCustomerSelfServiceUsage } from "./agent-factory-customer-usage.js";
+import { buildAgentFactoryInferenceUsage } from "./agent-factory-inference-usage.js";
 import { buildCustomerSelfServiceHistory } from "./agent-factory-customer-history.js";
 import { normalizeAgentFactoryCommercialTerms } from "./agent-factory-commercial-terms.js";
 import { createAgentFactoryOrderDraft } from "./agent-factory-order-storage.js";
@@ -2465,6 +2466,18 @@ async function handleAgentFactoryApi(request, env, url, origin, allowedOrigins) 
         return withCors(json(buildCustomerCredentialUsage({credential,summary,recentRuns:recent.results || []})),origin,allowedOrigins);
       } catch {
         return withCors(json({error:"Customer credential usage is temporarily unavailable."},503),origin,allowedOrigins);
+      }
+    }
+    if(path==="/inference-usage" && request.method==="GET") {
+      try {
+        const now=new Date(),endDay=now.toISOString().slice(0,10);
+        const startDay=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()-6)).toISOString().slice(0,10);
+        const usage=await env.DB.prepare(
+          "SELECT budget_day,CASE WHEN agent_id='system:public_demo' THEN 'public_demo' WHEN agent_id LIKE 'customer:%' THEN 'customer' ELSE 'internal' END AS bucket,SUM(reserved_calls) AS calls,SUM(reserved_output_tokens) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day>=? AND budget_day<=? GROUP BY budget_day,bucket ORDER BY budget_day ASC"
+        ).bind(startDay,endDay).all();
+        return withCors(json(buildAgentFactoryInferenceUsage({rows:usage.results||[],now})),origin,allowedOrigins);
+      } catch {
+        return withCors(json({error:"Daily inference usage is temporarily unavailable. Check that migration 0042 is applied."},503),origin,allowedOrigins);
       }
     }
     if(credentialMatch && request.method==="DELETE") {
