@@ -288,7 +288,7 @@ function createCustomerBudgetDb() {
           const globalTokens=globalRows.reduce((sum,row)=>sum+row.reserved_output_tokens,0);
           const credentialCalls=credentialRows.reduce((sum,row)=>sum+row.reserved_calls,0);
           const credentialTokens=credentialRows.reduce((sum,row)=>sum+row.reserved_output_tokens,0);
-          const maxGlobalCalls=values[8],maxGlobalTokens=values[11],maxCredentialCalls=values[14],maxCredentialTokens=values[18];
+          const maxGlobalCalls=values[8],maxGlobalTokens=values[11],maxCredentialCalls=values[14],maxCredentialTokens=values[18]; // final bound is the credential token ceiling
           if (!reservations.some(row=>row.reservation_key===reservation_key) &&
               globalCalls+reserved_calls<=maxGlobalCalls && globalTokens+reserved_output_tokens<=maxGlobalTokens &&
               credentialCalls+reserved_calls<=maxCredentialCalls && credentialTokens+reserved_output_tokens<=maxCredentialTokens) {
