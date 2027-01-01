@@ -40,3 +40,9 @@ test("rejects invalid report dates and tolerates absent rows",()=>{
   assert.equal(result.today.total.calls,0);
   assert.equal(result.last_7_days.total.output_tokens,0);
 });
+
+test("uses UTC day boundaries even when the caller supplies a local offset",()=>{
+  const result=buildAgentFactoryInferenceUsage({now:"2027-01-02T00:15:00+05:30"});
+  assert.equal(result.current_day,"2027-01-01");
+  assert.equal(result.reset_at_utc,"2027-01-02T00:00:00.000Z");
+});
