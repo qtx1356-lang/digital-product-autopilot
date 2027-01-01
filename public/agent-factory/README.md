@@ -51,4 +51,4 @@ Do not promise production execution, completed customer outcomes, subscriptions 
 3. Integrate Cloudflare Sandbox 1.0 on a separate staging Worker, rehearse the one-way Durable Object/container configuration, and test per-run tenant isolation, disabled Internet egress, secret-free execution, bounded outputs and hostile-code cases.
 4. Integrate Razorpay checkout, signature-verified webhooks, subscription state, idempotent entitlements and customer delivery.
 5. Add authorized platform integrations with platform-specific permissions and approval controls.
-6. Add usage budgets, cost tracking, alerts, refunds, audit trails and end-to-end purchase tests.
+6. Add usage alerts and more accurate provider-cost tracking. Hard daily inference reservations are implemented for internal operations, public demos and customer portable-runtime executions; reserved token ceilings are not provider-billed usage.
