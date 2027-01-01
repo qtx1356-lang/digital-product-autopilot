@@ -1,3 +1,4 @@
+import { AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET } from "./agent-factory-inference-budget.js";
 const safeText = (value, max = 80) => typeof value === "string" ? value.slice(0,max) : null;
 const safeCount = value => {
   const number = Number(value ?? 0);
@@ -53,7 +54,7 @@ export function buildCustomerCredentialUsage({ credential, summary = {}, recentR
 }
 
 /** Public projection for a customer who authenticates with their own bearer credential. */
-export function buildCustomerSelfServiceUsage({ credential, summary = {}, recentRuns = [], health = {} } = {}) {
+export function buildCustomerSelfServiceUsage({ credential, summary = {}, recentRuns = [], health = {}, dailyInferenceUsage = {} } = {}) {
   const full = buildCustomerCredentialUsage({ credential, summary, recentRuns, health });
   return {
     credential: {
@@ -63,6 +64,22 @@ export function buildCustomerSelfServiceUsage({ credential, summary = {}, recent
       last_used_at: full.credential.last_used_at
     },
     usage: full.usage,
+    daily_inference: (() => {
+      const callsLimit = AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.callsPerCredentialPerUtcDay;
+      const tokensLimit = AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.outputTokensPerCredentialPerUtcDay;
+      const callsUsed = safeCount(dailyInferenceUsage.calls);
+      const tokensReserved = safeCount(dailyInferenceUsage.output_tokens);
+      return {
+        calls_used:callsUsed,
+        calls_limit:callsLimit,
+        calls_remaining:Math.max(0,callsLimit-callsUsed),
+        output_tokens_reserved:tokensReserved,
+        output_tokens_limit:tokensLimit,
+        output_tokens_remaining:Math.max(0,tokensLimit-tokensReserved),
+        reset_at_utc:safeText(dailyInferenceUsage.reset_at_utc,40),
+        note:"Shows this credential's own daily allowance. Shared service capacity may also affect availability."
+      };
+    })(),
     health: full.health,
     recent_runs: full.recent_runs.map(run => ({
       status: run.status, input_chars: run.input_chars,

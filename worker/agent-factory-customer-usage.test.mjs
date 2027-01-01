@@ -90,3 +90,30 @@ test("customer history returns bounded allow-listed metadata and never exposes I
   assert.equal(JSON.stringify(result).includes("provider response"),false);
   assert.equal(JSON.stringify(result).includes("private output"),false);
 });
+
+test("self-service usage reports only the credential's own daily inference allowance",()=>{
+  const result=buildCustomerSelfServiceUsage({
+    credential,
+    dailyInferenceUsage:{calls:17,output_tokens:20400,reset_at_utc:"2026-12-26T00:00:00.000Z"}
+  });
+  assert.deepEqual(result.daily_inference,{
+    calls_used:17,calls_limit:50,calls_remaining:33,
+    output_tokens_reserved:20400,output_tokens_limit:60000,output_tokens_remaining:39600,
+    reset_at_utc:"2026-12-26T00:00:00.000Z",
+    note:"Shows this credential's own daily allowance. Shared service capacity may also affect availability."
+  });
+  assert.equal(JSON.stringify(result).includes("credential-1"),false);
+  assert.equal(JSON.stringify(result).includes("agent-1"),false);
+});
+
+test("self-service daily inference usage clamps malformed counts and never reports negative remaining capacity",()=>{
+  const result=buildCustomerSelfServiceUsage({
+    credential,
+    dailyInferenceUsage:{calls:999,output_tokens:-1,reset_at_utc:"x".repeat(100)}
+  });
+  assert.equal(result.daily_inference.calls_used,999);
+  assert.equal(result.daily_inference.calls_remaining,0);
+  assert.equal(result.daily_inference.output_tokens_reserved,0);
+  assert.equal(result.daily_inference.output_tokens_remaining,60000);
+  assert.equal(result.daily_inference.reset_at_utc,"x".repeat(40));
+});
