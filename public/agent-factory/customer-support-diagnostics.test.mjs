@@ -26,5 +26,5 @@ test("support diagnostics clamp invalid daily inference counters",()=>{
   assert.equal(report.daily_inference.calls_used,0);
   assert.equal(report.daily_inference.calls_remaining,50);
   assert.equal(report.daily_inference.output_tokens_reserved,0);
-  assert.equal(report.daily_inference.reset_at_utc,"x".repeat(40));
+  assert.equal(report.daily_inference.reset_at_utc,null);
 });
