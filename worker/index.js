@@ -37,6 +37,7 @@ import { prepareAgentReleaseArtifacts, buildAgentReleaseProvenance, verifyAgentR
 import { executePinnedSandboxArtifact } from "./agent-factory-sandbox-bridge.js";
 import { issueCustomerCredential, revokeCustomerCredential, hashCustomerCredential, isCustomerCredentialFormatValid } from "./agent-factory-customer-access.js";
 import { executeCustomerAgentVersion, validateCustomerTaskRequestBody, readBoundedCustomerJson } from "./agent-factory-customer-runtime.js";
+import { inspectCustomerExecutionPreflight } from "./agent-factory-customer-preflight.js";
 import { validateCustomerIdempotencyKey, hashCustomerRequest, claimCustomerExecution, consumeClaimedCustomerCredential, finishCustomerExecutionClaim } from "./agent-factory-customer-idempotency.js";
 import { normalizeCustomerExecutionFailure } from "./agent-factory-customer-errors.js";
 import { normalizeCustomerExecutionAuditMetadata } from "./agent-factory-customer-audit.js";
@@ -3982,6 +3983,31 @@ export default {
       if(claim.status==="replay") return withCors(json(claim.response || {error:"The prior request result is unavailable."},claim.httpStatus),origin,allowedOrigins);
       if(claim.status!=="claimed") return withCors(json({error:"Credential is invalid, revoked, expired, exhausted, or not authorized for this agent."},401),origin,allowedOrigins);
 
+      // Validate the pinned version and required runtime bindings before consuming a customer run.
+      let versionRow, preflight;
+      try {
+        versionRow=await env.DB.prepare("SELECT v.snapshot_json,v.version FROM af_agent_versions v JOIN af_customer_access_credentials c ON c.agent_version_id=v.id AND c.agent_id=v.agent_id WHERE c.id=? AND c.agent_id=? LIMIT 1").bind(claim.credentialId,customerRuntimeMatch[1]).first();
+        if (!versionRow) {
+          const responseBody={error:"The credential's pinned version is unavailable."};
+          await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:409,response:responseBody}).catch(()=>{});
+          return withCors(json(responseBody,409),origin,allowedOrigins);
+        }
+        preflight=inspectCustomerExecutionPreflight(versionRow.snapshot_json,{
+          artifacts:!!env.AGENT_ARTIFACTS,
+          sandbox:!!env.AGENT_SANDBOX,
+          runnerToken:!!env.AGENT_SANDBOX_TOKEN
+        });
+      } catch {
+        const responseBody={error:"Agent version readiness could not be checked. Your run allowance was not used; please try again later."};
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:503,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,503),origin,allowedOrigins);
+      }
+      if (!preflight.ok) {
+        const responseBody={error:preflight.message,diagnosticCode:preflight.code};
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:preflight.status,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,preflight.status),origin,allowedOrigins);
+      }
+
       let access;
       try { access=await consumeClaimedCustomerCredential({db:env.DB,claim}); }
       catch {
@@ -3999,22 +4025,10 @@ export default {
         return withCors(json(responseBody,401),origin,allowedOrigins);
       }
 
-      const versionRow=await env.DB.prepare("SELECT snapshot_json,version FROM af_agent_versions WHERE id=? AND agent_id=? LIMIT 1").bind(access.agent_version_id,access.agent_id).first();
-      if(!versionRow) {
-        const responseBody={error:"The credential's pinned version is unavailable."};
-        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:409,response:responseBody}).catch(()=>{});
-        return withCors(json(responseBody,409),origin,allowedOrigins);
-      }
       const runId=crypto.randomUUID();
       const executionStartedAt=Date.now();
-      let snapshotMode="portable";
+      const snapshotMode=preflight.mode;
       try {
-        try {
-          const pinnedSnapshot = JSON.parse(versionRow.snapshot_json);
-          snapshotMode = pinnedSnapshot?.execution_mode || "portable";
-        } catch {
-          throw new Error("Pinned version snapshot is not valid JSON.");
-        }
         let result;
         if (snapshotMode === "sandbox-code") {
           result = await executePinnedSandboxArtifact({
