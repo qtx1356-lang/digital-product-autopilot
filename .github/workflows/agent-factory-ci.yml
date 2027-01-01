@@ -107,6 +107,8 @@ on:
       - "worker/agent-factory-customer-access.test.mjs"
       - "worker/agent-factory-customer-runtime.js"
       - "worker/agent-factory-customer-runtime.test.mjs"
+      - "worker/agent-factory-customer-preflight.js"
+      - "worker/agent-factory-customer-preflight.test.mjs"
       - "worker/agent-factory-customer-upgrades.js"
       - "worker/agent-factory-customer-upgrades.test.mjs"
       - "public/agent-factory/customer.js"
@@ -174,6 +176,8 @@ on:
       - "worker/agent-factory-customer-access.test.mjs"
       - "worker/agent-factory-customer-runtime.js"
       - "worker/agent-factory-customer-runtime.test.mjs"
+      - "worker/agent-factory-customer-preflight.js"
+      - "worker/agent-factory-customer-preflight.test.mjs"
       - "worker/agent-factory-customer-idempotency.js"
       - "worker/agent-factory-customer-idempotency.test.mjs"
       - "worker/agent-factory-customer-usage.js"
@@ -323,6 +327,8 @@ jobs:
           node --experimental-default-type=module --test worker/agent-factory-customer-access.test.mjs
           node --check worker/agent-factory-customer-runtime.js
           node --experimental-default-type=module --test worker/agent-factory-customer-runtime.test.mjs
+          node --check worker/agent-factory-customer-preflight.js
+          node --experimental-default-type=module --test worker/agent-factory-customer-preflight.test.mjs
           node --check worker/agent-factory-customer-idempotency.js
           node --experimental-default-type=module --test worker/agent-factory-customer-idempotency.test.mjs
           node --check worker/agent-factory-customer-usage.js
