@@ -157,6 +157,7 @@ test("daily inference budget is ready only when its durable reservation migratio
  const applied=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names});
  assert.equal(applied.migrations.find(x=>x.id==="0042").status,"applied");
  assert.equal(applied.capabilities.find(x=>x.id==="inference_budget").ready,true);
+ assert.equal(applied.capabilities.find(x=>x.id==="inference_budget").label,"Daily Agent Factory inference budget");
  const pending=buildAgentFactoryReadiness({migrationTrackingAvailable:true,appliedMigrationNames:names.filter(x=>!x.startsWith("0042"))});
  assert.equal(pending.capabilities.find(x=>x.id==="inference_budget").status,"pending_migration");
  assert.ok(pending.pendingMigrations.includes("0042_agent_factory_inference_budget.sql"));
