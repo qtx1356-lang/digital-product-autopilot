@@ -286,6 +286,8 @@ jobs:
           node --check worker/index.js
           node --check worker/agent-factory-inference-budget.js
           node --experimental-default-type=module --test worker/agent-factory-inference-budget.test.mjs
+          node --check worker/agent-factory-inference-usage.js
+          node --experimental-default-type=module --test worker/agent-factory-inference-usage.test.mjs
           test -s worker/migrations/0042_agent_factory_inference_budget.sql
           python3 worker/migrations/0042_agent_factory_inference_budget.test.py
           node --check public/agent-factory/app.js
