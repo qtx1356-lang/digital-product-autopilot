@@ -3992,25 +3992,6 @@ export default {
         try {
           const pinnedSnapshot = JSON.parse(versionRow.snapshot_json);
           snapshotMode = pinnedSnapshot?.execution_mode || "portable";
-        if (snapshotMode === "portable") {
-          let customerBudget;
-          try {
-            customerBudget = await reserveAgentFactoryCustomerExecutionBudget({
-              db:env.DB, credentialId:access.id, operationId:claim.id
-            });
-          } catch {
-            const responseBody={error:"Customer inference capacity is temporarily unavailable. No model execution was started."};
-            await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,"inference_budget_unavailable").run().catch(()=>{});
-            await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:503,response:responseBody}).catch(()=>{});
-            return withCors(json(responseBody,503),origin,allowedOrigins);
-          }
-          if (!customerBudget.reserved) {
-            const responseBody={error:"The customer AI execution allowance for today has been reached. Please retry after the daily reset."};
-            await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,"daily_inference_budget_exhausted").run().catch(()=>{});
-            await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:429,response:responseBody}).catch(()=>{});
-            return withCors(json(responseBody,429),origin,allowedOrigins);
-          }
-        }
         } catch {
           throw new Error("Pinned version snapshot is not valid JSON.");
         }
@@ -4029,11 +4010,28 @@ export default {
             input: task
           });
         } else if (snapshotMode === "portable") {
+          let inferenceCallIndex = 0;
           result = await executeCustomerAgentVersion({
             snapshotJson:versionRow.snapshot_json,
             agentId:access.agent_id,
             input:task,
-            generate:async ({system,user})=>getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}})),
+            generate:async ({system,user})=>{
+              const operationId=claim.id+":"+(++inferenceCallIndex);
+              let budget;
+              try {
+                budget=await reserveAgentFactoryCustomerExecutionBudget({db:env.DB,credentialId:access.id,operationId});
+              } catch {
+                const error=new Error("Customer inference budget reservation is unavailable.");
+                error.code="CUSTOMER_INFERENCE_BUDGET_UNAVAILABLE";
+                throw error;
+              }
+              if(!budget.reserved) {
+                const error=new Error("Customer daily inference allowance is exhausted.");
+                error.code="CUSTOMER_INFERENCE_BUDGET_EXHAUSTED";
+                throw error;
+              }
+              return getWorkersAiText(await env.AI.run(env.AI_MODEL || "@cf/zai-org/glm-4.7-flash",{messages:[{role:"system",content:system},{role:"user",content:user}],max_tokens:1200,temperature:0.2,chat_template_kwargs:{enable_thinking:false}}));
+            },
             publicWebSearch:async ({query})=>runAgentFactoryTool("public_web_search",{query})
           });
         } else {
@@ -4054,10 +4052,18 @@ export default {
           execution_mode:snapshotMode,
           duration_ms:Math.max(0,Date.now()-executionStartedAt)
         });
-        const responseBody={error:failure.message,runId};
-        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,failure.code).run().catch(()=>{});
-        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:502,response:responseBody}).catch(()=>{});
-        return withCors(json(responseBody,502),origin,allowedOrigins);
+        const budgetExhausted=error?.code==="CUSTOMER_INFERENCE_BUDGET_EXHAUSTED";
+        const budgetUnavailable=error?.code==="CUSTOMER_INFERENCE_BUDGET_UNAVAILABLE";
+        const httpStatus=budgetExhausted?429:budgetUnavailable?503:502;
+        const responseBody={error:budgetExhausted
+          ?"The customer AI execution allowance for today has been reached. Please retry after the daily reset."
+          :budgetUnavailable
+            ?"Customer inference capacity is temporarily unavailable. No further model execution will be started."
+            :failure.message,runId};
+        const diagnosticCode=budgetExhausted?"daily_inference_budget_exhausted":budgetUnavailable?"inference_budget_unavailable":failure.code;
+        await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,diagnosticCode).run().catch(()=>{});
+        await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus,response:responseBody}).catch(()=>{});
+        return withCors(json(responseBody,httpStatus),origin,allowedOrigins);
       }
     }
 
