@@ -19,6 +19,18 @@ export function buildCustomerSupportDiagnostics(data={}, generatedAt=new Date().
       runs_used:Math.min(count(credential.max_runs),count(credential.runs_used)),
       remaining_runs:Math.min(count(credential.max_runs),count(credential.remaining_runs))
     },
+    daily_inference:(()=>{
+      const daily=data.daily_inference||{};
+      return {
+        calls_used:count(daily.calls_used),
+        calls_limit:count(daily.calls_limit),
+        calls_remaining:count(daily.calls_remaining),
+        output_tokens_reserved:count(daily.output_tokens_reserved),
+        output_tokens_limit:count(daily.output_tokens_limit),
+        output_tokens_remaining:count(daily.output_tokens_remaining),
+        reset_at_utc:timestamp(daily.reset_at_utc)
+      };
+    })(),
     usage:{
       total:count(usage.total),
       completed:count(usage.completed),
