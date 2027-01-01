@@ -25,13 +25,14 @@
   }
   function auth(show){$("#auth-overlay").classList.toggle("visible",show);$("#logout").hidden=show;}
   async function refresh(){
-    const [overview,opportunities,agents,listings,promotions,queueResult,analyticsResult,channelSummaryResult,recommendationsResult,attributionResult,promotionAttributionResult,connectionResult,readinessResult,runs,interests]=await Promise.all([
+    const [overview,opportunities,agents,listings,promotions,queueResult,analyticsResult,channelSummaryResult,recommendationsResult,attributionResult,promotionAttributionResult,connectionResult,readinessResult,runs,interests,inferenceUsageResult]=await Promise.all([
       api("/api/agent-factory/overview"),api("/api/agent-factory/opportunities"),api("/api/agent-factory/agents"),
-      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/promotion-queue").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics/channels").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics/recommendations").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/marketplace-attribution").then(result=>Array.isArray(result)?({available:true,items:result}):result).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-attribution").then(result=>Array.isArray(result)?({available:true,items:result}):result).catch(()=>({available:false,items:[]})),api("/api/agent-factory/connections").catch(()=>({available:false,providers:[]})),api("/api/agent-factory/readiness").catch(()=>null),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest")
+      api("/api/agent-factory/listings"),api("/api/agent-factory/promotions"),api("/api/agent-factory/promotion-queue").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics/channels").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-analytics/recommendations").then(items=>({available:true,items})).catch(()=>({available:false,items:[]})),api("/api/agent-factory/marketplace-attribution").then(result=>Array.isArray(result)?({available:true,items:result}):result).catch(()=>({available:false,items:[]})),api("/api/agent-factory/promotion-attribution").then(result=>Array.isArray(result)?({available:true,items:result}):result).catch(()=>({available:false,items:[]})),api("/api/agent-factory/connections").catch(()=>({available:false,providers:[]})),api("/api/agent-factory/readiness").catch(()=>null),api("/api/agent-factory/runs"),api("/api/agent-factory/marketplace-interest"),api("/api/agent-factory/inference-usage").then(data=>({available:true,data})).catch(()=>({available:false,data:null}))
     ]);
     const promotionQueue=queueResult.items;
-    db={overview,opportunities,agents,listings,promotions,promotionQueue,promotionQueueAvailable:queueResult.available,promotionAnalytics:analyticsResult.items,promotionAnalyticsAvailable:analyticsResult.available,promotionChannelSummary:channelSummaryResult.items||[],promotionChannelSummaryAvailable:channelSummaryResult.available,promotionRecommendations:recommendationsResult.items||[],promotionRecommendationsAvailable:recommendationsResult.available,marketplaceAttribution:attributionResult.items||[],marketplaceAttributionAvailable:attributionResult.available!==false,promotionAttribution:promotionAttributionResult.items||[],promotionAttributionAvailable:promotionAttributionResult.available,connections:connectionResult.providers,connectionsAvailable:connectionResult.available,readiness:readinessResult,runs,interests};
+    db={overview,opportunities,agents,listings,promotions,promotionQueue,promotionQueueAvailable:queueResult.available,promotionAnalytics:analyticsResult.items,promotionAnalyticsAvailable:analyticsResult.available,promotionChannelSummary:channelSummaryResult.items||[],promotionChannelSummaryAvailable:channelSummaryResult.available,promotionRecommendations:recommendationsResult.items||[],promotionRecommendationsAvailable:recommendationsResult.available,marketplaceAttribution:attributionResult.items||[],marketplaceAttributionAvailable:attributionResult.available!==false,promotionAttribution:promotionAttributionResult.items||[],promotionAttributionAvailable:promotionAttributionResult.available,connections:connectionResult.providers,connectionsAvailable:connectionResult.available,readiness:readinessResult,runs,interests,inferenceUsage:inferenceUsageResult.data,inferenceUsageAvailable:inferenceUsageResult.available};
     render();
+    renderInferenceUsage();
     auth(false);
     $("#mode-pill")?.classList.add("connected");
   }
@@ -94,6 +95,22 @@
     const counterWarning=assessment?.counter_signals_present?'<p class="claim-warning"><b>Contradictory evidence detected.</b> Review the counter-signals alongside positive reports; they are not averaged away.</p>':"";
     const raw=String(opportunity.evidence_summary||"No evidence notes stored.");
     return '<details class="evidence-drilldown"><summary>Inspect source evidence and assessment</summary><div class="evidence-detail"><b>Source trail</b><ul>'+primary+related+'</ul>'+duplicateTrail+claims+counterWarning+'<b>Research notes and original excerpt</b><pre>'+esc(raw)+'</pre><small>Claim labels are conservative pattern-based screening hints, not verified facts or proof that a source supports a claim. Snippets are untrusted source text. Supporting source links are capped at two examples. Record-added dates are not necessarily publication dates. Confidence and payment labels are heuristic screening signals, not statistical proof or verified market demand; open source pages to confirm context and publication dates.</small></div></details>';
+  }
+
+  function renderInferenceUsage(){
+    const panel=$("#inference-budget-usage");
+    if(!panel)return;
+    if(!db.inferenceUsageAvailable||!db.inferenceUsage){
+      panel.innerHTML='<div class="empty">Daily inference usage could not be loaded. Confirm migration 0042 and refresh the workspace.</div>';
+      return;
+    }
+    const usage=db.inferenceUsage;
+    const labels={internal:"Internal builds and research",public_demo:"Public marketplace demos",customer:"Customer agent execution"};
+    const buckets=usage.today?.buckets||{};
+    panel.innerHTML='<div class="stats">'+["internal","public_demo","customer"].map(name=>{
+      const item=buckets[name]||{};
+      return '<article class="stat"><span>'+labels[name]+'</span><strong>'+Number(item.calls||0)+' / '+Number(item.limit_calls||0)+' calls</strong><small>'+Number(item.output_tokens||0).toLocaleString("en-IN")+' / '+Number(item.limit_output_tokens||0).toLocaleString("en-IN")+' reserved output tokens</small><small>'+Number(item.remaining_calls||0)+' calls remaining · '+Number(item.remaining_output_tokens||0).toLocaleString("en-IN")+' tokens remaining</small></article>';
+    }).join("")+'</div><div class="notice">UTC day: '+esc(usage.current_day||"unknown")+' · Resets at '+esc(usage.reset_at_utc||"next UTC midnight")+'. Last 7 days: '+Number(usage.last_7_days?.total?.calls||0)+' reserved calls and '+Number(usage.last_7_days?.total?.output_tokens||0).toLocaleString("en-IN")+' reserved output tokens. '+esc(usage.note||"")+'</div>';
   }
 
   function render(){

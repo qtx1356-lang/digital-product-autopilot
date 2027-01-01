@@ -43,6 +43,7 @@ jobs:
           ! grep -qi 'TAVILY_API_KEY\|api.tavily.com' worker/index.js worker/business-discovery.js
           node --check worker/index.js
           node --check worker/agent-factory-inference-budget.js
+          node --check worker/agent-factory-inference-usage.js
           test -s worker/migrations/0042_agent_factory_inference_budget.sql
           node --check worker/business-discovery.js
           node --check worker/agent-factory-customer-usage.js
@@ -69,6 +70,7 @@ jobs:
           node --experimental-default-type=module --test worker/business-discovery.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-research.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-inference-budget.test.mjs
+          node --experimental-default-type=module --test worker/agent-factory-inference-usage.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-source.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-runtime.test.mjs
           node --experimental-default-type=module --test worker/agent-factory-customer-usage.test.mjs

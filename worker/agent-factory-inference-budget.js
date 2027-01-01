@@ -47,8 +47,8 @@ export async function reserveAgentFactoryBuildInferenceBudget({
   const inserted = await db.prepare(
     "INSERT INTO af_inference_budget_reservations (reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) " +
     "SELECT ?,?,?,?,?,?,? " +
-    "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? " +
-    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=?) + ? <= ? " +
+    "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id NOT LIKE 'customer:%' AND agent_id!='system:public_demo') + ? <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id NOT LIKE 'customer:%' AND agent_id!='system:public_demo') + ? <= ? " +
     "ON CONFLICT(reservation_key) DO NOTHING"
   ).bind(
     reservationKey, buildRunId, attemptNumber, agentId, budgetDay, calls, outputTokens,
@@ -64,7 +64,7 @@ export async function reserveAgentFactoryBuildInferenceBudget({
   }
 
   const usage = await db.prepare(
-    "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=?"
+    "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id NOT LIKE 'customer:%' AND agent_id!='system:public_demo'"
   ).bind(budgetDay).first();
   return {
     reserved: false,

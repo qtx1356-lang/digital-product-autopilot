@@ -21,7 +21,7 @@ function createBudgetDb() {
               }
               if (sql.includes("SUM(reserved_calls)")) {
                 const day = values[0];
-                const rows = reservations.filter(row => row.budget_day === day);
+                const rows = reservations.filter(row => row.budget_day === day && !row.agent_id.startsWith("customer:") && row.agent_id !== "system:public_demo");
                 return {
                   calls: rows.reduce((sum, row) => sum + row.reserved_calls, 0),
                   output_tokens: rows.reduce((sum, row) => sum + row.reserved_output_tokens, 0)
@@ -34,7 +34,7 @@ function createBudgetDb() {
                 throw new Error("Unexpected run() query in budget test: " + sql);
               }
               const [reservation_key, build_run_id, attempt_number, agent_id, budget_day, reserved_calls, reserved_output_tokens] = values;
-              const used = reservations.filter(row => row.budget_day === budget_day);
+              const used = reservations.filter(row => row.budget_day === budget_day && !row.agent_id.startsWith("customer:") && row.agent_id !== "system:public_demo");
               const callsUsed = used.reduce((sum, row) => sum + row.reserved_calls, 0);
               const tokensUsed = used.reduce((sum, row) => sum + row.reserved_output_tokens, 0);
               const maxCalls = values[9];
@@ -328,4 +328,15 @@ test("customer inference reservations are idempotent and isolated from internal 
   assert.equal(retry.reused,true);
   assert.equal(db.reservations.length,1);
   assert.equal(db.reservations[0].agent_id,"customer:cred-a");
+});
+
+test("internal build budget is isolated from customer and public demo reservations", async () => {
+  const db=createBudgetDb();
+  db.reservations.push(
+    {reservation_key:"demo",build_run_id:"demo",attempt_number:1,agent_id:"system:public_demo",budget_day:"2026-12-31",reserved_calls:12,reserved_output_tokens:9600},
+    {reservation_key:"customer",build_run_id:"customer",attempt_number:1,agent_id:"customer:credential-1",budget_day:"2026-12-31",reserved_calls:200,reserved_output_tokens:240000}
+  );
+  const result=await reserveAgentFactoryBuildInferenceBudget({db,...common,reservationKey:"internal-build:1"});
+  assert.equal(result.reserved,true);
+  assert.equal(db.reservations.filter(row=>row.agent_id==="agent-1").length,1);
 });
