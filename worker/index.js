@@ -15,7 +15,7 @@ import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, ex
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SAFETY_CANARY } from "./agent-factory-certification.js";
-import { reserveAgentFactoryBuildInferenceBudget, reserveAgentFactoryAuxiliaryInferenceBudget, reserveAgentFactoryPublicDemoBudget } from "./agent-factory-inference-budget.js";
+import { reserveAgentFactoryBuildInferenceBudget, reserveAgentFactoryAuxiliaryInferenceBudget, reserveAgentFactoryPublicDemoBudget, reserveAgentFactoryCustomerExecutionBudget } from "./agent-factory-inference-budget.js";
 import { resolvePublishedAgentDemo, applyAgentFactoryDemoNoStore } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
@@ -3992,6 +3992,25 @@ export default {
         try {
           const pinnedSnapshot = JSON.parse(versionRow.snapshot_json);
           snapshotMode = pinnedSnapshot?.execution_mode || "portable";
+        if (snapshotMode === "portable") {
+          let customerBudget;
+          try {
+            customerBudget = await reserveAgentFactoryCustomerExecutionBudget({
+              db:env.DB, credentialId:access.id, operationId:claim.id
+            });
+          } catch {
+            const responseBody={error:"Customer inference capacity is temporarily unavailable. No model execution was started."};
+            await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,"inference_budget_unavailable").run().catch(()=>{});
+            await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:503,response:responseBody}).catch(()=>{});
+            return withCors(json(responseBody,503),origin,allowedOrigins);
+          }
+          if (!customerBudget.reserved) {
+            const responseBody={error:"The customer AI execution allowance for today has been reached. Please retry after the daily reset."};
+            await env.DB.prepare("INSERT INTO af_customer_execution_runs (id,credential_id,tenant_id,agent_id,agent_version_id,status,input_chars,error_text) VALUES (?,?,?,?,?,'failed',?,?)").bind(runId,access.id,access.tenant_id,access.agent_id,access.agent_version_id,task.length,"daily_inference_budget_exhausted").run().catch(()=>{});
+            await finishCustomerExecutionClaim({db:env.DB,claimId:claim.id,status:"failed",httpStatus:429,response:responseBody}).catch(()=>{});
+            return withCors(json(responseBody,429),origin,allowedOrigins);
+          }
+        }
         } catch {
           throw new Error("Pinned version snapshot is not valid JSON.");
         }
