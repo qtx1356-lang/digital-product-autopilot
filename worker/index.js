@@ -15,7 +15,7 @@ import { buildAgentFactoryExecutionContract, validateAgentFactoryDeliverable, ex
 import { buildAgentRunMarkdown } from "./agent-factory-deliverable.js";
 import { createAgentRuntime } from "./agent-factory-portable-runtime.js";
 import { validateAgentAcceptanceSuite, runAgentAcceptanceSuite, AGENT_FACTORY_SAFETY_CANARY } from "./agent-factory-certification.js";
-import { reserveAgentFactoryBuildInferenceBudget, reserveAgentFactoryAuxiliaryInferenceBudget } from "./agent-factory-inference-budget.js";
+import { reserveAgentFactoryBuildInferenceBudget, reserveAgentFactoryAuxiliaryInferenceBudget, reserveAgentFactoryPublicDemoBudget } from "./agent-factory-inference-budget.js";
 import { resolvePublishedAgentDemo, applyAgentFactoryDemoNoStore } from "./agent-factory-public-demo.js";
 import { resolvePublishedAgentProduct } from "./agent-factory-marketplace.js";
 import { normalizeMarketplaceInterest } from "./agent-factory-interest.js";
@@ -3792,6 +3792,18 @@ export default {
       await env.DB.prepare("DELETE FROM af_public_demo_usage WHERE created_at < datetime('now','-1 day')").run();
       const usage = await env.DB.prepare("INSERT INTO af_public_demo_usage (id,listing_id,ip_hash,agent_version_id) SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM af_public_demo_usage WHERE ip_hash=? AND created_at >= datetime('now','-1 hour')) < 5").bind(crypto.randomUUID(),demo.listingId,ipHash,demo.versionId,ipHash).run();
       if (!usage.meta || usage.meta.changes !== 1) return applyAgentFactoryDemoNoStore(withCors(json({ error: "Demo limit reached. Please try again in an hour." },429),origin,allowedOrigins));
+      let demoBudget;
+      try {
+        demoBudget = await reserveAgentFactoryPublicDemoBudget({
+          db:env.DB,
+          operationId:crypto.randomUUID()
+        });
+      } catch {
+        return applyAgentFactoryDemoNoStore(withCors(json({error:"Public demo capacity is temporarily unavailable. Please retry later."},503),origin,allowedOrigins));
+      }
+      if (!demoBudget.reserved) {
+        return applyAgentFactoryDemoNoStore(withCors(json({error:"Today's public demo capacity has been reached. Please try again tomorrow."},429),origin,allowedOrigins));
+      }
       await recordMarketplaceAttribution(env,demo.listingId,url,"demo_start",slug,request.headers.get("user-agent") || "");
       const workflow = demo.workflow;
       const prompt = [
