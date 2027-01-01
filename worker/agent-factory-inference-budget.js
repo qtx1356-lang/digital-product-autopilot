@@ -187,3 +187,83 @@ export async function reserveAgentFactoryPublicDemoBudget({
     maxOutputTokens
   };
 }
+
+
+export const AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET = Object.freeze({
+  callsPerCredentialPerUtcDay: 50,
+  outputTokensPerCredentialPerUtcDay: 60_000,
+  callsPerUtcDay: 200,
+  outputTokensPerUtcDay: 240_000,
+  outputTokensPerExecution: 1_200
+});
+
+/**
+ * Reserve customer portable-runtime inference in a dedicated customer pool.
+ * Both a per-credential ceiling and an aggregate customer ceiling are checked
+ * in one conditional D1 INSERT, so concurrent Worker isolates cannot overspend.
+ * Customer reservations never count against internal builds or public demos.
+ */
+export async function reserveAgentFactoryCustomerExecutionBudget({
+  db, credentialId, operationId, now = new Date(),
+  limits = AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET
+} = {}) {
+  if (!db || typeof db.prepare !== "function") throw new Error("Agent Factory customer inference budget database is unavailable.");
+  if (typeof credentialId !== "string" || !credentialId.trim() || credentialId.length > 100) {
+    throw new Error("A valid customer credential ID is required.");
+  }
+  if (typeof operationId !== "string" || !operationId.trim() || operationId.length > 100) {
+    throw new Error("A valid customer execution operation ID is required.");
+  }
+  const timestamp = now instanceof Date ? now : new Date(now);
+  if (!Number.isFinite(timestamp.getTime())) throw new Error("Customer inference budget date is invalid.");
+  const budgetDay = timestamp.toISOString().slice(0, 10);
+  const callsPerCredential = boundedInteger(limits.callsPerCredentialPerUtcDay, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.callsPerCredentialPerUtcDay, 10_000);
+  const tokensPerCredential = boundedInteger(limits.outputTokensPerCredentialPerUtcDay, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.outputTokensPerCredentialPerUtcDay, 10_000_000);
+  const callsPerDay = boundedInteger(limits.callsPerUtcDay, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.callsPerUtcDay, 100_000);
+  const tokensPerDay = boundedInteger(limits.outputTokensPerUtcDay, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.outputTokensPerUtcDay, 100_000_000);
+  const outputTokens = boundedInteger(limits.outputTokensPerExecution, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.outputTokensPerExecution, 100_000);
+  if (outputTokens > tokensPerCredential || outputTokens > tokensPerDay || callsPerCredential < 1 || callsPerDay < 1) {
+    return { reserved:false, reason:"customer_execution_exceeds_daily_budget", budgetDay, calls:0, outputTokens:0, maxCalls:callsPerDay, maxOutputTokens:tokensPerDay };
+  }
+  const bucket = "customer:" + credentialId;
+  const reservationKey = "customer-run:" + budgetDay + ":" + credentialId + ":" + operationId;
+  const existing = await db.prepare(
+    "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (existing) {
+    return { reserved:true, reused:true, budgetDay:existing.budget_day, calls:Number(existing.reserved_calls), outputTokens:Number(existing.reserved_output_tokens) };
+  }
+  const inserted = await db.prepare(
+    "INSERT INTO af_inference_budget_reservations (reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens) " +
+    "SELECT ?,?,?,?,?,?,? " +
+    "WHERE (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id LIKE 'customer:%') + 1 <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id LIKE 'customer:%') + ? <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_calls),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?) + 1 <= ? " +
+    "AND (SELECT COALESCE(SUM(reserved_output_tokens),0) FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?) + ? <= ? " +
+    "ON CONFLICT(reservation_key) DO NOTHING"
+  ).bind(
+    reservationKey,reservationKey,1,bucket,budgetDay,1,outputTokens,
+    budgetDay,callsPerDay,
+    budgetDay,outputTokens,tokensPerDay,
+    budgetDay,bucket,callsPerCredential,
+    budgetDay,bucket,outputTokens,tokensPerCredential
+  ).run();
+  const saved = await db.prepare(
+    "SELECT reservation_key,budget_day,reserved_calls,reserved_output_tokens FROM af_inference_budget_reservations WHERE reservation_key=? LIMIT 1"
+  ).bind(reservationKey).first();
+  if (saved) {
+    return { reserved:true, reused:Number(inserted?.meta?.changes || 0)===0, budgetDay:saved.budget_day, calls:Number(saved.reserved_calls), outputTokens:Number(saved.reserved_output_tokens) };
+  }
+  const usage = await db.prepare(
+    "SELECT COALESCE(SUM(reserved_calls),0) AS calls,COALESCE(SUM(reserved_output_tokens),0) AS output_tokens FROM af_inference_budget_reservations WHERE budget_day=? AND agent_id=?"
+  ).bind(budgetDay,bucket).first();
+  return {
+    reserved:false,
+    reason:"customer_daily_inference_budget_exhausted",
+    budgetDay,
+    calls:Number(usage?.calls || 0),
+    outputTokens:Number(usage?.output_tokens || 0),
+    maxCalls:callsPerCredential,
+    maxOutputTokens:tokensPerCredential
+  };
+}
