@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   AGENT_FACTORY_BUILD_INFERENCE_BUDGET,
-  reserveAgentFactoryBuildInferenceBudget
+  reserveAgentFactoryBuildInferenceBudget,
+  reserveAgentFactoryAuxiliaryInferenceBudget
 } from "./agent-factory-inference-budget.js";
 
 function createBudgetDb() {
@@ -135,5 +136,66 @@ test("uses UTC day boundaries and fails closed when one build exceeds its daily 
   assert.equal(result.reserved, false);
   assert.equal(result.reason, "build_attempt_exceeds_daily_budget");
   assert.equal(result.budgetDay, "2027-01-01");
+  assert.equal(db.reservations.length, 0);
+});
+
+
+test("research scoring and promotion drafts reserve from the shared daily budget", async () => {
+  const db = createBudgetDb();
+  const research = await reserveAgentFactoryAuxiliaryInferenceBudget({
+    db, operationType: "research_score", operationId: "opportunity-1", now: common.now
+  });
+  const promotion = await reserveAgentFactoryAuxiliaryInferenceBudget({
+    db, operationType: "promotion_draft", operationId: "draft-1", now: common.now
+  });
+  assert.equal(research.reserved, true);
+  assert.equal(research.calls, 1);
+  assert.equal(research.outputTokens, 350);
+  assert.equal(promotion.reserved, true);
+  assert.equal(promotion.calls, 1);
+  assert.equal(promotion.outputTokens, 900);
+  assert.equal(db.reservations.length, 2);
+  assert.equal(db.reservations.reduce((sum, row) => sum + row.reserved_calls, 0), 2);
+  assert.equal(db.reservations.reduce((sum, row) => sum + row.reserved_output_tokens, 0), 1250);
+});
+
+test("auxiliary reservations are idempotent within a UTC day", async () => {
+  const db = createBudgetDb();
+  const first = await reserveAgentFactoryAuxiliaryInferenceBudget({
+    db, operationType: "research_score", operationId: "opportunity-1", now: common.now
+  });
+  const retry = await reserveAgentFactoryAuxiliaryInferenceBudget({
+    db, operationType: "research_score", operationId: "opportunity-1", now: common.now
+  });
+  assert.equal(first.reserved, true);
+  assert.equal(retry.reserved, true);
+  assert.equal(retry.reused, true);
+  assert.equal(db.reservations.length, 1);
+});
+
+test("auxiliary inference cannot exceed ceilings already consumed by agent builds", async () => {
+  const db = createBudgetDb();
+  await reserveAgentFactoryBuildInferenceBudget({ db, ...common, reservationKey: "build-1:1" });
+  await reserveAgentFactoryBuildInferenceBudget({
+    db, ...common, buildRunId: "build-2", agentId: "agent-2", reservationKey: "build-2:1"
+  });
+  const blocked = await reserveAgentFactoryAuxiliaryInferenceBudget({
+    db, operationType: "promotion_draft", operationId: "draft-1", now: common.now
+  });
+  assert.equal(blocked.reserved, false);
+  assert.equal(blocked.reason, "daily_budget_exhausted");
+  assert.equal(db.reservations.length, 2);
+});
+
+test("auxiliary inference rejects unknown operation types and malformed IDs", async () => {
+  const db = createBudgetDb();
+  await assert.rejects(
+    () => reserveAgentFactoryAuxiliaryInferenceBudget({ db, operationType: "unknown", operationId: "x" }),
+    /Unsupported/
+  );
+  await assert.rejects(
+    () => reserveAgentFactoryAuxiliaryInferenceBudget({ db, operationType: "research_score", operationId: "" }),
+    /operation ID is required/
+  );
   assert.equal(db.reservations.length, 0);
 });
