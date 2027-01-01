@@ -97,7 +97,7 @@ export function buildAgentFactoryReadiness({
     { id:"buyer_order_access",label:"Buyer order access",ready:has("0035") && has("0037"),status:trackingUnknown?"unknown":!has("0035") || !has("0037")?"pending_migration":"ready",requires:["0035","0037"] },
     { id:"verified_payment_entitlements",label:"Verified-payment entitlements",ready:has("0035") && has("0038"),status:trackingUnknown?"unknown":!has("0035") || !has("0038")?"pending_migration":"ready",requires:["0035","0038"] },
     { id:"order_campaign_attribution_integrity",label:"Order campaign attribution integrity",ready:has("0025") && has("0035") && has("0039") && has("0040") && has("0041"),status:trackingUnknown?"unknown":!has("0025") || !has("0035") || !has("0039") || !has("0040") || !has("0041")?"pending_migration":"ready",requires:["0025","0035","0039","0040","0041"] },
-    { id:"inference_budget",label:"Daily agent-build inference budget",ready:has("0042"),status:trackingUnknown?"unknown":has("0042")?"ready":"pending_migration",requires:["0042"] }
+    { id:"inference_budget",label:"Daily Agent Factory inference budget",ready:has("0042"),status:trackingUnknown?"unknown":has("0042")?"ready":"pending_migration",requires:["0042"] }
   ];
   const pendingMigrations = migrations.filter(item => item.applied === false).map(item => item.name);
   const readyCount = capabilities.filter(item => item.ready).length;
