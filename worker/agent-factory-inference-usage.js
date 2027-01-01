@@ -1,7 +1,8 @@
+import { AGENT_FACTORY_BUILD_INFERENCE_BUDGET, AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET, AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET } from "./agent-factory-inference-budget.js";
 const LIMITS = Object.freeze({
-  internal: { calls: 26, output_tokens: 27600 },
-  public_demo: { calls: 12, output_tokens: 9600 },
-  customer: { calls: 200, output_tokens: 240000 }
+  internal: { calls: AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxCallsPerUtcDay, output_tokens: AGENT_FACTORY_BUILD_INFERENCE_BUDGET.maxOutputTokensPerUtcDay },
+  public_demo: { calls: AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET.callsPerUtcDay, output_tokens: AGENT_FACTORY_PUBLIC_DEMO_INFERENCE_BUDGET.outputTokensPerUtcDay },
+  customer: { calls: AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.callsPerUtcDay, output_tokens: AGENT_FACTORY_CUSTOMER_INFERENCE_BUDGET.outputTokensPerUtcDay }
 });
 const BUCKETS = Object.freeze(["internal","public_demo","customer"]);
 function safeCount(value) {
