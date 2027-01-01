@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   AGENT_FACTORY_BUILD_INFERENCE_BUDGET,
   reserveAgentFactoryBuildInferenceBudget,
-  reserveAgentFactoryAuxiliaryInferenceBudget
+  reserveAgentFactoryAuxiliaryInferenceBudget,
+  reserveAgentFactoryCustomerExecutionBudget
 } from "./agent-factory-inference-budget.js";
 
 function createBudgetDb() {
@@ -260,4 +261,71 @@ test("public demo reservation is idempotent and isolated from the build bucket",
   assert.equal(retry.reused,true);
   assert.equal(db.reservations.length,1);
   assert.equal(db.reservations[0].agent_id,"system:public_demo");
+});
+
+
+function createCustomerBudgetDb() {
+  const reservations=[];
+  return {
+    reservations,
+    prepare(sql) {
+      return { bind(...values) { return {
+        async first() {
+          if (sql.includes("WHERE reservation_key=?")) return reservations.find(row=>row.reservation_key===values[0]) || null;
+          if (sql.includes("SUM(reserved_calls)") && sql.includes("agent_id=?")) {
+            const [day,bucket]=values;
+            const rows=reservations.filter(row=>row.budget_day===day && row.agent_id===bucket);
+            return {calls:rows.reduce((sum,row)=>sum+row.reserved_calls,0),output_tokens:rows.reduce((sum,row)=>sum+row.reserved_output_tokens,0)};
+          }
+          throw new Error("Unexpected customer budget query: "+sql);
+        },
+        async run() {
+          if (!sql.startsWith("INSERT INTO af_inference_budget_reservations")) throw new Error("Unexpected customer budget write.");
+          const [reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens]=values;
+          const globalRows=reservations.filter(row=>row.budget_day===budget_day && row.agent_id.startsWith("customer:"));
+          const credentialRows=reservations.filter(row=>row.budget_day===budget_day && row.agent_id===agent_id);
+          const globalCalls=globalRows.reduce((sum,row)=>sum+row.reserved_calls,0);
+          const globalTokens=globalRows.reduce((sum,row)=>sum+row.reserved_output_tokens,0);
+          const credentialCalls=credentialRows.reduce((sum,row)=>sum+row.reserved_calls,0);
+          const credentialTokens=credentialRows.reduce((sum,row)=>sum+row.reserved_output_tokens,0);
+          const maxGlobalCalls=values[8],maxGlobalTokens=values[11],maxCredentialCalls=values[14],maxCredentialTokens=values[18];
+          if (!reservations.some(row=>row.reservation_key===reservation_key) &&
+              globalCalls+reserved_calls<=maxGlobalCalls && globalTokens+reserved_output_tokens<=maxGlobalTokens &&
+              credentialCalls+reserved_calls<=maxCredentialCalls && credentialTokens+reserved_output_tokens<=maxCredentialTokens) {
+            reservations.push({reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens});
+            return {meta:{changes:1}};
+          }
+          return {meta:{changes:0}};
+        }
+      }; } };
+    }
+  };
+}
+
+test("customer portable inference has isolated per-credential and aggregate daily ceilings", async () => {
+  const db=createCustomerBudgetDb();
+  const limits={callsPerCredentialPerUtcDay:2,outputTokensPerCredentialPerUtcDay:2400,callsPerUtcDay:3,outputTokensPerUtcDay:3600,outputTokensPerExecution:1200};
+  const first=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-a",operationId:"run-1",now:common.now,limits});
+  const second=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-a",operationId:"run-2",now:common.now,limits});
+  const perCredentialBlocked=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-a",operationId:"run-3",now:common.now,limits});
+  const otherCredential=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-b",operationId:"run-4",now:common.now,limits});
+  const globalBlocked=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-c",operationId:"run-5",now:common.now,limits});
+  assert.equal(first.reserved,true);
+  assert.equal(second.reserved,true);
+  assert.equal(perCredentialBlocked.reserved,false);
+  assert.equal(otherCredential.reserved,true);
+  assert.equal(globalBlocked.reserved,false);
+  assert.equal(db.reservations.length,3);
+  assert.equal(db.reservations.reduce((sum,row)=>sum+row.reserved_output_tokens,0),3600);
+});
+
+test("customer inference reservations are idempotent and isolated from internal and demo buckets", async () => {
+  const db=createCustomerBudgetDb();
+  const first=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-a",operationId:"same-run",now:common.now});
+  const retry=await reserveAgentFactoryCustomerExecutionBudget({db,credentialId:"cred-a",operationId:"same-run",now:common.now});
+  assert.equal(first.reserved,true);
+  assert.equal(retry.reserved,true);
+  assert.equal(retry.reused,true);
+  assert.equal(db.reservations.length,1);
+  assert.equal(db.reservations[0].agent_id,"customer:cred-a");
 });
