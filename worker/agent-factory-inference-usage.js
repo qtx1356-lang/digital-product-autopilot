@@ -53,7 +53,7 @@ export function buildAgentFactoryInferenceUsage({rows=[],now=new Date()}={}) {
   const nextMidnight = new Date(Date.UTC(timestamp.getUTCFullYear(),timestamp.getUTCMonth(),timestamp.getUTCDate()+1));
   return {
     timezone:"UTC", current_day:utcDay(timestamp), reset_at_utc:nextMidnight.toISOString(), today,
-    last_7_days:{buckets:Object.fromEntries(BUCKETS.map(name=>[name,projectBucket(name,sevenDayBuckets[name])])),total:totals(sevenDayBuckets)},
+    last_7_days:{buckets:Object.fromEntries(BUCKETS.map(name=>[name,{calls:sevenDayBuckets[name].calls,output_tokens:sevenDayBuckets[name].output_tokens}])),total:totals(sevenDayBuckets)},
     history,
     note:"Output-token figures are reserved ceilings, not exact provider-billed tokens or monetary cost. Internal, public-demo and customer pools are isolated."
   };
