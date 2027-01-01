@@ -110,6 +110,8 @@ on:
       - "worker/agent-factory-customer-upgrades.js"
       - "worker/agent-factory-customer-upgrades.test.mjs"
       - "public/agent-factory/customer.js"
+      - "public/agent-factory/customer-support-diagnostics.js"
+      - "public/agent-factory/customer-support-diagnostics.test.mjs"
       - "worker/agent-factory-customer-idempotency.js"
       - "worker/agent-factory-customer-idempotency.test.mjs"
       - "worker/agent-factory-customer-usage.js"
@@ -146,6 +148,8 @@ on:
       - "public/agent-factory/index.html"
       - "public/agent-factory/customer.html"
       - "public/agent-factory/customer.js"
+      - "public/agent-factory/customer-support-diagnostics.js"
+      - "public/agent-factory/customer-support-diagnostics.test.mjs"
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
@@ -259,6 +263,8 @@ on:
       - "public/agent-factory/index.html"
       - "public/agent-factory/customer.html"
       - "public/agent-factory/customer.js"
+      - "public/agent-factory/customer-support-diagnostics.js"
+      - "public/agent-factory/customer-support-diagnostics.test.mjs"
       - "wrangler.toml"
       - "worker/agent-factory-package.test.mjs"
       - "worker/agent-factory-package.js"
@@ -296,6 +302,8 @@ jobs:
           python3 worker/migrations/0042_agent_factory_inference_budget.test.py
           node --check public/agent-factory/app.js
           node --check public/agent-factory/customer.js
+          node --check public/agent-factory/customer-support-diagnostics.js
+          node --experimental-default-type=module --test public/agent-factory/customer-support-diagnostics.test.mjs
           node --check worker/public-search-results.js
           node --experimental-default-type=module --test worker/public-search-results.test.mjs
           node --check worker/agent-factory-research.js
