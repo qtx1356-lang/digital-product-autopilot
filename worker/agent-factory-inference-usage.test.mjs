@@ -18,6 +18,7 @@ test("projects isolated daily inference pools and remaining capacity",()=>{
   assert.equal(result.today.buckets.customer.output_tokens_percent,6);
   assert.deepEqual(result.today.total,{calls:21,output_tokens:22600});
   assert.deepEqual(result.last_7_days.total,{calls:23,output_tokens:24400});
+  assert.deepEqual(result.last_7_days.buckets.internal,{calls:9,output_tokens:8800});
   assert.equal(result.history.length,7);
   assert.equal(result.reset_at_utc,"2027-01-02T00:00:00.000Z");
 });
