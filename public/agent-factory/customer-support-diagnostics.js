@@ -24,10 +24,10 @@ export function buildCustomerSupportDiagnostics(data={}, generatedAt=new Date().
       return {
         calls_used:count(daily.calls_used),
         calls_limit:count(daily.calls_limit),
-        calls_remaining:count(daily.calls_remaining),
+        calls_remaining:Math.min(count(daily.calls_limit),count(daily.calls_remaining)),
         output_tokens_reserved:count(daily.output_tokens_reserved),
         output_tokens_limit:count(daily.output_tokens_limit),
-        output_tokens_remaining:count(daily.output_tokens_remaining),
+        output_tokens_remaining:Math.min(count(daily.output_tokens_limit),count(daily.output_tokens_remaining)),
         reset_at_utc:timestamp(daily.reset_at_utc)
       };
     })(),
