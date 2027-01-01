@@ -199,3 +199,65 @@ test("auxiliary inference rejects unknown operation types and malformed IDs", as
   );
   assert.equal(db.reservations.length, 0);
 });
+
+
+function createPublicDemoBudgetDb() {
+  const reservations=[];
+  return {
+    reservations,
+    prepare(sql) {
+      return { bind(...values) { return {
+        async first() {
+          if (sql.includes("WHERE reservation_key=?")) return reservations.find(row=>row.reservation_key===values[0]) || null;
+          if (sql.includes("SUM(reserved_calls)") && sql.includes("agent_id=?")) {
+            const [day,bucket]=values;
+            const rows=reservations.filter(row=>row.budget_day===day && row.agent_id===bucket);
+            return {calls:rows.reduce((sum,row)=>sum+row.reserved_calls,0),output_tokens:rows.reduce((sum,row)=>sum+row.reserved_output_tokens,0)};
+          }
+          throw new Error("Unexpected public demo budget query: "+sql);
+        },
+        async run() {
+          if (!sql.startsWith("INSERT INTO af_inference_budget_reservations")) throw new Error("Unexpected public demo budget write.");
+          const [reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens]=values;
+          const callsDay=values[7],callsBucket=values[8],maxCalls=values[9],tokensDay=values[10],tokensBucket=values[11],maxTokens=values[12];
+          const rows=reservations.filter(row=>row.budget_day===callsDay && row.agent_id===callsBucket);
+          const calls=rows.reduce((sum,row)=>sum+row.reserved_calls,0);
+          const tokens=rows.reduce((sum,row)=>sum+row.reserved_output_tokens,0);
+          if (!reservations.some(row=>row.reservation_key===reservation_key) && calls+reserved_calls<=maxCalls && tokens+reserved_output_tokens<=maxTokens) {
+            reservations.push({reservation_key,build_run_id,attempt_number,agent_id,budget_day,reserved_calls,reserved_output_tokens});
+            return {meta:{changes:1}};
+          }
+          return {meta:{changes:0}};
+        }
+      }; } };
+    }
+  };
+}
+
+test("public demos use a separate bounded daily inference bucket", async () => {
+  const {reserveAgentFactoryPublicDemoBudget}=await import("./agent-factory-inference-budget.js");
+  const db=createPublicDemoBudgetDb();
+  const limits={callsPerUtcDay:2,outputTokensPerUtcDay:1600};
+  const first=await reserveAgentFactoryPublicDemoBudget({db,operationId:"demo-1",now:common.now,limits});
+  const second=await reserveAgentFactoryPublicDemoBudget({db,operationId:"demo-2",now:common.now,limits});
+  const blocked=await reserveAgentFactoryPublicDemoBudget({db,operationId:"demo-3",now:common.now,limits});
+  assert.equal(first.reserved,true);
+  assert.equal(second.reserved,true);
+  assert.equal(blocked.reserved,false);
+  assert.equal(blocked.reason,"public_demo_daily_budget_exhausted");
+  assert.equal(db.reservations.length,2);
+  assert.equal(db.reservations.reduce((sum,row)=>sum+row.reserved_calls,0),2);
+  assert.equal(db.reservations.reduce((sum,row)=>sum+row.reserved_output_tokens,0),1600);
+});
+
+test("public demo reservation is idempotent and isolated from the build bucket", async () => {
+  const {reserveAgentFactoryPublicDemoBudget}=await import("./agent-factory-inference-budget.js");
+  const db=createPublicDemoBudgetDb();
+  const first=await reserveAgentFactoryPublicDemoBudget({db,operationId:"same-demo",now:common.now});
+  const retry=await reserveAgentFactoryPublicDemoBudget({db,operationId:"same-demo",now:common.now});
+  assert.equal(first.reserved,true);
+  assert.equal(retry.reserved,true);
+  assert.equal(retry.reused,true);
+  assert.equal(db.reservations.length,1);
+  assert.equal(db.reservations[0].agent_id,"system:public_demo");
+});
